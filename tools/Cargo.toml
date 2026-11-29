@@ -7,6 +7,7 @@ edition = "2024"
 eigin_prompt_template = { path = "../src/eigin_sdk/crates/eigin_prompt_template" }
 clap = { version = "4", features = ["derive"] }
 anyhow = "1"
+libc = "0.2"
 convert_case = "0.6"
 minijinja = "2"
 regex = "1"

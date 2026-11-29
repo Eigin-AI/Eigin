@@ -625,6 +625,7 @@ dependencies = [
  "hex",
  "image",
  "jsonwebtoken",
+ "libc",
  "minijinja",
  "object_store",
  "rand 0.8.6",
