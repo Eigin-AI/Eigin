@@ -8,7 +8,7 @@ mod repair;
 mod selection;
 mod types;
 
-pub use hints::conversation_append_hint;
+pub use hints::{SystemHint, conversation_append_hint};
 pub use preparation::conversation_prepare;
 pub use selection::conversation_select;
 pub use types::*;

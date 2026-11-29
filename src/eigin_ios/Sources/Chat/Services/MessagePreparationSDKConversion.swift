@@ -11,7 +11,7 @@ enum MessagePreparationSDKConversion {
 
     static func prepare(
         _ selected: SDK.Selection, history: [ChatMessage],
-        systemPrompt: String, systemHint: String?, supportsVision: Bool
+        systemPrompt: String, systemHint: SDK.Hint?, supportsVision: Bool
     ) -> [ChatMessage] {
         SDK.prepare(selected, options: .init(
             systemPrompt: systemPrompt, systemHint: systemHint, supportsVision: supportsVision
@@ -29,7 +29,7 @@ enum MessagePreparationSDKConversion {
         }
     }
 
-    static func appendHint(_ hint: String, to messages: [ChatMessage]) -> [ChatMessage] {
+    static func appendHint(_ hint: SDK.Hint, to messages: [ChatMessage]) -> [ChatMessage] {
         let values = messages.enumerated().map { index, value in
             SDK.PreparedMessage(
                 origin: .history(sourceIndex: UInt64(index)),

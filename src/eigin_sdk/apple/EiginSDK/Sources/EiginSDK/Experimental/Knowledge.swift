@@ -4,6 +4,14 @@ public extension EiginSDK.Experimental {
     /// Experimental source-backed knowledge; hosts own authorization and persistence.
     enum Knowledge {
         public typealias Workspace = KnowledgeWorkspace
+        public typealias AuthorizedSnapshot = AuthorizedKnowledgeSnapshot
+        public typealias SnapshotMetadata = KnowledgeSnapshotMetadata
+
+        /// Collision-safe identity for an authorized agent/space snapshot.
+        public static func snapshotScopeKey(agentID: String?, spaceID: String?) -> String {
+            knowledgeSnapshotScopeKey(agentId: agentID, spaceId: spaceID)
+        }
+
         public typealias Source = KnowledgeSource
         public typealias Entity = KnowledgeEntity
         public typealias Field = KnowledgeField

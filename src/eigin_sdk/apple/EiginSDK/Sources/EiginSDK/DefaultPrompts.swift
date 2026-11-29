@@ -104,6 +104,20 @@ extension EiginSDK {
 
             }
 
+            /// Flow prompt templates.
+            public enum Flow {
+                /// Renders `hints/flow/active.jinja`.
+                public static func active(name: String, stage: String, count: String, stage_name: String, instructions: String) -> String {
+                    EiginSDK.DefaultPrompts.render("hints/flow/active.jinja", ["name": name, "stage": stage, "count": count, "stage_name": stage_name, "instructions": instructions])
+                }
+
+                /// Renders `hints/flow/notes.jinja`.
+                public static func notes(instructions: String, notes: String) -> String {
+                    EiginSDK.DefaultPrompts.render("hints/flow/notes.jinja", ["instructions": instructions, "notes": notes])
+                }
+
+            }
+
             /// GeneralInfo prompt templates.
             public enum GeneralInfo {
                 /// Renders `hints/general_info/compact.jinja`.
@@ -204,6 +218,20 @@ extension EiginSDK {
                     /// Renders `hints/seasonal/denmark/summer_holiday.jinja`.
                     public static let summerHoliday = EiginSDK.DefaultPrompts.render("hints/seasonal/denmark/summer_holiday.jinja", [:])
 
+                }
+
+            }
+
+            /// Skills prompt templates.
+            public enum Skills {
+                /// Renders `hints/skills/connection.jinja`.
+                public static func connection(skill: String, providers: String) -> String {
+                    EiginSDK.DefaultPrompts.render("hints/skills/connection.jinja", ["skill": skill, "providers": providers])
+                }
+
+                /// Renders `hints/skills/overflow.jinja`.
+                public static func overflow(count: String) -> String {
+                    EiginSDK.DefaultPrompts.render("hints/skills/overflow.jinja", ["count": count])
                 }
 
             }

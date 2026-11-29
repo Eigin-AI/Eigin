@@ -29,4 +29,4 @@ Alongside the spectrum, **[Initiative](./initiative.md)** sets *when* the agent 
 
 ## System prompt assembly
 
-The system prompt is stable across turns: it holds the agent's essence and fundamental context about Eigin. Dynamic context (active skills, intents, interaction mode, space) is injected per-turn via system hints. See [The gatekeeper](../conversation/context.md).
+The system prompt is stable across turns: it holds the agent's essence and fundamental context about Eigin. Dynamic context (active skills, intents, interaction mode, space) is injected per-turn via system hints. See [System hints](../conversation/context.md).

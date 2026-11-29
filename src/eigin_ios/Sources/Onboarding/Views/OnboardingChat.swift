@@ -1,3 +1,4 @@
+import EiginSDK
 import Factory
 import SwiftData
 import SwiftUI
@@ -413,14 +414,8 @@ struct OnboardingChat: View {
 
     /// Merges a hint into the latest user message as a `<system_hint>` block.
     private func appendSystemHint(_ hint: String, to messages: [ChatMessage]) -> [ChatMessage] {
-        let block = "<system_hint>\n\(hint)\n</system_hint>"
-        guard let index = messages.lastIndex(where: { $0.role == "user" }) else {
-            return messages + [ChatMessage(role: "user", content: block)]
-        }
-        var copy = messages
-        let existing = copy[index].content ?? ""
-        let merged = existing.isEmpty ? block : existing + "\n\n" + block
-        copy[index] = ChatMessage(role: "user", content: merged)
-        return copy
+        MessagePreparationSDKConversion.appendHint(
+            EiginSDK.Experimental.Conversation.Hint(sections: [hint]), to: messages
+        )
     }
 }

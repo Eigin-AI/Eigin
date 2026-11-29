@@ -49,7 +49,7 @@ final class ChatViewModel {
     /// `.waiting`, during which `isStreaming` is still false — used to hide the
     /// retry footer and guard against duplicate retriggers.
     private(set) var isTurnInProgress = false
-    var gatekeeper: Gatekeeper?
+    var hintComposer: SystemHintComposerAdapter?
     private var backgroundGuard: BackgroundTaskGuard?
 
     /// Images staged in the composer, waiting to be attached to the next sent message.
@@ -184,7 +184,7 @@ final class ChatViewModel {
         chat = fetched
 
         if let agent = agents.primary {
-            gatekeeper = Gatekeeper(
+            hintComposer = SystemHintComposerAdapter(
                 proactivity: agent.proactivity,
                 knowledgeService: Container.shared.knowledgeService()
             )
@@ -331,9 +331,9 @@ final class ChatViewModel {
 
         let servers = mcpServers
 
-        guard let gatekeeper else {
+        guard let hintComposer else {
             AppLogger.warning(
-                "ChatViewModel turn started before gatekeeper was constructed", category: .chat
+                "ChatViewModel turn started before hintComposer was constructed", category: .chat
             )
             return
         }
@@ -417,7 +417,7 @@ final class ChatViewModel {
                 integrations: integrations,
                 activeSkills: activeSkills,
                 activeFlow: activeFlow,
-                gatekeeper: gatekeeper,
+                hintComposer: hintComposer,
                 mode: context,
                 hasSpaces: hasSpaces,
                 onBrowse: { [weak self] browsingRequest in

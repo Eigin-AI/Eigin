@@ -86,7 +86,7 @@ enum MessagePipeline {
         integrations: [Integration] = [],
         activeSkills: [Skill] = [],
         activeFlow: FlowState? = nil,
-        gatekeeper: Gatekeeper,
+        hintComposer: SystemHintComposerAdapter,
         mode: InteractionMode,
         hasSpaces: Bool,
         onBrowse: BrowseHandler? = nil,
@@ -214,7 +214,7 @@ enum MessagePipeline {
             history: messages
         )
 
-        // 8. Ask the Gatekeeper for the per-turn hint block
+        // 8. Ask the SystemHintComposerAdapter for the per-turn hint block
         let hintInput = SystemHintInput(
             agentID: agent.id,
             bootstrapComplete: agent.bootstrapComplete,
@@ -240,14 +240,13 @@ enum MessagePipeline {
                 .connectedCapabilities(integrations: integrations),
             declinedCapabilities: DeclinedCapabilities().declined,
             activeFlow: activeFlow,
-            unavailableSkillNotes: skillSession.unavailableNotes,
+            unavailableSkills: skillSession.unavailableSkills,
             provider: provider,
             modelID: turnModel,
             isSmallContext: isSmallContext,
             chatID: chatID
         )
-        let preprocessing = await gatekeeper.beforeTurn(hintInput)
-        let systemHint = preprocessing.hint
+        let systemHint = try await hintComposer.compose(hintInput)
 
         // Prepare request-only messages without resolving attachment bytes.
         let supportsVision = KnownModelCatalog.lookup(turnModel)?.supportsVision ?? false

@@ -66,7 +66,7 @@ struct MistralReasoningRoutingTests {
                 chatGrants: [],
                 canPromptUser: false
             ),
-            spaceID: nil, gatekeeper: Gatekeeper(
+            spaceID: nil, hintComposer: SystemHintComposerAdapter(
                 proactivity: .reactive,
                 knowledgeService: knowledge
             ),

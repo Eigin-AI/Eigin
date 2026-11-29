@@ -96,7 +96,7 @@ final class AgenticChatLoop {
     /// Awaited before executing each model-requested tool call — lets the
     /// caller sequence action after speech (e.g. live call letting the agent
     /// finish saying what it's about to do before the tool runs). Receives the
-    /// tool name. Not awaited for gatekeeper-supplied initial calls or
+    /// tool name. Not awaited for host-supplied initial calls or
     /// local-model inline tools.
     var beforeToolCall: ((String) async -> Void)?
     /// Fired after each model-requested tool call completes — lets the caller
@@ -506,7 +506,7 @@ final class AgenticChatLoop {
     /// Executes a single tool call: resolves permission (prompting the user when
     /// the policy says `.ask` and prompting is allowed), runs the tool, and
     /// updates the chat-feed ``ToolEvent``. SDK turns record accepted results.
-    /// Gatekeeper callers retain their separate initial-call persistence path.
+    /// Initial-call callers retain their separate initial-call persistence path.
     func executeToolCall(
         _ call: ToolCall, agent: Agent, executor: ToolExecutor
     ) async -> ToolResult {

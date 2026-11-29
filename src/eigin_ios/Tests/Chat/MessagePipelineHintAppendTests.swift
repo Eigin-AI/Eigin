@@ -30,7 +30,7 @@ struct MessagePipelineHintAppendTests {
         let output = MessagePreparationTestSupport.buildAPIMessages(
             agent: agent,
             conversationMessages: messages,
-            systemHint: "<system_hint>\n## Test\n\nbody\n</system_hint>"
+            systemHint: .init(sections: ["## Test\n\nbody"])
         )
         // system + user + assistant + user
         #expect(output.count == 4)
@@ -49,13 +49,13 @@ struct MessagePipelineHintAppendTests {
         let output = MessagePreparationTestSupport.buildAPIMessages(
             agent: agent,
             conversationMessages: messages,
-            systemHint: "HINT"
+            systemHint: .init(sections: ["HINT"])
         )
         // system + user + assistant
         #expect(output.count == 3)
         // Hint should be appended to the user, not the assistant.
         #expect(output[1].role == "user")
-        #expect(output[1].content?.contains("real\n\nHINT") == true)
+        #expect(output[1].content?.contains("real\n\n<system_hint>\nHINT\n</system_hint>") == true)
         #expect(output[2].role == "assistant")
         #expect(output[2].content == "ok")
     }
@@ -76,7 +76,7 @@ struct MessagePipelineHintAppendTests {
         let output = MessagePreparationTestSupport.buildAPIMessages(
             agent: agent,
             conversationMessages: messages,
-            systemHint: "HINT"
+            systemHint: .init(sections: ["HINT"])
         )
         #expect(output.last?.attachments?.count == 1)
         #expect(output.last?.attachments?.first?.id == attachment.id)
@@ -101,7 +101,7 @@ struct MessagePipelineHintAppendTests {
         _ = MessagePreparationTestSupport.buildAPIMessages(
             agent: agent,
             conversationMessages: messages,
-            systemHint: "HINT"
+            systemHint: .init(sections: ["HINT"])
         )
         // The caller's array reference (value-semantics for Swift struct,
         // but the content field should not have been mutated via any aliasing).
@@ -116,7 +116,7 @@ struct MessagePipelineHintAppendTests {
         let firstTurn = MessagePreparationTestSupport.buildAPIMessages(
             agent: agent,
             conversationMessages: [ChatMessage(role: "user", content: "one")],
-            systemHint: "<system_hint>\n## A\n\none\n</system_hint>"
+            systemHint: .init(sections: ["## A\n\none"])
         )
         let secondTurn = MessagePreparationTestSupport.buildAPIMessages(
             agent: agent,
@@ -125,7 +125,7 @@ struct MessagePipelineHintAppendTests {
                 ChatMessage(role: "assistant", content: "ok"),
                 ChatMessage(role: "user", content: "two"),
             ],
-            systemHint: "<system_hint>\n## B\n\ntwo\n</system_hint>"
+            systemHint: .init(sections: ["## B\n\ntwo"])
         )
         #expect(firstTurn.first?.role == "system")
         #expect(secondTurn.first?.role == "system")
@@ -140,7 +140,7 @@ struct MessagePipelineHintAppendTests {
             agent: agent,
             conversationMessages: [ChatMessage(role: "user", content: "ongoing")],
             compactionSummary: "Earlier the user asked about Rust.",
-            systemHint: "HINT"
+            systemHint: .init(sections: ["HINT"])
         )
         // Expected: system, synthetic user (summary), synthetic assistant ack, real user with hint appended.
         #expect(output.count == 4)
@@ -150,7 +150,8 @@ struct MessagePipelineHintAppendTests {
         #expect(output[1].content?.contains("Earlier the user asked about Rust.") == true)
         #expect(output[2].role == "assistant")
         #expect(output[3].role == "user")
-        #expect(output[3].content?.contains("ongoing\n\nHINT") == true)
+        #expect(output[3].content?
+            .contains("ongoing\n\n<system_hint>\nHINT\n</system_hint>") == true)
         // Synthetic user (summary) must NOT carry the hint.
         #expect(output[1].content?.contains("HINT") == false)
     }

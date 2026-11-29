@@ -17,13 +17,10 @@ struct FlowStageDefinition: Sendable {
     /// stage's instructions are returned.
     let showNotes: Bool
 
-    /// This stage's instructions, with the accumulated notes recap appended
-    /// when ``showNotes`` is set. Shared by ``AdvanceFlowTool`` and
-    /// ``ActiveFlowSource`` so the tool result and the persistent hint stay
-    /// in sync.
+    /// Stage instructions and optional notes for flow tool results.
     func instructions(notes: [String]) -> String {
         guard showNotes, !notes.isEmpty else { return render() }
         let recap = notes.map { "- \($0)" }.joined(separator: "\n")
-        return "\(render())\n\nWhat you've learned so far in this flow:\n\(recap)"
+        return Prompt.Hints.Flow.notes(instructions: render(), notes: recap)
     }
 }

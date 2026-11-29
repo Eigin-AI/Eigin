@@ -92,8 +92,8 @@ final class LiveCallService: @unchecked Sendable {
     private var space: Space?
     /// Enabled MCP servers for per-turn tool discovery.
     private var mcpServers: [MCPServer] = []
-    /// Pre/post-processor between the agent and the LLM.
-    private var gatekeeper: Gatekeeper?
+    /// Composes per-turn system hints for the agent.
+    private var hintComposer: SystemHintComposerAdapter?
     /// Per-turn persistence callback provided by the caller.
     private var onPersist: (([ChatMessage]) -> Void)?
     /// Callback to persist chat-level tool grants to SwiftData.
@@ -225,7 +225,7 @@ final class LiveCallService: @unchecked Sendable {
         chatID = context.chatID
         spaceID = context.spaceID
         space = context.space
-        gatekeeper = Gatekeeper(
+        hintComposer = SystemHintComposerAdapter(
             proactivity: context.agent.proactivity,
             knowledgeService: Container.shared.knowledgeService()
         )
@@ -609,7 +609,7 @@ final class LiveCallService: @unchecked Sendable {
         guard let agent, let provider else { return }
         guard let policy = permissionPolicy else { return }
         let chatService = Container.shared.chatService()
-        guard let gatekeeper else { return }
+        guard let hintComposer else { return }
 
         let userMessage = ChatMessage(role: "user", content: text)
         if let chatID {
@@ -701,7 +701,7 @@ final class LiveCallService: @unchecked Sendable {
                 integrations: fetchEnabledIntegrations(),
                 activeSkills: activeSkills,
                 activeFlow: fetchChat(agent: agent)?.activeFlow,
-                gatekeeper: gatekeeper,
+                hintComposer: hintComposer,
                 mode: .liveCall,
                 hasSpaces: false,
                 onConnectCapability: connectHandler,

@@ -33,6 +33,7 @@
 - [Outgoing conversation preparation](./sdk/conversation-preparation.md)
 - [Model catalog](./sdk/model-catalog.md)
 - [Prompt catalog](sdk/prompt-catalog.md)
+- [System hints](sdk/system-hints.md)
 - [Knowledge](./sdk/knowledge.md)
 - [Cloud model routing](./sdk/model-routing.md)
 - [Inference](./sdk/inference.md)
@@ -51,7 +52,7 @@
 
 - [Overview](./conversation/README.md)
 - [The agentic loop](./conversation/agentic-loop.md)
-- [The gatekeeper](./conversation/context.md)
+- [System hints](./conversation/context.md)
 - [Context paging](./conversation/context-paging.md)
 - [Spaces](./conversation/spaces.md)
 - [Attachments](./conversation/attachments.md)

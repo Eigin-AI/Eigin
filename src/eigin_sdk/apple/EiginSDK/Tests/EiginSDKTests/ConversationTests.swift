@@ -23,7 +23,7 @@ struct ConversationTests {
         )
         let selected = try Conversation.select([user, assistant])
         #expect(selected.messages[1].sourceIndex == 1)
-        let output = Conversation.prepare(selected, options: .init(systemPrompt: "system", systemHint: "hint", supportsVision: true))
+        let output = Conversation.prepare(selected, options: .init(systemPrompt: "system", systemHint: .init(sections: ["hint"]), supportsVision: true))
         #expect(output.map(\.message.role) == ["system", "user", "assistant"])
         #expect(output[1].origin == .history(sourceIndex: 0))
         #expect(output[1].message.attachments == user.attachments)
@@ -31,8 +31,8 @@ struct ConversationTests {
         #expect(output[2].message.providerMetadata == nil)
         #expect(output[2].message.reasoningHistory == assistant.reasoningHistory)
         #expect(user.content == "question")
-        let hinted = Conversation.appendHint("paging", to: output)
-        #expect(hinted[1].message.content == "question\n\nhint\n\npaging")
+        let hinted = Conversation.appendHint(.init(sections: ["paging"]), to: output)
+        #expect(hinted[1].message.content == "question\n\n<system_hint>\nhint\n</system_hint>\n\n<system_hint>\npaging\n</system_hint>")
         #expect(hinted[2].message.reasoningHistory == assistant.reasoningHistory)
     }
 
@@ -59,7 +59,7 @@ extension ConversationTests {
             message(index.isMultiple(of: 2) ? "user" : "assistant", "\(index):" + String(repeating: "x", count: 1000))
         }
         let selected = try Conversation.select(history)
-        let output = Conversation.prepare(selected, options: .init(systemPrompt: "system", systemHint: "hint", supportsVision: true))
+        let output = Conversation.prepare(selected, options: .init(systemPrompt: "system", systemHint: .init(sections: ["hint"]), supportsVision: true))
         #expect(output.count == 1001)
         #expect(output.last?.origin == .history(sourceIndex: 999))
     }

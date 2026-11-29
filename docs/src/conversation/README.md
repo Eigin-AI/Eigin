@@ -9,30 +9,30 @@ flowchart LR
 
     subgraph Turn["Each turn"]
         direction TB
-        Gatekeeper["<b>Gatekeeper</b><br/>hydrates context<br/>as a system hint"]
+        HintComposer["<b>System hints</b><br/>hydrates context<br/>as a system hint"]
         Loop["<b>Agentic loop</b><br/>stream + tool calls"]
-        Gatekeeper --> Loop
+        HintComposer --> Loop
     end
 
     Provider["<b>Inference<br/>provider</b>"]
     Tools["<b>Tools</b><br/>permission-gated"]
 
-    User --> Gatekeeper
-    History --> Gatekeeper
+    User --> HintComposer
+    History --> HintComposer
     Loop <-->|stream| Provider
     Loop <-->|call| Tools
     Loop -->|reply| User
     Loop -.->|append| History
 ```
 
-Each turn, the [gatekeeper](./context.md) hydrates the user's message with dynamic context (active skills, intents, interaction mode, space) as a system hint. The [agentic loop](./agentic-loop.md) then streams a response from the [provider](../providers.md), running any [tool calls](../tools/permissions.md) until the reply is complete. The exchange is stored in the chat history, which feeds the next turn. [Context paging](./context-paging.md) bounds the outgoing request as the history grows.
+Each turn, the [system-hint composer](./context.md) hydrates the user's message with dynamic context (active skills, intents, interaction mode, space) as a system hint. The [agentic loop](./agentic-loop.md) then streams a response from the [provider](../providers.md), running any [tool calls](../tools/permissions.md) until the reply is complete. The exchange is stored in the chat history, which feeds the next turn. [Context paging](./context-paging.md) bounds the outgoing request as the history grows.
 
 ## The pieces
 
 | Piece | Role |
 |---|---|
 | [The agentic loop](./agentic-loop.md) | Drives the request → stream → tool-call → response cycle each turn. |
-| [The gatekeeper](./context.md) | Hydrates each turn with dynamic context via the system hint. |
+| [System hints](./context.md) | Hydrates each turn with dynamic context via the system hint. |
 | [Context paging](./context-paging.md) | Bounds requests while preserving stored history and supporting text recovery. |
 | [Spaces](./spaces.md) | Organise chats and isolate knowledge by domain. |
 | [Attachments](./attachments.md) | Files a message can carry, images today. |

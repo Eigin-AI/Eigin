@@ -7,7 +7,7 @@ enum ChatTags {
     /// stripped before displaying content to the user.
     ///
     /// Today this contains only the ephemeral `system_hint` block appended by
-    /// the ``Gatekeeper`` — persisted message content itself is never mutated
+    /// the ``SystemHintComposerAdapter`` — persisted message content itself is never mutated
     /// any more, so there are no tags to strip in stored history. Kept as a
     /// single entry point so any future ephemeral injections can be added here.
     static let allElementNames = ["system_hint"]

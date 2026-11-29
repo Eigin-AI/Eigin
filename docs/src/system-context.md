@@ -11,7 +11,7 @@ flowchart LR
     subgraph Device["User device"]
         Chat["<b>Chat</b><br/>messages, input,<br/>interaction modes"]
         Agent["<b>Agent</b><br/>identity, knowledge,<br/>chats, skills, intents"]
-        Gatekeeper["<b>Gatekeeper</b><br/>per-turn context<br/>+ pre/post-processing"]
+        HintComposer["<b>System hints</b><br/>per-turn context<br/>SDK composition"]
         Storage["<b>Storage</b><br/>chats, knowledge,<br/>intents, settings"]
         Voice["<b>Voice</b><br/>dictation, TTS,<br/>live call"]
         OS["<b>OS APIs</b><br/>calendar, reminders,<br/>location, microphone"]
@@ -30,14 +30,14 @@ flowchart LR
     Voice -.- OS -.- ToolsMCP
     Storage --- Agent
     Agent --- ToolsMCP
-    Agent --- Gatekeeper
-    Gatekeeper --- LocalModel
-    Gatekeeper --- CloudModel
+    Agent --- HintComposer
+    HintComposer --- LocalModel
+    HintComposer --- CloudModel
     ToolsMCP --- Relay
     ToolsMCP --- MCPServers
 
     classDef eigin min-width:160px
-    class Chat,Agent,Gatekeeper,Storage,Voice,ToolsMCP,LocalModel eigin
+    class Chat,Agent,HintComposer,Storage,Voice,ToolsMCP,LocalModel eigin
 ```
 
 ### Chat
@@ -48,9 +48,9 @@ Where the user meets the agent: a persistent sequence of messages, typed or dict
 
 A persistent AI personality with its own identity, knowledge, history, and goals. One agent runs per device. See [The Agent](./agents/README.md).
 
-### Gatekeeper
+### System hints
 
-Sits between the agent and the provider. Hydrates each turn with dynamic context (skills, intents, interaction mode, space, hints) and is the seam for future input/output safety work. See [The gatekeeper](./conversation/context.md).
+The SDK composes per-turn context from host-supplied data: skills, intents, interaction mode, space, knowledge, and guidance. Hosts choose ordered built-in sections; the SDK owns selection and rendering. See [System hints](./conversation/context.md).
 
 ### Storage
 
