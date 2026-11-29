@@ -40,7 +40,7 @@ Search combines word and meaning matches. Exact IDs prioritize the matching entr
 
 ## Hydration
 
-Each turn, the [gatekeeper](../conversation/context.md) surfaces compact summaries relevant to the user's message. Mentioning "Bob" can surface `actor.bob` without a tool call. Matches stay in context for a few turns, and the agent can search for more.
+Each turn, the [system-hint composer](../conversation/context.md) surfaces compact summaries relevant to the user's message. Mentioning "Bob" can surface `actor.bob` without a tool call. Matches stay in context for a few turns, and the agent can search for more.
 
 ## Forgetting
 

@@ -52,7 +52,7 @@ struct AssembledMessagePreparationTests {
                 chatGrants: [],
                 canPromptUser: false
             ),
-            spaceID: nil, gatekeeper: Gatekeeper(
+            spaceID: nil, hintComposer: SystemHintComposerAdapter(
                 proactivity: .reactive,
                 knowledgeService: knowledge
             ),
@@ -115,7 +115,7 @@ extension AssembledMessagePreparationTests {
                 chatGrants: [],
                 canPromptUser: false
             ),
-            spaceID: nil, gatekeeper: Gatekeeper(
+            spaceID: nil, hintComposer: SystemHintComposerAdapter(
                 proactivity: .reactive,
                 knowledgeService: knowledge
             ),
@@ -125,6 +125,6 @@ extension AssembledMessagePreparationTests {
         #expect(result.apiMessages[0].content == SystemPrompt.build(for: agent))
         let outgoing = try #require(result.apiMessages.last?.content)
         #expect(outgoing.contains("<system_hint>"))
-        #expect(outgoing.contains("## Hint\n") == (retainedCount == 1))
+        #expect(outgoing.contains("## Other guidance\n") == (retainedCount == 1))
     }
 }

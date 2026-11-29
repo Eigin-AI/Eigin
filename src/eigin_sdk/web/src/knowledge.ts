@@ -10,9 +10,12 @@ export {
   knowledgeSelectSourceIds,
   knowledgeScoreCandidates,
   knowledgeRankResults,
+  knowledgeSnapshotScopeKey,
 } from "./generated";
 export type {
   KnowledgeWorkspaceLike,
+  AuthorizedKnowledgeSnapshot,
+  KnowledgeSnapshotMetadata,
   KnowledgeSource,
   KnowledgeSourceScope,
   KnowledgeEntity,

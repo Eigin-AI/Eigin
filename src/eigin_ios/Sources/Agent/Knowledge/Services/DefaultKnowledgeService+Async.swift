@@ -218,7 +218,7 @@ extension DefaultKnowledgeService {
     }
 
     /// Keeps each synchronous operation uninterrupted on the concurrent executor.
-    private func withTransaction<Value>(_ operation: () throws -> Value) rethrows -> Value {
+    func withTransaction<Value>(_ operation: () throws -> Value) rethrows -> Value {
         try stateLock.withLock(operation)
     }
 }

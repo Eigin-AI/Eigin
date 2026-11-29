@@ -61,7 +61,7 @@ pub struct SelectedConversation {
 #[derive(Clone, Debug, uniffi::Record)]
 pub struct ConversationPreparationOptions {
     pub system_prompt: String,
-    pub system_hint: Option<String>,
+    pub system_hint: Option<std::sync::Arc<super::SystemHint>>,
     pub supports_vision: bool,
 }
 

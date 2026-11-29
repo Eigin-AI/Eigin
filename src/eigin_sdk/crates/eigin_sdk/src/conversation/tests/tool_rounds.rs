@@ -115,11 +115,11 @@ fn append_hint_does_not_repair_or_select_an_assembled_request() {
         message: tool("x", "request-local"),
     });
     let copy = output.clone();
-    let hinted = conversation_append_hint(output, "hint".into());
+    let hinted = conversation_append_hint(output, SystemHint::new(vec!["hint".into()]));
     assert_eq!(hinted.len(), copy.len());
     assert_eq!(
         hinted[1].message.content.as_deref(),
-        Some("question\n\nhint")
+        Some("question\n\n<system_hint>\nhint\n</system_hint>")
     );
     assert_eq!(hinted[2..], copy[2..]);
 }

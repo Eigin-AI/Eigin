@@ -6,7 +6,7 @@ import Foundation
 /// only identity, soul, and behavioural guidelines live here, so providers can
 /// hit their prefix cache across the whole session. Per-turn dynamic context
 /// (intents, skills, language, space, interaction mode, hints) is produced by
-/// the ``Gatekeeper`` and appended as a `<system_hint>` block to the latest
+/// the ``SystemHintComposerAdapter`` and appended as a `<system_hint>` block to the latest
 /// user message just before sending.
 ///
 /// The prose lives in `design/prompts/system/*.jinja` and is compiled into

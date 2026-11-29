@@ -25,7 +25,7 @@ enum WatchTurnRunner {
         let userMessage = ChatMessage(role: "user", content: question)
         context.persist([userMessage])
 
-        let gatekeeper = Gatekeeper(
+        let hintComposer = SystemHintComposerAdapter(
             proactivity: context.agent.proactivity,
             knowledgeService: Container.shared.knowledgeService()
         )
@@ -50,7 +50,7 @@ enum WatchTurnRunner {
             chatID: context.chat.id,
             integrations: context.integrations,
             activeSkills: activeSkills,
-            gatekeeper: gatekeeper,
+            hintComposer: hintComposer,
             // Headless mode tells the model it is answering a wrist-sized,
             // voice-transcribed question: one or two plain sentences.
             mode: .headless,

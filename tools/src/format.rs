@@ -58,7 +58,8 @@ pub fn run(_args: FormatArgs) -> Result<()> {
             ))
             .arg(format!("{root}/src/eigin_sdk/apple/EiginSDK/Tests"))
             .arg(format!("{root}/src/eigin_sdk/apple/EiginSDK/Package.swift"))
-            .arg(format!("{root}/src/eigin_sdk/tests")),
+            .arg(format!("{root}/src/eigin_sdk/tests/swift/Tests"))
+            .arg(format!("{root}/src/eigin_sdk/tests/swift/Package.swift")),
         "swiftformat (SDK)",
     )?;
     if web_installed(&root) {

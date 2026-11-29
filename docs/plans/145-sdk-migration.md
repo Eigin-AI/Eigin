@@ -14,6 +14,8 @@ Direction: move agent behavior into the SDK while keeping iOS shippable. Complet
 - **Model the capability the operation needs.** A wallet collection can supply a spendable credential and record rejection. This keeps storage schemas, purchases, and balance refresh outside the inference contract; a generic secrets API is unnecessary for that boundary. Source: [#335].
 - **Keep provisional APIs visibly experimental.** Low-level bindings may be retired as the app-facing boundary moves upward. Apple uses `Experimental`, CLI inference sits under `experimental`, and the browser package is experimental as a whole. External compatibility promises require a separate policy. Sources: [#145], [#335].
 
+- **Separate source availability from section policy.** Typed context and narrow acquisition contracts let hosts connect only the domains they support. Built-in section configuration selects and orders SDK policy without a plugin lifecycle. Those same records can later come from SDK-owned domains. Source: [#508].
+
 ## Naming and API shape
 
 - **Name concrete implementations explicitly.** `OpenAiCompatibleStream` and `EiginRelayStream` identify provider-specific handles. Reserve generic names for shared concepts and host-facing wrappers. Source: [#335].
@@ -58,6 +60,9 @@ Direction: move agent behavior into the SDK while keeping iOS shippable. Complet
 - **WASM compilation is one check.** Browser-sensitive behavior needs runtime tests in Chromium, Firefox, and WebKit. Controlled endpoints establish host integration; deployed CORS, credentials, and endpoint access need separate evidence. Sources: [#330], [#332], [#335].
 - **Exercise a headless consumer.** CLI process tests expose ambient-runtime and credential assumptions and verify process cancellation. Keep low-level test commands experimental rather than building a wallet-management product around them. Sources: [#330], [#335].
 
+- **Capture platform output before replacing it.** Swift diacritic folding preserves emoji variation selectors; enum descriptions can include case wrappers and module names. Golden fixtures and explicit display inputs preserve those boundaries while selection moves to Rust. Source: [#508].
+- **Distinguish acquisition failure from authorization loss.** Withhold unverifiable knowledge without aborting otherwise valid context. Age retained entries through transient failures; clear them on confirmed revocation or disconnection, and validate the authorized snapshot before releasing output. Source: [#508].
+
 ## Diagnostics and packaging
 
 - **Filter private values before host delivery.** The SDK owns diagnostic structure, severity, and disclosure policy. Hosts own destinations and retention; private values require explicit opt-in. Source: [#357].
@@ -93,5 +98,15 @@ These are open constraints, not established capabilities:
 [#456]: https://code.eigin.ai/dev/eigin/-/issues/456
 [#503]: https://code.eigin.ai/dev/eigin/-/issues/503
 [#504]: https://code.eigin.ai/dev/eigin/-/issues/504
+[#508]: https://code.eigin.ai/dev/eigin/-/issues/508
 [SDK milestone]: https://code.eigin.ai/dev/eigin/-/milestones/2
 [SDK development guide]: ../../src/eigin_sdk/README.md
+
+## Compatibility decisions in #508
+
+- Keep the actual compact knowledge limit of three entries; the old comment said two.
+- Keep the compact general-information template's existing local-execution wording.
+- Add deterministic tie-breaks where Swift dictionary iteration left ordering unspecified.
+- Share section state across profiles, as required by the configured-section design. The old full/small lists constructed separate stateful sources.
+- Preserve instruction text and current formatting without adding general escaping, PII masking, or prompt-security policy.
+- Treat unverified knowledge as optional context rather than blocking inference. Fail closed for that section when current authorization cannot be checked.

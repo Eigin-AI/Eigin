@@ -62,6 +62,17 @@ export const defaultPromptParameters = {
   "hints/chat/self_configure.jinja": [],
   "hints/continuation/interrupted.jinja": [],
   "hints/continuation/missing_reply.jinja": [],
+  "hints/flow/active.jinja": [
+    "name",
+    "stage",
+    "count",
+    "stage_name",
+    "instructions"
+  ],
+  "hints/flow/notes.jinja": [
+    "instructions",
+    "notes"
+  ],
   "hints/general_info/compact.jinja": [
     "time",
     "timeZone",
@@ -119,6 +130,13 @@ export const defaultPromptParameters = {
   "hints/seasonal/denmark/halloween.jinja": [],
   "hints/seasonal/denmark/new_years_eve.jinja": [],
   "hints/seasonal/denmark/summer_holiday.jinja": [],
+  "hints/skills/connection.jinja": [
+    "skill",
+    "providers"
+  ],
+  "hints/skills/overflow.jinja": [
+    "count"
+  ],
   "hints/space.jinja": [
     "name",
     "instructions"

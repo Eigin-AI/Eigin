@@ -1,6 +1,7 @@
 export { PromptCatalog, PromptCatalogError } from "./generated";
 export type { PromptCatalogLike } from "./generated";
 export * from "./knowledge";
+export * from "./system-hints";
 export * from "./inference";
 export * from "./eigin-relay";
 
@@ -74,3 +75,5 @@ export async function clearDiagnosticReceiver(): Promise<void> {
   await loadRuntime();
   clearReceiver();
 }
+
+export * from "./conversation";

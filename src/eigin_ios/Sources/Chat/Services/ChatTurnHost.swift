@@ -97,7 +97,8 @@ final class ChatTurnHost: EiginSDK.Experimental.Agent.TurnHost {
             request += mapping.messages(context.output)
             let instruction = context.initialInstruction ?? context.continuation
                 .map(ChatTurnErrorConversion.instruction)
-            if let instruction, let hint = SystemHintBuilder.build(sections: [instruction]) {
+            if let instruction {
+                let hint = EiginSDK.Experimental.Conversation.Hint(sections: [instruction])
                 request = MessagePreparationSDKConversion.appendHint(hint, to: request)
             }
             request = try environment.paging.prepare(

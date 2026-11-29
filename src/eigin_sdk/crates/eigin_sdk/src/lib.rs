@@ -21,6 +21,8 @@ pub mod inference;
 pub mod knowledge;
 /// Curated model knowledge and preference policy.
 pub mod model_catalog;
+/// Experimental system-hint configuration, policy, and rendering.
+pub mod system_hints;
 
 pub use diagnostics::*;
 

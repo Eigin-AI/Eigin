@@ -34,7 +34,8 @@ struct MessagePreparationSDKConversionTests {
         let history = [user, assistant]
         let selected = try MessagePreparationSDKConversion.select(history)
         let result = MessagePreparationSDKConversion.prepare(
-            selected, history: history, systemPrompt: "system", systemHint: "hint",
+            selected, history: history, systemPrompt: "system",
+            systemHint: .init(sections: ["hint"]),
             supportsVision: true
         )
         #expect(result.map(\.role) == ["system", "user", "assistant"])
@@ -42,7 +43,7 @@ struct MessagePreparationSDKConversionTests {
         #expect(result[1].attachments == [attachment])
         #expect(result[1].providerMetadata == [:])
         #expect(result[1].compactionRetainedMessageCount == 0)
-        #expect(result[1].content == "question\n\nhint")
+        #expect(result[1].content == "question\n\n<system_hint>\nhint\n</system_hint>")
         #expect(result[2].localID == assistant.localID)
         #expect(result[2].providerMetadata == assistant.providerMetadata)
         #expect(result[2].reasoningHistory == reasoning)
@@ -50,11 +51,14 @@ struct MessagePreparationSDKConversionTests {
         #expect(history[0].attachments == [attachment])
         #expect(history[1].reasoningHistory == reasoning)
 
-        let hinted = MessagePreparationSDKConversion.appendHint("paging", to: result)
+        let hinted = MessagePreparationSDKConversion.appendHint(
+            .init(sections: ["paging"]),
+            to: result
+        )
         #expect(hinted[1].localID == user.localID)
         #expect(hinted[1].attachments == [attachment])
         #expect(hinted[2].reasoningHistory == reasoning)
-        #expect(result[1].content == "question\n\nhint")
+        #expect(result[1].content == "question\n\n<system_hint>\nhint\n</system_hint>")
     }
 
     @Test func selectionFeedsHintsAndAssemblyPreservesSummaryIdentity() throws {
@@ -68,7 +72,8 @@ struct MessagePreparationSDKConversionTests {
         let hintHistory = MessagePreparationSDKConversion.conversation(selected, history: history)
         #expect(hintHistory.map(\.localID) == [retained.localID])
         let result = MessagePreparationSDKConversion.prepare(
-            selected, history: history, systemPrompt: "small prompt", systemHint: "hint",
+            selected, history: history, systemPrompt: "small prompt",
+            systemHint: .init(sections: ["hint"]),
             supportsVision: false
         )
         #expect(result.map(\.role) == ["system", "user", "assistant", "user"])
@@ -76,7 +81,7 @@ struct MessagePreparationSDKConversionTests {
         #expect(result[1].localID == "context-summary")
         #expect(result[2].localID == "context-summary-ack")
         #expect(result[3].localID == retained.localID)
-        #expect(result[3].content == "retained\n\nhint")
+        #expect(result[3].content == "retained\n\n<system_hint>\nhint\n</system_hint>")
         #expect(summary.isCompactionSummary)
         #expect(summary.content == "memory")
     }
@@ -157,7 +162,8 @@ extension MessagePreparationSDKConversionTests {
         let selected = try MessagePreparationSDKConversion.select(history)
         let hintHistory = MessagePreparationSDKConversion.conversation(selected, history: history)
         let output = MessagePreparationSDKConversion.prepare(
-            selected, history: history, systemPrompt: "system", systemHint: "hint",
+            selected, history: history, systemPrompt: "system",
+            systemHint: .init(sections: ["hint"]),
             supportsVision: true
         )
         #expect(hintHistory.map(\.localID) == history.map(\.localID))

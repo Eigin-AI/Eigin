@@ -1,3 +1,4 @@
+import EiginSDK
 import Foundation
 import SwiftData
 
@@ -12,6 +13,8 @@ import SwiftData
 /// space/agent. The graph is rebuilt when the active space or agent changes.
 protocol KnowledgeService: Sendable {
     var isBuilt: Bool { get }
+    func authorizedSnapshot(spaceID: UUID?, agentID: UUID?, refreshAuthorization: Bool) async throws
+        -> EiginSDK.Experimental.Knowledge.AuthorizedSnapshot?
     func rebuild(spaceID: UUID?, agentID: UUID?, accessPolicy: SpaceAccessPolicy?) async throws
     func query(_ queryString: String, spaceID: UUID?, agentID: UUID?) async throws
         -> FirmQueryResult
@@ -70,6 +73,15 @@ protocol KnowledgeService: Sendable {
     /// gates presentation only (graph, list, detail).
     func isRetired(type: String, id: String, spaceID: UUID?, agentID: UUID?) async throws
         -> Bool
+}
+
+extension KnowledgeService {
+    /// Hosts without immutable workspaces omit knowledge hints.
+    func authorizedSnapshot(spaceID: UUID?, agentID: UUID?, refreshAuthorization: Bool) async throws
+        -> EiginSDK.Experimental.Knowledge.AuthorizedSnapshot?
+    {
+        nil
+    }
 }
 
 enum KnowledgeServiceError: LocalizedError {

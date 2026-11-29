@@ -6,17 +6,14 @@ fn assembles_summary_hint_and_preserves_inputs() {
     let selected =
         conversation_select(vec![summary("memory", 0), image("user", "question")]).unwrap();
     let snapshot = selected.clone();
-    let output = conversation_prepare(
-        selected.clone(),
-        options(true, Some("<system_hint>hint</system_hint>")),
-    );
+    let output = conversation_prepare(selected.clone(), options(true, Some("hint")));
     assert_eq!(
         contents(&output),
         vec![
             "instructions",
             "<conversation_summary>\nmemory\n</conversation_summary>",
             ACKNOWLEDGEMENT,
-            "question\n\n<system_hint>hint</system_hint>"
+            "question\n\n<system_hint>\nhint\n</system_hint>"
         ]
     );
     assert_eq!(
@@ -27,10 +24,7 @@ fn assembles_summary_hint_and_preserves_inputs() {
     assert_eq!(selected, snapshot);
     assert_eq!(
         output,
-        conversation_prepare(
-            selected,
-            options(true, Some("<system_hint>hint</system_hint>"))
-        )
+        conversation_prepare(selected, options(true, Some("hint")))
     );
 }
 
@@ -39,14 +33,16 @@ fn hint_falls_back_to_summary_or_new_user_and_empty_hint_is_ignored() {
     let output = prepare(vec![summary("memory", 0)], true, Some("hint"));
     assert_eq!(
         output[1].message.content.as_deref(),
-        Some("<conversation_summary>\nmemory\n</conversation_summary>\n\nhint")
+        Some(
+            "<conversation_summary>\nmemory\n</conversation_summary>\n\n<system_hint>\nhint\n</system_hint>"
+        )
     );
     let output = prepare(vec![], true, Some("hint"));
     assert_eq!(output[1].origin, PreparedConversationOrigin::HintFallback);
     assert_eq!(output[1].message.role, "user");
     assert_eq!(
         contents(&prepare(vec![text("user", "")], true, Some("hint"))),
-        vec!["instructions", "hint"]
+        vec!["instructions", "<system_hint>\nhint\n</system_hint>"]
     );
     assert_eq!(prepare(vec![summary("", 0)], true, Some("")).len(), 1);
     assert_eq!(prepare(vec![], true, None).len(), 1);

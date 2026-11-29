@@ -1,3 +1,4 @@
+import EiginSDK
 import Factory
 import Foundation
 import SwiftData
@@ -13,7 +14,7 @@ final class SkillSession {
     }
 
     private(set) var activeSkills: [Skill] = []
-    private(set) var unavailableNotes: [String] = []
+    private(set) var unavailableSkills: [EiginSDK.Experimental.SystemHints.UnavailableSkill] = []
     private var toolsBySkill: [String: [any Tool]] = [:]
     let chatID: UUID?
     let toolAccess: ToolAccess
@@ -89,7 +90,7 @@ final class SkillSession {
             activeSkills = initialSkills
         }
         toolsBySkill = toolsBySkill.filter { key, _ in activeSkills.contains { $0.id == key } }
-        unavailableNotes = []
+        unavailableSkills = []
         for (index, skill) in activeSkills.enumerated() {
             if isSmallContext, BundledSkill.skill(forID: skill.id) == nil { continue }
             do {
@@ -98,9 +99,9 @@ final class SkillSession {
                 activeSkills[index] = prepared.skill
             } catch {
                 toolsBySkill.removeValue(forKey: skill.id)
-                unavailableNotes
+                unavailableSkills
                     .append(
-                        "\(skill.displayName) is currently unavailable (\(error.localizedDescription))."
+                        .init(name: skill.displayName, reason: error.localizedDescription)
                     )
             }
         }

@@ -214,7 +214,7 @@ final class ContextPagingSession {
         _ messages: [ChatMessage],
         userIDs: Set<String>
     ) -> [ChatMessage] {
-        guard let hint = SystemHintBuilder.build(sections: [notice]) else { return messages }
+        let hint = EiginSDK.Experimental.Conversation.Hint(sections: [notice])
         return messages.map { message in
             guard message.role == "user",
                   userIDs.contains(identity(message)) else { return message }

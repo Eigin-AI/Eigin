@@ -346,7 +346,7 @@ struct SkillSessionTests {
         let vm = ChatViewModel(chatID: chat.id)
         vm.setUp(modelContext: container.mainContext)
         vm.chat = chat
-        vm.gatekeeper = Gatekeeper(
+        vm.hintComposer = SystemHintComposerAdapter(
             proactivity: agent.proactivity,
             knowledgeService: PreviewKnowledgeService()
         )

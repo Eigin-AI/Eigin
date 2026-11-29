@@ -24,6 +24,11 @@ uniffi.workspace = true
 thiserror = "2"
 toml = "0.9"
 icu_properties = { version = "2.4", default-features = false, features = ["compiled_data"] }
+icu_segmenter = { version = "2.4", default-features = false, features = ["compiled_data", "auto"] }
+icu_list = { version = "2.4", default-features = false, features = ["compiled_data"] }
+icu_locale_core = "2.4"
+# Locale formatters cross asynchronous composition boundaries.
+icu_provider = { version = "2.4", default-features = false, features = ["sync"] }
 percent-encoding = "2"
 unicode-segmentation = "1.12"
 icu_normalizer = { version = "2", default-features = false, features = ["compiled_data"] }

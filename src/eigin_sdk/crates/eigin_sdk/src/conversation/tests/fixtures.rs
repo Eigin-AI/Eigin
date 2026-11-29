@@ -57,7 +57,7 @@ pub(super) fn image(role: &str, content: &str) -> ConversationMessage {
 pub(super) fn options(vision: bool, hint: Option<&str>) -> ConversationPreparationOptions {
     ConversationPreparationOptions {
         system_prompt: "instructions".into(),
-        system_hint: hint.map(str::to_owned),
+        system_hint: hint.map(|text| SystemHint::new(vec![text.into()])),
         supports_vision: vision,
     }
 }

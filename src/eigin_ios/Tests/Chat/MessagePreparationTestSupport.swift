@@ -26,7 +26,7 @@ enum MessagePreparationTestSupport {
 
     static func buildAPIMessages(
         agent: Agent, conversationMessages: [ChatMessage],
-        compactionSummary: String? = nil, systemHint: String? = nil
+        compactionSummary: String? = nil, systemHint: EiginSDK.Experimental.Conversation.Hint? = nil
     ) -> [ChatMessage] {
         var selected = try! MessagePreparationSDKConversion.select(conversationMessages)
         selected.summary = compactionSummary
