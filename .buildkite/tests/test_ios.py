@@ -28,9 +28,9 @@ selector = load("ios_selector", "select-ios-tests.py")
 
 
 class RecipeTests(unittest.TestCase):
-    def test_actual_recipe_preserves_local_coverage_and_adhoc_ci_failure(self):
+    def test_actual_recipe_preserves_caller_destination_and_adhoc_ci_failure(self):
         recipe = SCRIPTS.parents[1] / "justfile"
-        for ci, exit_code, verbose in [(False, 0, "true"), (True, 65, "true"), (True, 65, "false")]:
+        for ci, exit_code, verbose in [(True, 65, "true"), (True, 65, "false")]:
             with self.subTest(ci=ci, exit_code=exit_code, verbose=verbose), tempfile.TemporaryDirectory() as temp:
                 root = Path(temp)
                 (root / "justfile").write_text(recipe.read_text())
@@ -77,13 +77,6 @@ sys.exit(int(os.environ["XCODE_EXIT"]))
                     for setting in ["CODE_SIGNING_ALLOWED=YES", "CODE_SIGNING_REQUIRED=YES",
                                     "CODE_SIGN_IDENTITY=-", "CODE_SIGN_STYLE=Manual", "DEVELOPMENT_TEAM="]:
                         self.assertIn(setting, args)
-                else:
-                    self.assertEqual(args[args.index("-destination") + 1],
-                                     "platform=iOS Simulator,name=iPhone 17 Pro")
-                    self.assertNotIn("-clonedSourcePackagesDirPath", args)
-                    self.assertEqual(args[args.index("-derivedDataPath") + 1], "src/eigin_ios/DerivedData")
-                    self.assertNotIn("-resultBundlePath", args)
-                    self.assertFalse(any(arg.startswith("CODE_SIGNING_") for arg in args))
 
 
 class RunnerTests(unittest.TestCase):

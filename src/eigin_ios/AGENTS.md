@@ -67,7 +67,11 @@ Formatting is enforced by SwiftFormat — config at `src/eigin_ios/.swiftformat`
 
 Framework is Swift Testing (`import Testing`, `@Test`, `@Suite`, `#expect`). One test file per service: `{Service}Tests.swift`. Fakes live in `Tests/Fakes/`. A common pattern is `FakeURLProtocol` injected into `URLSession` to intercept network calls without hitting the real network.
 
-Run with `just test ios`.
+Use `just run ios simulator`, `just build ios`, `just test ios`, and `just logs ios simulator`. These commands manage local simulator isolation and cleanup. Reserve raw `xcodebuild` and `simctl` for diagnosing the wrappers.
+
+For targeted tests, use `just test ios EiginTests/SomeSuite` or `just test ios 'EiginTests/SomeSuite/testName()'`. Add `--verbose` for live output. Keep explicit old-schema migration fixtures when changing persistence; fresh simulators only provide isolation.
+
+See the [iOS overview](../../docs/src/ios/README.md#build) for simulator and test-result behavior.
 
 ## App Store screenshots
 

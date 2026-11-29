@@ -12,6 +12,7 @@ Direct dependencies of `tools/`. Resolved transitive dependencies are recorded i
 | [hex](https://github.com/KokaKiwi/rust-hex) | 0.4.3 | runtime | MIT OR Apache-2.0 |
 | [image](https://github.com/image-rs/image) | 0.25.10 | runtime | MIT OR Apache-2.0 |
 | [jsonwebtoken](https://github.com/Keats/jsonwebtoken) | 9.3.1 | runtime | MIT |
+| [libc](https://github.com/rust-lang/libc) | 0.2.186 | runtime | MIT OR Apache-2.0 |
 | [minijinja](https://github.com/mitsuhiko/minijinja) | 2.19.0 | runtime | Apache-2.0 |
 | [object_store](https://github.com/apache/arrow-rs-object-store) | 0.14.1 | runtime | MIT/Apache-2.0 |
 | [rand](https://github.com/rust-random/rand) | 0.8.6 | runtime | MIT OR Apache-2.0 |

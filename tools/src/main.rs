@@ -13,6 +13,7 @@ mod format;
 mod generate;
 mod grant;
 mod hooks;
+mod ios;
 mod knowledge;
 mod lint;
 mod localize;
@@ -71,6 +72,8 @@ enum Command {
     Stop(dev::StopArgs),
     /// Show a target's logs.
     Logs(dev::LogsArgs),
+    /// Run local tests with owned development resources.
+    Test(ios::TestArgs),
     /// Run a command, capturing output to a log file.
     Exec(exec::ExecArgs),
     /// Scan dependencies and the Relay image for known vulnerabilities.
@@ -102,6 +105,7 @@ fn main() -> Result<()> {
         Command::Run(args) => dev::run(args),
         Command::Stop(args) => dev::stop(args),
         Command::Logs(args) => dev::logs(args),
+        Command::Test(args) => ios::test(args),
         Command::Exec(args) => exec::run(args),
         Command::Security(args) => security::run(args),
         Command::Watermark(args) => watermark::run(args),

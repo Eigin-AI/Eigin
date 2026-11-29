@@ -22,20 +22,19 @@ The app hosts the [Eigin SDK](../sdk/README.md). Shared agent behavior is moving
 
 The Xcode project is generated from `project.yml` by [XcodeGen](https://github.com/yonaskolb/XcodeGen). Don't edit the `.xcodeproj` directly: edit `project.yml` and regenerate.
 
-```
-just generate       # Regenerate the project
-just build ios      # Build the iOS app
-just test ios       # Run the iOS test suite
-```
+| Command | Use |
+| --- | --- |
+| `just generate ios` | Regenerate the Xcode project. |
+| `just build ios` | Compile for a generic simulator destination without creating a device. |
+| `just run ios simulator` | Run on this worktree's isolated development simulator; reuse its app data. |
+| `just run ios device` | Run on a paired iPhone. |
+| `just test ios` | Run local tests on a fresh disposable simulator, with simulator parallelism disabled. |
+| `just test ios EiginTests/SomeSuite` | Run a suite; append `/testName` to select one test. |
+| `just logs ios simulator --follow` | Stream this worktree's simulator logs. |
 
-To run the app and read its logs from the command line — on the simulator or on
-a paired iPhone — see [Run](../contributing/build-from-source.md#run):
+Local tests retain logs and `.xcresult` under `logs/ios-tests/<invocation>/` and remove temporary build products. Add `--verbose` for live output. CI destinations and explicitly configured build directories stay caller-owned. Rust build caches and old unowned simulators are outside this cleanup.
 
-```
-just run ios simulator
-just run ios device
-just logs ios device 30m
-```
+For device selection and environment options, see [Run](../contributing/build-from-source.md#run).
 
 Releasing to TestFlight / the App Store is automated via Fastlane — see
 [Releasing](releasing.md).

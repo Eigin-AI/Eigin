@@ -10,17 +10,19 @@ use crate::config::render;
 use crate::config::resolve;
 use crate::exec;
 
-/// The simulator every iOS recipe targets.
-const SIMULATOR: &str = "iPhone 17 Pro";
+/// The managed device used by this worktree.
+const SIMULATOR: &str = "worktree simulator";
 
 /// Where the app writes its own log, inside its data container.
 const APP_LOG: &str = "Documents/logs/eigin.log";
 
 /// Build and launch on the simulator.
 pub fn run_simulator(env: Env, root: &str) -> Result<()> {
+    if std::env::var_os("EIGIN_SIMULATOR_UDID").is_none() {
+        return crate::ios::development(root, true);
+    }
     let app = App::for_env(env, root)?;
-    // Fail before paying for code generation.
-    let udid = simulator_udid()?;
+    let udid = std::env::var("EIGIN_SIMULATOR_UDID")?;
 
     app.generate()?;
     exec::logged(
@@ -119,8 +121,11 @@ pub fn run_device(name: Option<&str>, env: Env, root: &str) -> Result<()> {
 
 /// Unified logging from the simulator, as a snapshot or a live stream.
 pub fn simulator_logs(env: Env, since: &Since, follow: bool, root: &str) -> Result<()> {
+    if std::env::var_os("EIGIN_SIMULATOR_UDID").is_none() {
+        return crate::ios::development(root, false);
+    }
     let app = App::for_env(env, root)?;
-    let udid = simulator_udid()?;
+    let udid = std::env::var("EIGIN_SIMULATOR_UDID")?;
     let predicate = format!("subsystem == \"{}\"", app.bundle_id);
     run_ok(Command::new("xcrun").args(["simctl", "bootstatus", &udid, "-b"]))?;
 
@@ -263,35 +268,6 @@ impl App {
         }
         crate::generate::run(crate::generate::GenerateArgs::ios())
     }
-}
-
-fn simulator_udid() -> Result<String> {
-    let out = Command::new("xcrun")
-        .args(["simctl", "list", "devices", "--json"])
-        .output()
-        .context("running xcrun simctl list devices")?;
-    let listing: serde_json::Value =
-        serde_json::from_slice(&out.stdout).context("parsing simctl output")?;
-
-    let runtimes = listing["devices"]
-        .as_object()
-        .context("no simulators listed")?;
-    let mut found = None;
-    for (_, devices) in runtimes {
-        for device in devices.as_array().into_iter().flatten() {
-            if device["name"] == SIMULATOR {
-                let udid = device["udid"].as_str().unwrap_or_default().to_string();
-                // Prefer one that's already booted, to match what the user is looking at.
-                if device["state"] == "Booted" {
-                    return Ok(udid);
-                }
-                found.get_or_insert(udid);
-            }
-        }
-    }
-    found.with_context(|| {
-        format!("No '{SIMULATOR}' simulator. Create it in Xcode, or change SIMULATOR in tools.")
-    })
 }
 
 fn run_ok(cmd: &mut Command) -> Result<()> {

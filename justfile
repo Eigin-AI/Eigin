@@ -3,8 +3,6 @@
 
 ios_dir   := "src/eigin_ios"
 
-simulator := "iPhone 17 Pro"
-dest      := "platform=iOS Simulator,name=" + simulator
 relay_dir := "src/eigin_relay"
 infra_dir := "infra/scaleway"
 log_dir   := "logs"
@@ -66,12 +64,18 @@ docs command="build":
 # --- Test ---
 
 [private]
-_test-ios env="staging" verbose="false": (generate "ios")
+_test-ios env="staging" verbose="false" selector="": (generate "ios")
     #!/usr/bin/env bash
     set -euo pipefail
+    if [[ -z ${IOS_TEST_DESTINATION:-} ]]; then
+        args=(--env {{ quote(env) }} --selector {{ quote(selector) }})
+        if [ {{ quote(verbose) }} = "true" ]; then args+=(--verbose); fi
+        {{ tools }} test ios "${args[@]}"
+        exit $?
+    fi
     scheme=$([ "{{ env }}" = "staging" ] && echo "EiginDev" || echo "Eigin")
     args=(-project "{{ ios_dir }}/Eigin-iOS.xcodeproj"
-        -scheme "$scheme" -destination "${IOS_TEST_DESTINATION:-{{ dest }}}"
+        -scheme "$scheme" -destination "$IOS_TEST_DESTINATION"
         -derivedDataPath "${IOS_TEST_DERIVED_DATA:-{{ ios_dir }}/DerivedData}" -skipMacroValidation
         -skip-testing:EiginTests/ProviderIntegrationTests)
     if [[ -n ${IOS_TEST_RESULT_BUNDLE:-} ]]; then args+=(-resultBundlePath "$IOS_TEST_RESULT_BUNDLE"); fi
@@ -96,11 +100,15 @@ _test-relay verbose="false":
     fi
 
 [arg("verbose", short="v", long="verbose", value="true")]
-[doc('Run tests (target: all | ios | relay | web | website | contributor | sdk | cli, variant: unit | postgres)')]
+[doc('Run tests (target: all | ios | relay | web | website | contributor | sdk | cli, variant: unit | postgres | iOS test selector)')]
 test target="all" variant="unit" env="staging" verbose="false":
     #!/usr/bin/env bash
     set -e
-    if [ "{{ target }}" = "ios" ] || [ "{{ target }}" = "all" ]; then just _test-ios {{ env }} {{ verbose }}; fi
+    if [ {{ quote(target) }} = "ios" ] || [ {{ quote(target) }} = "all" ]; then
+        selector=""
+        if [ {{ quote(target) }} = "ios" ] && [ {{ quote(variant) }} != "unit" ]; then selector={{ quote(variant) }}; fi
+        just _test-ios {{ quote(env) }} {{ quote(verbose) }} "$selector"
+    fi
     if [ "{{ target }}" = "relay" ] || [ "{{ target }}" = "all" ]; then
         if [ "{{ variant }}" = "postgres" ]; then
             just _test-relay-postgres
@@ -166,11 +174,11 @@ _build-ios env="staging" verbose="false": (generate "ios")
     scheme=$([ "{{ env }}" = "staging" ] && echo "EiginDev" || echo "Eigin")
     if [ "{{ verbose }}" = "true" ]; then
         xcodebuild -project "{{ ios_dir }}/Eigin-iOS.xcodeproj" \
-            -scheme "$scheme" -destination '{{ dest }}' -derivedDataPath "{{ ios_dir }}/DerivedData" -skipMacroValidation build
+            -scheme "$scheme" -destination 'generic/platform=iOS Simulator' -derivedDataPath "{{ ios_dir }}/DerivedData" -skipMacroValidation build
     else
         {{ tools }} exec --log "{{ log_dir }}/ios-build.log" --label "Building Eigin for iOS" -- \
             xcodebuild -project "{{ ios_dir }}/Eigin-iOS.xcodeproj" \
-                -scheme "$scheme" -destination '{{ dest }}' -derivedDataPath "{{ ios_dir }}/DerivedData" -skipMacroValidation build
+                -scheme "$scheme" -destination 'generic/platform=iOS Simulator' -derivedDataPath "{{ ios_dir }}/DerivedData" -skipMacroValidation build
     fi
 
 [private]
@@ -364,7 +372,7 @@ clean env="staging":
     #!/usr/bin/env bash
     scheme=$([ "{{ env }}" = "staging" ] && echo "EiginDev" || echo "Eigin")
     xcodebuild -project {{ ios_dir }}/Eigin-iOS.xcodeproj \
-        -scheme "$scheme" -destination '{{ dest }}' -derivedDataPath "{{ ios_dir }}/DerivedData" clean
+        -scheme "$scheme" -destination 'generic/platform=iOS Simulator' -derivedDataPath "{{ ios_dir }}/DerivedData" clean
     rm -rf {{ ios_dir }}/DerivedData {{ ios_dir }}/Build
 
 # --- Infra ---
