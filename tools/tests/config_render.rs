@@ -317,3 +317,28 @@ fn init_reports_a_missing_template() {
     assert!(!Path::new(&dir.path().join(".env.example")).exists());
     assert!(config::init(root_of(&dir), false).is_err());
 }
+
+#[test]
+fn tf_vars_exports_contributor_email_project_from_dot_env_only_for_production() {
+    let project = "11111111-2222-4333-8444-555555555555";
+    let dir = repo(Some(&format!("CONTRIBUTORS_TEM_PROJECT_ID={project}\n")));
+    let r = resolve(root_of(&dir)).unwrap();
+    let production = render::tf_vars::render(&r, Env::Production)
+        .unwrap()
+        .exports;
+    assert!(production.contains(&format!(
+        "export TF_VAR_contributor_email_project_id='{project}'"
+    )));
+    let staging = render::tf_vars::render(&r, Env::Staging).unwrap().exports;
+    assert!(!staging.contains("TF_VAR_contributor_email_project_id"));
+}
+
+#[test]
+fn tf_vars_leaves_missing_contributor_email_project_empty() {
+    let dir = repo(Some(""));
+    let r = resolve(root_of(&dir)).unwrap();
+    let out = render::tf_vars::render(&r, Env::Production)
+        .unwrap()
+        .exports;
+    assert!(out.contains("export TF_VAR_contributor_email_project_id=''"));
+}

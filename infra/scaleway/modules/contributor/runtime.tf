@@ -23,6 +23,8 @@ resource "scaleway_container" "portal" {
   environment_variables = {
     ORIGIN              = "https://${local.host}"
     REVIEWER_GITLAB_IDS = "5"
+    TEM_PROJECT_ID      = var.email_project_id
+    TEM_SENDER          = local.email_sender
     ADDRESS_HEADER      = "x-forwarded-for"
     XFF_DEPTH           = "1"
   }
@@ -30,7 +32,10 @@ resource "scaleway_container" "portal" {
     DATABASE_URL         = local.database_urls.runtime
     GITLAB_CLIENT_ID     = var.oauth.client_id
     GITLAB_CLIENT_SECRET = var.oauth.client_secret
+    TEM_SECRET_KEY       = scaleway_iam_api_key.email.secret_key
   }
+  depends_on = [data.scaleway_tem_domain.portal, scaleway_iam_policy.email]
+
   health_check {
     http { path = "/healthz" }
     interval          = "10s"

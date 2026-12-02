@@ -12,7 +12,10 @@ try {
   // Call discovery runs when Vite starts, before Playwright's global setup.
   for (const project of ["desktop", "mobile", "open"]) {
     const slug = `publication-test-${run}-${project}`;
-    const directory = new URL(`../content/calls/${slug}/`, import.meta.url);
+    const directory = new URL(
+      `../content/calls/${slug}/`,
+      import.meta.url,
+    );
     await mkdir(directory);
     created.push(directory);
     await writeFile(
@@ -49,7 +52,8 @@ try {
     [
       new URL(
         "./bin/vite.js",
-        "file://" + createRequire(import.meta.url).resolve("vite/package.json"),
+        "file://" +
+          createRequire(import.meta.url).resolve("vite/package.json"),
       ).pathname,
       "--port",
       "5276",
@@ -57,7 +61,17 @@ try {
     ],
     {
       stdio: "inherit",
-      env: { ...process.env, DATABASE_URL: testDatabaseUrl() },
+      env: {
+        ...process.env,
+        DATABASE_URL: testDatabaseUrl(),
+        ...(process.env.EMAIL_TEST_LOG
+          ? {
+              TEM_PROJECT_ID: "browser-test-only",
+              TEM_SECRET_KEY: "browser-test-only",
+              NODE_OPTIONS: `--import=${new URL("./email-provider.ts", import.meta.url).href}`,
+            }
+          : { TEM_PROJECT_ID: "", TEM_SECRET_KEY: "" }),
+      },
     },
   );
   const stop = () => child?.kill("SIGTERM");

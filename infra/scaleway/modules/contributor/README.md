@@ -34,3 +34,21 @@ src/eigin_contributors/scripts/smoke-image.sh contributor-local:check
 ```
 
 The smoke check runs entirely on an isolated Docker network with PostgreSQL 16, applies migrations twice, prunes expired attempts and checks public and closed routes. It removes test containers and volumes on exit. Use `just test contributor postgres` for the separate app/database rehearsal suite.
+
+## Transactional email
+
+`email.tf` reads the existing `eigin.ai` Transactional Email domain in `fr-par`. Set `CONTRIBUTORS_TEM_PROJECT_ID` in the untracked root `.env` to the project owning the verified domain. The production config exporter passes it to Terraform through `contributor_email_project_id`; the module requires a valid project UUID. DNS is managed by `eigin-internal`. This module does not create, import, revoke, or manage the shared domain registration or its DNS.
+
+Terraform creates a dedicated IAM application and a `TransactionalEmailEmailApiCreate` key scoped to the email project. The portal receives that key as a secret environment variable and sends from `contribute@eigin.ai`. The identity can create emails through the API using verified domains in that project; the permission is project-scoped, not restricted to one domain. It cannot manage domains, read email history, or use SMTP. The operator uses their own account to inspect delivery outcomes.
+
+### Deploy and test (operator only)
+
+1. Review the full production infrastructure plan. It should read `data.scaleway_tem_domain.portal`, not create or destroy a TEM domain. It should scope the email IAM policy, key default project, and portal `TEM_PROJECT_ID` to the configured email project. Review any email-key replacement and its dependent portal update.
+2. Apply through the normal operator deployment procedure. No email is sent by provisioning or deployment. Do not import the shared domain into this module or revoke it to resolve a conflict.
+3. Check the existing domain status in the Scaleway console. It must be **checked**. No DNS changes are needed while the existing verification remains valid. The public reference output is available with `TF_WORKSPACE=production terraform -chdir=infra/scaleway output -json contributor_email_dns`; its status reflects the last Terraform refresh.
+4. If DNS verification needs repair, make that change through `eigin-internal`. Preserve Proton’s MX records, existing DKIM selectors, SPF includes, and DMARC policy. `spf_include.value` is a snippet to merge into the existing SPF record, not a second SPF record or a replacement for the existing policy. Publish DKIM at the returned name only if needed. Never add Scaleway’s blackhole MX to this domain. Confirm the `contribute@eigin.ai` mailbox/alias exists and can receive replies.
+5. In the reviewer composer, send a test only to your own address. Check inbox receipt, SPF/DKIM and DMARC alignment, formatting, links, plain text, mobile layout, and replies. Check the account’s actual quota before confirming the contributor send.
+
+The API key is sensitive in remote Terraform state and the container configuration; it is never output by this module or placed in the image. Rotate `module.contributor[0].scaleway_iam_api_key.email` through a reviewed replacement before its one-year expiry, then redeploy and send a fresh test. `ignore_changes = [expires_at]` prevents routine plans from extending expiry; it does not rotate keys automatically.
+
+If sending must be suspended, revoke only the dedicated contributor email key in Scaleway and coordinate a reviewed replacement before resuming. Leave the shared domain registration and other applications’ keys intact.
