@@ -1,8 +1,13 @@
 [[models]]
 pattern = "corti-s1-mini-instant"
+# Quality: manual assessment, 2026-11-29; competence and language rated separately.
+ranking = { competence = 50, language_assessments = [{ language = "english", score = 75 }, { language = "danish", score = 50 }] }
 display_name = "Corti S1 Mini Instant"
 family = "corti"
 context_window = 262144
+# Price: https://corti.ai/models; public USD quote confirmed 2026-11-30.
+input_cost_per_million = 1.0
+output_cost_per_million = 4.0
 supports_tool_call = true
 supports_reasoning = false
 supports_vision = true
@@ -10,9 +15,14 @@ is_recommended = false
 
 [[models]]
 pattern = "corti-s1-mini"
+# Quality: manual assessment, 2026-11-29; competence and language rated separately.
+ranking = { competence = 50, language_assessments = [{ language = "english", score = 75 }, { language = "danish", score = 50 }] }
 display_name = "Corti S1 Mini"
 family = "corti"
 context_window = 262144
+# Price: https://corti.ai/models; public USD quote confirmed 2026-11-30.
+input_cost_per_million = 1.0
+output_cost_per_million = 4.0
 supports_tool_call = true
 supports_reasoning = true
 supports_vision = true
@@ -20,9 +30,14 @@ is_recommended = true
 
 [[models]]
 pattern = "corti-s1-instant"
+# Quality: manual assessment, 2026-11-29; competence and language rated separately.
+ranking = { competence = 75, language_assessments = [{ language = "english", score = 75 }, { language = "danish", score = 50 }] }
 display_name = "Corti S1 Instant"
 family = "corti"
 context_window = 262144
+# Price: https://corti.ai/models; public USD quote confirmed 2026-11-30.
+input_cost_per_million = 2.0
+output_cost_per_million = 8.0
 supports_tool_call = true
 supports_reasoning = false
 supports_vision = false
@@ -30,9 +45,14 @@ is_recommended = false
 
 [[models]]
 pattern = "corti-s1"
+# Quality: manual assessment, 2026-11-29; competence and language rated separately.
+ranking = { competence = 100, language_assessments = [{ language = "english", score = 75 }, { language = "danish", score = 50 }] }
 display_name = "Corti S1"
 family = "corti"
 context_window = 262144
+# Price: https://corti.ai/models; public USD quote confirmed 2026-11-30.
+input_cost_per_million = 2.0
+output_cost_per_million = 8.0
 supports_tool_call = true
 supports_reasoning = true
 supports_vision = false

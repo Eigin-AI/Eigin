@@ -4,7 +4,7 @@ use crate::{context::default_paging_policy, model_catalog::ModelCatalog};
 
 impl RoutingInventory {
     pub(super) fn model(&self, id: &str) -> Option<&RoutingModel> {
-        self.models.iter().find(|m| equal(&m.id, id))
+        self.models.iter().find(|model| equal(&model.id, id))
     }
 
     pub(super) fn offer(&self) -> Vec<&str> {
@@ -80,26 +80,35 @@ impl RoutingState {
         reasoning: bool,
         selection: Selection,
     ) -> Vec<String> {
-        let mut ranked: Vec<_> = inventory
+        let ranked: Vec<_> = inventory
             .offer()
             .into_iter()
-            .filter_map(|id| inventory.model(id).map(|m| (id, m)))
+            .filter_map(|id| {
+                inventory
+                    .model(id)
+                    .map(|model| (id, model, self.score(request, model, reasoning, now)))
+            })
             .collect();
-        // Matching reasoning preference sorts first; catalog rank orders each group.
-        ranked.sort_by_key(|(_, m)| {
-            (
-                !m.matches_reasoning_preference(reasoning),
-                m.rank.unwrap_or(u64::MAX),
-            )
-        });
         let mut requirements = request.requirements;
         let mut step = 0;
         loop {
-            let matches: Vec<_> = ranked
+            let matching: Vec<_> = ranked
                 .iter()
-                .filter(|(id, m)| m.meets(&requirements) && self.healthy(inventory, id, now))
-                .map(|(id, _)| (*id).to_owned())
+                .filter(|(id, model, _)| {
+                    model.meets(&requirements) && self.healthy(inventory, id, now)
+                })
                 .collect();
+            let has_language_match = matching.iter().any(|(_, _, score)| score.language_suitable);
+            if !has_language_match && let Some((id, _, _)) = matching.first() {
+                super::diagnostics::event("routing language floor relaxed", id, &[]);
+            }
+            let matches = ordered(
+                matching
+                    .into_iter()
+                    .filter(|(_, _, score)| !has_language_match || score.language_suitable)
+                    .collect(),
+                reasoning,
+            );
             if !matches.is_empty() {
                 if step > 0 {
                     super::diagnostics::event(
@@ -118,11 +127,21 @@ impl RoutingState {
         if matches!(selection, Selection::Replacement) {
             return vec![];
         }
-        let matches: Vec<_> = ranked
+        let matching: Vec<_> = ranked
             .into_iter()
-            .filter(|(id, m)| m.meets(&requirements) && !self.local_health.retired(id))
-            .map(|(id, _)| id.to_owned())
+            .filter(|(id, model, _)| model.meets(&requirements) && !self.local_health.retired(id))
             .collect();
+        let has_language_match = matching.iter().any(|(_, _, score)| score.language_suitable);
+        if !has_language_match && let Some((id, _, _)) = matching.first() {
+            super::diagnostics::event("routing language floor relaxed", id, &[]);
+        }
+        let matches = ordered(
+            matching
+                .iter()
+                .filter(|(_, _, score)| !has_language_match || score.language_suitable)
+                .collect(),
+            reasoning,
+        );
         if let Some(model) = matches.first() {
             super::diagnostics::event("all eligible models unhealthy; trying anyway", model, &[]);
         }
@@ -136,8 +155,52 @@ impl RoutingState {
     ) -> bool {
         inventory
             .model(model)
-            .is_some_and(|m| m.meets(requirements))
+            .is_some_and(|model| model.meets(requirements))
     }
+}
+
+fn ordered(
+    mut candidates: Vec<&(&str, &RoutingModel, super::scoring::RankingScore)>,
+    reasoning: bool,
+) -> Vec<String> {
+    // Prices alone cannot establish that unrated models have equivalent competence.
+    let calibrated = candidates
+        .iter()
+        .any(|(_, _, score)| score.has_ranking_evidence());
+    candidates.sort_by(
+        |(_, left_model, left_score), (_, right_model, right_score)| {
+            right_model
+                .matches_reasoning_preference(reasoning)
+                .cmp(&left_model.matches_reasoning_preference(reasoning))
+                .then_with(|| {
+                    if calibrated {
+                        right_score.total.total_cmp(&left_score.total)
+                    } else {
+                        std::cmp::Ordering::Equal
+                    }
+                })
+                .then(
+                    left_model
+                        .rank
+                        .unwrap_or(u64::MAX)
+                        .cmp(&right_model.rank.unwrap_or(u64::MAX)),
+                )
+        },
+    );
+    if let Some((id, _, score)) = candidates.first() {
+        super::diagnostics::event(
+            "routing preferred candidate",
+            id,
+            &[
+                ("score", score.total),
+                ("weighted", if calibrated { 1. } else { 0. }),
+            ],
+        );
+    }
+    candidates
+        .into_iter()
+        .map(|(id, _, _)| (*id).to_owned())
+        .collect()
 }
 
 /// Resolves routing facts with the SDK's production catalog and endpoint policy.
@@ -150,6 +213,12 @@ pub fn routing_model_facts(model_ids: Vec<String>, base_url: String) -> Vec<Rout
             let entry = catalog.lookup(id.clone())?.entry;
             Some(RoutingModel {
                 rank: catalog.preference_rank(id.clone()),
+                evidence: {
+                    let mut evidence = entry.ranking.clone().unwrap_or_default();
+                    evidence.input_usd_per_million = entry.input_cost_per_million;
+                    evidence.output_usd_per_million = entry.output_cost_per_million;
+                    evidence
+                },
                 reasoning_control: catalog.reasoning_control(id.clone(), base_url.clone()),
                 id,
                 supports_tools: entry.supports_tool_call,

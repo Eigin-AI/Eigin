@@ -8,6 +8,8 @@ public extension EiginSDK.Experimental {
         public typealias OfflineInput = RoutingOfflineInput
         public typealias OfflineRoute = RoutingOfflineRoute
         public typealias Request = RoutingRequest
+        public typealias Context = RoutingContext
+        public typealias Language = RankingLanguage
         public typealias Inventory = RoutingInventory
         public typealias Model = RoutingModel
         public typealias Requirements = RoutingRequirements

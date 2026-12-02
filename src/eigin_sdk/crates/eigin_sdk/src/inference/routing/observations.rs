@@ -40,6 +40,7 @@ impl ModelRouter {
             RoutingResult::Succeeded => {
                 state.offline.failed = false;
                 state.remote_health.success(&outcome, now);
+                state.speeds.record(&outcome, now.unix_seconds());
                 state.local_health.success(&outcome.model, now);
                 if state.local_health.sample(
                     &outcome.model,

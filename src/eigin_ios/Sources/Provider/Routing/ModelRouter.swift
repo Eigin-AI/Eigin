@@ -96,6 +96,9 @@ struct RoutingProvider: Sendable, Equatable {
     }
 }
 
+/// Interaction-specific ranking and first-useful-output budgets.
+enum RoutingInteraction: Sendable { case chat, call, watch }
+
 /// Where the agent is now, what the turn needs, and what it has to choose from.
 struct RouteRequest: Sendable {
     /// The provider the user chose.
@@ -109,6 +112,12 @@ struct RouteRequest: Sendable {
     let conversationID: UUID?
     let lastUserMessage: String?
     let turnContext: RoutingTurnContext?
+    let interaction: RoutingInteraction
+    let responseLanguage: AppLanguage?
+    /// Stable across preparation, retries, and tool continuations.
+    let turnID: UUID
+    /// Session identity, such as the current CallKit call.
+    let interactionID: UUID?
 
     init(
         currentProviderID: UUID,
@@ -118,7 +127,11 @@ struct RouteRequest: Sendable {
         providers: [RoutingProvider],
         conversationID: UUID? = nil,
         lastUserMessage: String? = nil,
-        turnContext: RoutingTurnContext? = nil
+        turnContext: RoutingTurnContext? = nil,
+        interaction: RoutingInteraction = .chat,
+        responseLanguage: AppLanguage? = nil,
+        turnID: UUID = UUID(),
+        interactionID: UUID? = nil
     ) {
         self.currentProviderID = currentProviderID
         self.currentModel = currentModel
@@ -128,6 +141,10 @@ struct RouteRequest: Sendable {
         self.conversationID = conversationID
         self.lastUserMessage = lastUserMessage
         self.turnContext = turnContext
+        self.interaction = interaction
+        self.responseLanguage = responseLanguage
+        self.turnID = turnID
+        self.interactionID = interactionID
     }
 
     /// Refreshes dispatch constraints while preserving the user's turn context.
@@ -135,7 +152,9 @@ struct RouteRequest: Sendable {
         RouteRequest(
             currentProviderID: currentProviderID, currentModel: model, isAuto: isAuto,
             requirements: requirements, providers: providers, conversationID: conversationID,
-            lastUserMessage: lastUserMessage, turnContext: turnContext
+            lastUserMessage: lastUserMessage, turnContext: turnContext,
+            interaction: interaction, responseLanguage: responseLanguage, turnID: turnID,
+            interactionID: interactionID
         )
     }
 
@@ -183,6 +202,7 @@ struct ResolvedRoute: Sendable, Equatable {
 /// Why the router moved the agent. Whether any of it is worth telling the user, and in
 /// what words, is the view layer's call.
 enum RouteChange: Sendable, Equatable {
+    case contextChanged(previous: String)
     /// Dropped to an on-device model because the network is unreachable.
     case offlineFallback(previousProvider: String)
     /// The model is gone from the provider's catalog.

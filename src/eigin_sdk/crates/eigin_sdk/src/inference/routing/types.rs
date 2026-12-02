@@ -1,10 +1,21 @@
+use super::scoring::{RankingEvidence, RankingLanguage};
 use crate::model_catalog::CatalogReasoningControl;
+
+/// Interaction context controls ranking and latency budgets.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, uniffi::Enum)]
+pub enum RoutingContext {
+    #[default]
+    Chat,
+    Call,
+    Watch,
+}
 
 /// Routing facts for an offered model, independent of catalog storage.
 #[derive(Clone, Debug, uniffi::Record)]
 pub struct RoutingModel {
     pub id: String,
     pub rank: Option<u64>,
+    pub evidence: RankingEvidence,
     pub supports_tools: bool,
     pub supports_vision: bool,
     pub supports_reasoning: bool,
@@ -39,6 +50,12 @@ pub struct RoutingRequest {
     pub automatic: bool,
     pub conversation_id: Option<String>,
     pub message_needs_reasoning: bool,
+    pub context: RoutingContext,
+    pub language: RankingLanguage,
+    /// Stable identity of this turn, preserved through preparation and retries.
+    pub turn_id: String,
+    /// Identity of the interaction session, such as a CallKit call UUID.
+    pub interaction_id: Option<String>,
     pub requirements: RoutingRequirements,
     pub inventory: Option<RoutingInventory>,
 }
@@ -54,6 +71,9 @@ pub enum RoutingDegradation {
 /// Observable reason for changing a cloud model.
 #[derive(Clone, Debug, PartialEq, Eq, uniffi::Enum)]
 pub enum RoutingChange {
+    ContextChanged {
+        previous: String,
+    },
     ModelRetired {
         previous: String,
     },

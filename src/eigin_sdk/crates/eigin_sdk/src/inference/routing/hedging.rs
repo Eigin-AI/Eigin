@@ -40,6 +40,25 @@ impl ModelRouter {
         delay.as_secs_f64()
     }
 
+    /// Caps recent-health patience by the interaction's first-useful-output budget.
+    pub fn context_aware_hedge_delay(&self, request: RoutingRequest, model: String) -> f64 {
+        let budget: f64 = match request.context {
+            RoutingContext::Watch => 3.,
+            RoutingContext::Call
+                if self
+                    .state
+                    .lock()
+                    .unwrap()
+                    .is_interaction_first_turn(&request) =>
+            {
+                3.
+            }
+            RoutingContext::Call => 4.,
+            RoutingContext::Chat => 6.,
+        };
+        self.hedge_delay(model).min(budget)
+    }
+
     /// Records a silent hedge loser; repeated slow samples quarantine the model.
     pub fn record_hedge_loss(&self, model: String, now: f64) {
         let mut state = self.state.lock().unwrap();

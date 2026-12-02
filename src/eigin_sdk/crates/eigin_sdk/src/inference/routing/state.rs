@@ -2,12 +2,20 @@ use super::{equal, key, local_health::LocalHealth, remote_health::RemoteHealth, 
 use crate::clock::WallTime;
 use std::collections::{HashMap, HashSet};
 
+pub(super) struct InteractionState {
+    context: RoutingContext,
+    interaction_id: Option<String>,
+    first_turn_id: String,
+}
+
 #[derive(Default)]
 pub(super) struct RoutingState {
     pub local_health: LocalHealth,
     pub offline: super::offline::OfflineState,
     pub remote_health: RemoteHealth,
     pub anchors: HashMap<String, String>,
+    pub contexts: HashMap<String, InteractionState>,
+    pub speeds: super::speed_history::SpeedHistory,
     pub reasoning: HashSet<String>,
 }
 
@@ -18,11 +26,30 @@ impl RoutingRequest {
 }
 
 impl RoutingState {
+    pub(super) fn interaction_changed(&self, request: &RoutingRequest) -> bool {
+        match self.contexts.get(&request.key()) {
+            Some(previous) => {
+                previous.context != request.context
+                    || previous.interaction_id != request.interaction_id
+            }
+            None => request.context == RoutingContext::Call || request.interaction_id.is_some(),
+        }
+    }
+
+    pub(super) fn is_interaction_first_turn(&self, request: &RoutingRequest) -> bool {
+        self.interaction_changed(request)
+            || self
+                .contexts
+                .get(&request.key())
+                .is_some_and(|previous| previous.first_turn_id == request.turn_id)
+    }
+
     pub(super) fn open_session_if_idle(&mut self, now: WallTime) -> bool {
         if !self.local_health.open_session(now) {
             return false;
         }
         self.anchors.clear();
+        self.contexts.clear();
         self.reasoning.clear();
         self.remote_health.reset();
         true
@@ -64,6 +91,18 @@ impl RoutingState {
         request: &RoutingRequest,
         route: RoutingDecision,
     ) -> RoutingDecision {
+        if request.automatic
+            && (self.interaction_changed(request) || !self.contexts.contains_key(&request.key()))
+        {
+            self.contexts.insert(
+                request.key(),
+                InteractionState {
+                    context: request.context,
+                    interaction_id: request.interaction_id.clone(),
+                    first_turn_id: request.turn_id.clone(),
+                },
+            );
+        }
         if request.automatic
             && let Some(id) = &request.conversation_id
         {

@@ -1,5 +1,8 @@
 [[models]]
 pattern = "kimi-k3"
+# Quality: manual assessment, 2026-11-29; competence and language rated separately.
+# Latency: https://artificialanalysis.ai/models/kimi-k3 (low effort, 2026-11-29); updated by live observations.
+ranking = { competence = 75, language_assessments = [{ language = "english", score = 75 }, { language = "danish", score = 50 }], first_token_seconds = 9.72 }
 display_name = "Kimi K3"
 family = "moonshot"
 context_window = 1048576
@@ -13,6 +16,8 @@ is_recommended = false
 
 [[models]]
 pattern = "kimi-k2.7-code"
+# Quality: manual assessment, 2026-11-30; competence and language rated separately.
+ranking = { competence = 75, language_assessments = [{ language = "english", score = 75 }, { language = "danish", score = 25 }] }
 display_name = "Kimi K2.7 Code"
 family = "moonshot"
 context_window = 262144
@@ -26,6 +31,8 @@ is_recommended = false
 
 [[models]]
 pattern = "kimi-k2.6"
+# Quality: manual assessment, 2026-11-30; competence and language rated separately.
+ranking = { competence = 50, language_assessments = [{ language = "english", score = 75 }, { language = "danish", score = 25 }] }
 display_name = "Kimi K2.6"
 family = "moonshot"
 context_window = 262144
@@ -39,6 +46,8 @@ is_recommended = false
 
 [[models]]
 pattern = "kimi-k2.5"
+# Quality: manual assessment, 2026-11-30; competence and language rated separately.
+ranking = { competence = 50, language_assessments = [{ language = "english", score = 75 }, { language = "danish", score = 25 }] }
 display_name = "Kimi K2.5"
 family = "moonshot"
 context_window = 262144
@@ -52,6 +61,8 @@ is_recommended = false
 
 [[models]]
 pattern = "kimi-k2"
+# Quality: manual assessment, 2026-11-30; competence and language rated separately.
+ranking = { competence = 50, language_assessments = [{ language = "english", score = 75 }, { language = "danish", score = 25 }] }
 display_name = "Kimi K2"
 family = "moonshot"
 context_window = 131072

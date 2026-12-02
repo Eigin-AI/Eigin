@@ -1,5 +1,8 @@
 [[models]]
 pattern = "mistral-large-4-0"
+# Quality: manual assessment, 2026-11-29; competence and language rated separately.
+# Latency remains unknown: published medium-effort benchmarks do not represent relay turns.
+ranking = { competence = 75, language_assessments = [{ language = "english", score = 100 }, { language = "danish", score = 75 }] }
 aliases = ["mistral-large-4"]
 display_name = "Mistral Large 4"
 family = "mistral"
@@ -14,6 +17,8 @@ reasoning_control = { supported_efforts = ["low", "medium", "high"], fast_effort
 
 [[models]]
 pattern = "mistral-large-latest"
+# Quality: manual assessment, 2026-11-30; competence and language rated separately.
+ranking = { competence = 75, language_assessments = [{ language = "english", score = 100 }, { language = "danish", score = 75 }] }
 display_name = "Mistral Large (latest)"
 family = "mistral"
 context_window = 262144
@@ -27,6 +32,8 @@ is_recommended = true
 
 [[models]]
 pattern = "mistral-large-2512"
+# Quality: manual assessment, 2026-11-30; competence and language rated separately.
+ranking = { competence = 50, language_assessments = [{ language = "english", score = 75 }, { language = "danish", score = 75 }] }
 aliases = ["mistral-large-3"]
 display_name = "Mistral Large 3"
 family = "mistral"
@@ -41,6 +48,8 @@ is_recommended = true
 
 [[models]]
 pattern = "mistral-medium-latest"
+# Quality: manual assessment, 2026-11-30; competence and language rated separately.
+ranking = { competence = 50, language_assessments = [{ language = "english", score = 100 }, { language = "danish", score = 75 }] }
 display_name = "Mistral Medium (latest)"
 family = "mistral"
 context_window = 262144
@@ -54,6 +63,8 @@ is_recommended = true
 
 [[models]]
 pattern = "mistral-medium-2604"
+# Quality: manual assessment, 2026-11-29; competence and language rated separately.
+ranking = { competence = 50, language_assessments = [{ language = "english", score = 100 }, { language = "danish", score = 75 }] }
 aliases = ["mistral-medium-3-5", "Mistral-Medium-3.5-128B"]
 display_name = "Mistral Medium 3.5"
 family = "mistral"
@@ -69,6 +80,8 @@ reasoning_control = { supported_efforts = ["none", "high"], fast_effort = "none"
 
 [[models]]
 pattern = "mistral-medium-2508"
+# Quality: manual assessment, 2026-11-30; competence and language rated separately.
+ranking = { competence = 50, language_assessments = [{ language = "english", score = 100 }, { language = "danish", score = 75 }] }
 aliases = ["mistral-medium-3"]
 display_name = "Mistral Medium 3"
 family = "mistral"

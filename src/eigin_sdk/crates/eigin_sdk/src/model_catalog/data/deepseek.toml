@@ -1,5 +1,7 @@
 [[models]]
 pattern = "deepseek-v4-pro"
+# Quality: manual assessment, 2026-11-29; competence and language rated separately.
+ranking = { competence = 75, language_assessments = [{ language = "english", score = 75 }, { language = "danish", score = 25 }] }
 display_name = "DeepSeek V4 Pro"
 family = "deepseek"
 context_window = 1000000
@@ -11,6 +13,8 @@ is_recommended = true
 
 [[models]]
 pattern = "deepseek-v4-flash"
+# Quality: manual assessment, 2026-11-29; competence and language rated separately.
+ranking = { competence = 75, language_assessments = [{ language = "english", score = 75 }, { language = "danish", score = 25 }] }
 display_name = "DeepSeek V4 Flash"
 family = "deepseek"
 context_window = 1000000
@@ -22,6 +26,8 @@ is_recommended = false
 
 [[models]]
 pattern = "deepseek-v3-1-terminus"
+# Quality: manual assessment, 2026-11-29; competence and language rated separately.
+ranking = { competence = 75, language_assessments = [{ language = "english", score = 75 }, { language = "danish", score = 25 }] }
 display_name = "DeepSeek V3.1 Terminus"
 family = "deepseek"
 context_window = 163840
@@ -35,6 +41,8 @@ is_recommended = true
 
 [[models]]
 pattern = "deepseek-v3.2"
+# Quality: manual assessment, 2026-11-29; competence and language rated separately.
+ranking = { competence = 75, language_assessments = [{ language = "english", score = 75 }, { language = "danish", score = 25 }] }
 display_name = "DeepSeek V3.2"
 family = "deepseek"
 context_window = 128000

@@ -1,5 +1,7 @@
 [[models]]
 pattern = "gemma-4-e2b"
+# Quality: manual assessment, 2026-11-29; competence and language rated separately.
+ranking = { competence = 25, language_assessments = [{ language = "english", score = 100 }, { language = "danish", score = 75 }] }
 display_name = "Gemma 4 E2B"
 family = "gemma"
 context_window = 8192
@@ -11,6 +13,8 @@ is_recommended = true
 
 [[models]]
 pattern = "gemma-4-31b-it"
+# Quality: manual assessment, 2026-11-29; competence and language rated separately.
+ranking = { competence = 25, language_assessments = [{ language = "english", score = 100 }, { language = "danish", score = 75 }] }
 display_name = "Gemma 4 31B"
 family = "gemma"
 context_window = 128000

@@ -25,6 +25,18 @@ enum WatchTurnRunner {
         let userMessage = ChatMessage(role: "user", content: question)
         context.persist([userMessage])
 
+        let routing = RouteRequest(
+            agent: context.agent, provider: context.provider,
+            messages: context.messages, conversationID: context.chat.id,
+            lastUserMessage: question, interaction: .watch
+        )
+        var model = context.agent.model
+        if let routing {
+            await Container.shared.relayModelStatusCache().prepare(for: routing)
+            let route = await Container.shared.modelRouter().resolve(routing)
+            if route.staysOn(providerID: context.provider.id) { model = route.model }
+        }
+
         let hintComposer = SystemHintComposerAdapter(
             proactivity: context.agent.proactivity,
             knowledgeService: Container.shared.knowledgeService()
@@ -44,6 +56,7 @@ enum WatchTurnRunner {
         let turn = try await MessagePipeline.prepareTurn(
             messages: context.messages,
             agent: context.agent,
+            model: model,
             space: nil,
             permissionPolicy: context.permissionPolicy,
             spaceID: nil,
@@ -70,6 +83,8 @@ enum WatchTurnRunner {
                 chatService: Container.shared.chatService(),
                 toolExecutor: turn.registry,
                 cacheKey: context.chat.id.uuidString,
+                model: model,
+                routing: routing,
                 conversationID: context.chat.id
             )
         } catch {

@@ -12,6 +12,10 @@ enum RoutingSDKConversion {
             automatic: value.isAuto,
             conversationId: value.conversationID?.uuidString,
             messageNeedsReasoning: value.messageNeedsReasoning,
+            context: interaction(value.interaction),
+            language: language(value.responseLanguage),
+            turnId: value.turnID.uuidString,
+            interactionId: value.interactionID?.uuidString,
             requirements: SDK.Requirements(
                 needsTools: value.requirements.needsToolCalling,
                 needsVision: value.requirements.needsVision,
@@ -19,6 +23,14 @@ enum RoutingSDKConversion {
             ),
             inventory: value.currentProvider.map(inventory)
         )
+    }
+
+    static func interaction(_ value: RoutingInteraction) -> SDK.Context {
+        switch value { case .chat: .chat; case .call: .call; case .watch: .watch }
+    }
+
+    static func language(_ value: AppLanguage?) -> SDK.Language {
+        switch value { case .english: .english; case .danish: .danish; case nil: .unknown }
     }
 
     static func inventory(_ provider: RoutingProvider) -> SDK.Inventory {
@@ -46,6 +58,7 @@ enum RoutingSDKConversion {
         case .modelDegraded(let previous, let reason):
             .modelDegraded(previous: previous, reason: degradation(reason))
         case .sessionReset(let previous): .sessionReset(previous: previous)
+        case .contextChanged(let previous): .contextChanged(previous: previous)
         case .steppedUp(let previous): .steppedUp(previous: previous)
         }
     }

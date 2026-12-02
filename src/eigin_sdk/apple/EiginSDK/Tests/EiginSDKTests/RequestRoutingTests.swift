@@ -83,7 +83,7 @@ private func missingModel() -> Inference.RequestFailure {
 
 private func routing() -> Routing.Request {
     .init(providerId: "provider", currentModel: "gpt-4.1", automatic: true, conversationId: nil,
-          messageNeedsReasoning: false, requirements: .init(needsTools: true, needsVision: false, promptTokens: 100),
+          messageNeedsReasoning: false, context: .chat, language: .unknown, turnId: UUID().uuidString, interactionId: nil, requirements: .init(needsTools: true, needsVision: false, promptTokens: 100),
           inventory: .init(providerId: "provider", baseUrl: "https://provider.test/v1", available: ["gpt-4.1", "gpt-4.1-mini"], enabled: [], models: []))
 }
 

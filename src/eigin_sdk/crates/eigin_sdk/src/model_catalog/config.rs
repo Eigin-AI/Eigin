@@ -1,4 +1,5 @@
 use super::{CatalogModelEntry, ModelCatalog};
+use crate::inference::routing::scoring::{RankingEvidence, RankingLanguage, valid_score};
 use serde::Deserialize;
 use std::collections::HashSet;
 
@@ -48,6 +49,16 @@ pub(super) fn parse(manifest: &str, resources: &[(&str, &str)]) -> Result<ModelC
             {
                 return Err(format!("invalid metadata: {}", entry.pattern));
             }
+            if entry
+                .ranking
+                .as_ref()
+                .is_some_and(|ranking| !valid_ranking_metadata(ranking))
+            {
+                return Err(format!(
+                    "invalid ranking metadata: {} (prices belong in catalog price fields)",
+                    entry.pattern
+                ));
+            }
             if let Some(control) = &entry.reasoning_control
                 && [
                     Some(control.fast_effort),
@@ -73,6 +84,24 @@ pub(super) fn parse(manifest: &str, resources: &[(&str, &str)]) -> Result<ModelC
         entries,
         manifest.preference_ranking,
     ))
+}
+
+fn valid_ranking_metadata(ranking: &RankingEvidence) -> bool {
+    let mut languages = HashSet::new();
+    ranking.competence.is_none_or(valid_score)
+        && ranking.language_assessments.iter().all(|assessment| {
+            assessment.language != RankingLanguage::Unknown
+                && languages.insert(assessment.language)
+                && valid_score(assessment.score)
+        })
+        && ranking
+            .first_token_seconds
+            .is_none_or(|value| value.is_finite() && value >= 0.)
+        && ranking
+            .tokens_per_second
+            .is_none_or(|value| value.is_finite() && value > 0.)
+        && ranking.input_usd_per_million.is_none()
+        && ranking.output_usd_per_million.is_none()
 }
 
 pub(super) fn embedded() -> ModelCatalog {

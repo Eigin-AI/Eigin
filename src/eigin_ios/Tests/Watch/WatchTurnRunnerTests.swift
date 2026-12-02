@@ -1,6 +1,7 @@
 @testable import Eigin
 import Factory
 import Foundation
+import os
 import SwiftData
 import Testing
 
@@ -40,6 +41,46 @@ struct WatchTurnRunnerTests {
         var descriptor = FetchDescriptor<Chat>(predicate: #Predicate { $0.id == id })
         descriptor.fetchLimit = 1
         return try #require(try container.mainContext.fetch(descriptor).first)
+    }
+
+    @Test(
+        "a routed small model receives the small-context tools rather than the agent model's tools"
+    )
+    @MainActor func routedModelControlsPreparation() async throws {
+        let (agent, provider, container) = try makeContainer()
+        agent.model = "mistral-large-4-0"
+        agent.autoModel = true
+        provider.availableModels = ["gemma-4-e2b"]
+        provider.enabledModels = ["gemma-4-e2b"]
+        let dispatchedModels = OSAllocatedUnfairLock(initialState: [String]())
+        var dispatchedTools: [String] = []
+        let service = ObservedChatService { _, _, tools in
+            dispatchedTools = tools.map(\.function.name)
+        }
+        service.observeEffort = { model, _ in dispatchedModels.withLock { $0.append(model) } }
+        service.scripted.enqueueEventStream([.contentDelta("Remembered."), .finished(.stop)])
+        registerServices(container: container, chatService: service.scripted)
+        Container.shared.chatService.register { service }
+        let router = DefaultModelRouter(
+            reachability: FakeNetworkReachability(),
+            localModelReadiness: { false }
+        )
+        Container.shared.modelRouter.register { router }
+        UserDefaults.standard.removeObject(forKey: StorageKey.watchChat)
+        defer {
+            UserDefaults.standard.removeObject(forKey: StorageKey.watchChat)
+            Container.shared.reset()
+        }
+
+        #expect(try await WatchTurnRunner.run(question: "remember this") == "Remembered.")
+        #expect(dispatchedModels.withLock { $0 } == ["gemma-4-e2b"])
+        let context = try WatchAgentContext.resolve()
+        let expected = ToolRegistry.smallChat(
+            chatID: context.chat.id, agentID: agent.id, permissionPolicy: context.permissionPolicy
+        ).definitions.map(\.function.name)
+        #expect(!expected.isEmpty)
+        #expect(dispatchedTools == expected)
+        #expect(!dispatchedTools.contains("read_core"))
     }
 
     @Test("a turn persists both sides of the exchange to the watch chat")

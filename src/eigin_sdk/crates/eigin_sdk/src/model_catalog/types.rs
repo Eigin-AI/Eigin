@@ -75,6 +75,7 @@ pub struct CatalogModelEntry {
     pub supports_reasoning: bool,
     pub supports_vision: bool,
     pub is_recommended: bool,
+    pub ranking: Option<crate::inference::routing::scoring::RankingEvidence>,
     pub reasoning_control: Option<CatalogReasoningControl>,
 }
 

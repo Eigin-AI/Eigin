@@ -1,54 +1,31 @@
 # Model routing
 
-The SDK selects cloud models and offline local fallbacks from inventory snapshots and turn requirements supplied by your app. It keeps conversation affinity and uses attempt outcomes to avoid retired, failing, or slow models.
+The SDK chooses a model for each turn from the models your app offers. It balances suitability, response speed, quality, and cost while keeping conversations on a stable model.
 
-## Create a shared router
+## How selection works
 
-Retain one handle across turns and conversations. Each handle owns independent, memory-only health and affinity; recreating it starts empty.
+1. **Check eligibility.** Models must meet the turn’s capability and prompt requirements. Health information helps avoid failing models.
+2. **Rank suitable models.** Reasoning needs come first. Context then determines the balance: complex chat favors competence, while calls and watch interactions put more weight on responsiveness. Language suitability also matters.
+3. **Keep continuity.** A healthy, eligible model stays selected within a conversation context. A new conversation, context change, new call session, or idle reset triggers reconsideration. Reconsideration can select the same model again.
 
-```swift
-import EiginSDK
+The [model catalog](model-catalog.md) supplies capabilities, assessments, and performance expectations. Recent successful attempts update speed estimates; short probes have less influence. Unknown values stay marked as unknown. Without quality, language, or speed evidence, the router preserves catalog preference order.
 
-let router = EiginSDK.Experimental.Routing.Router.withCatalog()
-```
+## Responding to delays and failures
 
-For Rust, use `eigin_sdk::inference::routing::ModelRouter::with_catalog()`. These constructors use the [SDK model catalog](model-catalog.md). The plain constructor accepts model facts in each inventory for independent policy evaluation.
+The router supplies replacement and backup candidates. The attempt controller decides when to start them. Calls and watch interactions have shorter backup-start budgets than chat. Only the winning attempt can deliver executable tools.
 
-## Choose models for a turn
+Health failover is separate from ranking. A healthy conversation model stays selected even if another model gains a better speed score.
 
-1. Supply the provider's available and enabled IDs, current model, conversation identity, and tool/vision/prompt requirements. An empty enabled list offers all available models.
-2. Pass the host's computed message reasoning demand. The router combines it with remembered conversation demand.
-3. Resolve the model before preparing its prompt. Ask for a replacement with the measured prompt requirements if an attempt fails.
+## What the app supplies
 
-Ranking prefers models that match the turn's reasoning demand. Adjustable models match either preference; catalog rank orders models within each group. Models in the other group remain fallback candidates.
+Keep one shared router across turns so it can retain health information and model choices. The app supplies:
 
-| Operation | Purpose |
-| --- | --- |
-| `resolve` | Select a turn's model and report the reason for a change. |
-| `replacement` | Select an alternative on the same provider, or return none. |
-| `can_satisfy` | Check capability and prompt constraints without conceding them; quarantined matches remain a fallback. |
-| `reasoning_effort` | Choose an adjustable model's effort using conversation demand. |
-| `hedge_candidate` | Select a runner-up using turn-level concessions. |
-| `hedge_delay` | Read the delay suggested by recent first-token samples. |
+- Available and enabled models, capability requirements, and reasoning demand.
+- Interaction context, intended response language, and stable conversation, call, and turn identities.
+- Attempt outcomes and refreshed remote health observations.
 
-Replacements preserve prepared-prompt fit and exclude unhealthy models. The attempt controller owns when a candidate may start or replace another attempt. The router supplies which model to use.
-
-## Report health and preserve timing
-
-- Replace remote observations at host refresh points. Report completed attempts and silent hedge losses.
-- Local health is model-keyed. Remote evidence is provider/model-keyed.
-- Supply wall-clock seconds since the Unix epoch. Selection uses request-start time; route-change classification uses decision time after a host refresh.
-- Snapshot `replacement_demand` before awaiting that refresh, then pass it to `replacement` so concurrent turns cannot change the pending retry's demand.
-
-## Host responsibilities
-
-The host owns inventory discovery, reachability, local inference, provider settings, and persistence. It also opens [inference streams](inference.md) for the selected models.
+Select the model before preparing its model-specific prompt. Preserve turn identity through preparation, retries, and tool continuations. The app owns discovery, settings, persistence, and [inference execution](inference.md).
 
 ## Offline fallback
 
-1. Call `record_reachability` with the host's network observation.
-2. Before `resolve`, call `offline_route` with automatic-selection status, the current provider kind, and the first local provider's inventory/readiness.
-3. Execute a returned route through the [local capability](inference.md#host-provided-local-models); otherwise continue cloud selection.
-4. Report attempt outcomes through the same router so failures and recovery affect the next turn.
-
-Keep the saved cloud provider/model unchanged during a detour. The SDK preserves cloud affinity and activity; pinned selections stay pinned.
+When the network is unavailable, the router can suggest a ready local model. The app executes that route and reports its outcome. This temporary detour preserves the saved cloud choice and its conversation affinity; pinned selections remain pinned.

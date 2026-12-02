@@ -583,26 +583,26 @@ final class LiveCallService: @unchecked Sendable {
 
     // MARK: - Chat
 
-    /// Asks the router where this turn should run. Live calls start on the fast tier
-    /// and step up when a message scores complex, exactly like text chat.
+    /// Reconsiders the model on call entry and retains call preferences throughout the turn.
     private func routedModel(
         agent: Agent, provider: Provider, chatID: UUID?, messages: [ChatMessage]
-    ) async -> String {
-        guard agent.autoModel,
-              let request = RouteRequest(
-                  agent: agent,
-                  provider: provider,
-                  messages: messages,
-                  conversationID: chatID,
-                  lastUserMessage: messages.last(where: { $0.role == "user" })?.content
-              )
+    ) async -> (String, RouteRequest?) {
+        guard let request = RouteRequest(
+            agent: agent,
+            provider: provider,
+            messages: messages,
+            conversationID: chatID,
+            lastUserMessage: messages.last(where: { $0.role == "user" })?.content,
+            interaction: .call,
+            interactionID: callManager.activeCallUUID
+        )
         else {
-            return agent.model
+            return (agent.model, nil)
         }
         await Container.shared.relayModelStatusCache().prepare(for: request)
         let route = await modelRouter.resolve(request)
-        guard route.staysOn(providerID: provider.id) else { return agent.model }
-        return route.model
+        guard route.staysOn(providerID: provider.id) else { return (agent.model, request) }
+        return (route.model, request)
     }
 
     private func sendMessage(_ text: String) {
@@ -685,9 +685,8 @@ final class LiveCallService: @unchecked Sendable {
         streamTask = Task { [weak self] in
             guard let self else { return }
 
-            // Live calls take part in the same complexity routing as text chat:
-            // start fast, step up when a message scores complex.
-            let routedModel = await routedModel(
+            // Preserve call preferences through dispatch and tool continuations.
+            let (routedModel, routing) = await routedModel(
                 agent: agent, provider: provider, chatID: chatID, messages: messages
             )
 
@@ -695,7 +694,7 @@ final class LiveCallService: @unchecked Sendable {
 
             let turn: MessagePipeline.TurnInputs
             do { turn = try await MessagePipeline.prepareTurn(
-                messages: messages, agent: agent, space: space,
+                messages: messages, agent: agent, model: routedModel, space: space,
                 permissionPolicy: policy,
                 spaceID: spaceID, chatID: chatID,
                 integrations: fetchEnabledIntegrations(),
@@ -744,6 +743,7 @@ final class LiveCallService: @unchecked Sendable {
                     chatService: chatService, toolExecutor: turn.registry,
                     cacheKey: chatID?.uuidString,
                     model: routedModel,
+                    routing: routing,
                     conversationID: chatID
                 )
                 messages.append(contentsOf: produced)
