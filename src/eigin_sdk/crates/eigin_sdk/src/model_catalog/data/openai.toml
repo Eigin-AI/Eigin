@@ -1,5 +1,7 @@
 [[models]]
 pattern = "gpt-6-astra"
+# Quality: manual assessment, 2026-11-30; competence and language rated separately.
+ranking = { competence = 100, language_assessments = [{ language = "english", score = 100 }, { language = "danish", score = 100 }] }
 display_name = "GPT-6 Astra"
 family = "openai"
 context_window = 1050000
@@ -13,6 +15,8 @@ is_recommended = true
 
 [[models]]
 pattern = "gpt-6.1-astra"
+# Quality: manual assessment, 2026-11-30; competence and language rated separately.
+ranking = { competence = 100, language_assessments = [{ language = "english", score = 100 }, { language = "danish", score = 100 }] }
 display_name = "GPT-6.1 Astra"
 family = "openai"
 context_window = 1050000
@@ -26,6 +30,8 @@ is_recommended = true
 
 [[models]]
 pattern = "gpt-6.1-sol"
+# Quality: manual assessment, 2026-11-30; competence and language rated separately.
+ranking = { competence = 75, language_assessments = [{ language = "english", score = 100 }, { language = "danish", score = 75 }] }
 display_name = "GPT-6.1 Sol"
 family = "openai"
 context_window = 1050000
@@ -39,6 +45,8 @@ is_recommended = false
 
 [[models]]
 pattern = "gpt-6.1-luna"
+# Quality: manual assessment, 2026-11-30; competence and language rated separately.
+ranking = { competence = 50, language_assessments = [{ language = "english", score = 100 }, { language = "danish", score = 75 }] }
 display_name = "GPT-6.1 Luna"
 family = "openai"
 context_window = 1050000
@@ -65,6 +73,8 @@ is_recommended = true
 
 [[models]]
 pattern = "gpt-5.6"
+# Quality: manual assessment, 2026-11-29; competence and language rated separately.
+ranking = { competence = 75, language_assessments = [{ language = "english", score = 75 }, { language = "danish", score = 75 }] }
 display_name = "GPT-5.6"
 family = "openai"
 context_window = 1050000
@@ -78,6 +88,8 @@ is_recommended = true
 
 [[models]]
 pattern = "gpt-5.6-terra"
+# Quality: manual assessment, 2026-11-30; competence and language rated separately.
+ranking = { competence = 100, language_assessments = [{ language = "english", score = 100 }, { language = "danish", score = 75 }] }
 display_name = "GPT-5.6 Terra"
 family = "openai"
 context_window = 1050000
@@ -91,6 +103,8 @@ is_recommended = true
 
 [[models]]
 pattern = "gpt-5.6-luna"
+# Quality: manual assessment, 2026-11-30; competence and language rated separately.
+ranking = { competence = 50, language_assessments = [{ language = "english", score = 100 }, { language = "danish", score = 75 }] }
 display_name = "GPT-5.6 Luna"
 family = "openai"
 context_window = 1050000
@@ -104,6 +118,8 @@ is_recommended = false
 
 [[models]]
 pattern = "gpt-5.6-sol"
+# Quality: manual assessment, 2026-11-30; competence and language rated separately.
+ranking = { competence = 75, language_assessments = [{ language = "english", score = 100 }, { language = "danish", score = 75 }] }
 display_name = "GPT-5.6 Sol"
 family = "openai"
 context_window = 1050000

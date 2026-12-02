@@ -48,18 +48,19 @@ When **Automatic** model selection is enabled, a router picks which of the provi
 
 The router is asked before a turn is built, since the prompt budget and tool registry are sized from the model that runs. The chat loop sends requirements (like whether the turn needs vision), relaxed progressively until some model fits, and reports back how the turn went. The result is best-effort, not a guarantee.
 
-Two dimensions drive the choice:
+The router separates eligibility, ranking, and stickiness:
 
-- **Health — down the list.** An erroring, hung, or consistently slow model is quarantined in-session and the next preference takes over.
-- **Complexity — up the list.** Messages are scored locally by `QueryComplexity` (see below); simple turns run on the best non-reasoning model, heavy messages climb to the best reasoning model.
+- **Eligibility:** capabilities, enabled models, health, and response-language suitability.
+- **Ranking:** reasoning preference, then context-weighted quality, speed, language, and cost. Without quality or speed evidence, catalog order remains the fallback.
+- **Stickiness:** keep a healthy model until a new conversation, interaction, or idle reset. Small score improvements do not trigger switching.
 
 Rejected keys, empty wallets, and malformed requests still appear as errors to the user instead.
 
 ### Complexity routing
 
-Routing has a second axis: how much reasoning the message needs. The score picks a
-**tier**, with `preferenceRanking` ordering models within each tier — fast (non-
-reasoning) or careful (reasoning).
+`QueryComplexity` estimates how much reasoning the message needs. Reasoning matches
+sort before other candidates; context-weighted ranking orders each group. Adjustable
+models can match either reasoning preference.
 
 For models with verified reasoning controls, Auto raises effort from the lowest
 supported setting to a model-specific level, keeping the model when eligible.
@@ -91,7 +92,7 @@ Headless turns, currently used by the watch, have a limited phone background win
 - Use at most one necessary tool call, then reply without further exploration.
 - Say briefly when it cannot verify information or complete an action.
 
-These are prompt instructions. Model selection, reasoning behavior, tool limits, and timeouts remain unchanged.
+These are prompt instructions; they do not enforce a tool-call count. Watch turns use the shared router with watch preferences and retain their eligible model within the daily watch conversation. Watch requests launch an available hedge after three seconds without useful output. Call entry uses three seconds, later call turns four; chat retains its existing six-second default and health-based shortening. Explicitly selected models are not hedged across models.
 
 ### Offline
 

@@ -1,4 +1,5 @@
 import EiginSDK
+import Foundation
 import Testing
 
 @Suite("Routing bindings")
@@ -9,6 +10,7 @@ struct RoutingTests {
         Routing.Request(
             providerId: "provider", currentModel: "gpt-4.1", automatic: true,
             conversationId: conversation, messageNeedsReasoning: false,
+            context: .chat, language: .unknown, turnId: UUID().uuidString, interactionId: nil,
             requirements: Routing.Requirements(needsTools: true, needsVision: false, promptTokens: nil),
             inventory: Routing.Inventory(
                 providerId: "provider", baseUrl: "https://provider.test/v1",

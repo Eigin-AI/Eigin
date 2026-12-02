@@ -10,11 +10,13 @@ struct ConfigurableReasoningTests {
 
     private func provider(
         _ baseURL: String = "https://api.mistral.ai/v1",
-        includeMedium: Bool = false
+        includeMedium: Bool = false,
+        enabledModels: [String] = []
     ) -> RoutingProvider {
         RoutingProvider(
             id: UUID(), name: "Mistral", baseURL: baseURL,
-            availableModels: [large, "mistral-small-2506"] + (includeMedium ? [medium] : [])
+            availableModels: [large, "mistral-small-2506"] + (includeMedium ? [medium] : []),
+            enabledModels: enabledModels
         )
     }
 
@@ -207,9 +209,11 @@ struct ConfigurableReasoningTests {
 
     @Test func hedgeRecomputesLowestEffortForCandidate() async throws {
         let router = router()
-        let provider = provider(includeMedium: true)
+        let provider = provider(includeMedium: true, enabledModels: [large, medium])
         let conversation = UUID()
         let initial = await resolve(router, request(provider, conversation: conversation))
+        #expect(initial.model == large)
+        #expect(initial.reasoningEffort == .low)
         let request = request(provider, conversation: conversation, model: initial.model)
         let hedge = try #require(await router.hedgeCandidate(
             after: initial.model,
@@ -222,9 +226,11 @@ struct ConfigurableReasoningTests {
 
     @Test func retryKeepsLowDemandForConfigurableModels() async throws {
         let router = router()
-        let provider = provider(includeMedium: true)
+        let provider = provider(includeMedium: true, enabledModels: [large, medium])
         let conversation = UUID()
         let initial = await resolve(router, request(provider, conversation: conversation))
+        #expect(initial.model == large)
+        #expect(initial.reasoningEffort == .low)
         let request = request(provider, conversation: conversation, model: initial.model)
         let next = try #require(await router.retry(
             after: OpenAICompatibleClientError.httpError(503, body: nil), request: request

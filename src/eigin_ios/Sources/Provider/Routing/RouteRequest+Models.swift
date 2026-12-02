@@ -1,3 +1,4 @@
+import Factory
 import Foundation
 import SwiftData
 
@@ -17,7 +18,9 @@ extension RouteRequest {
         model: String? = nil,
         requirements: RouteRequirements,
         conversationID: UUID? = nil,
-        lastUserMessage: String? = nil
+        lastUserMessage: String? = nil,
+        interaction: RoutingInteraction = .chat,
+        interactionID: UUID? = nil
     ) {
         guard let context = agent.modelContext,
               let providers = try? context.fetch(FetchDescriptor<Provider>())
@@ -31,7 +34,10 @@ extension RouteRequest {
             requirements: requirements,
             providers: providers.map(RoutingProvider.init),
             conversationID: conversationID,
-            lastUserMessage: lastUserMessage
+            lastUserMessage: lastUserMessage,
+            interaction: interaction,
+            responseLanguage: Container.shared.languageManager().currentLanguage,
+            interactionID: interactionID
         )
     }
 
@@ -46,7 +52,9 @@ extension RouteRequest {
         model: String? = nil,
         messages: [ChatMessage],
         conversationID: UUID?,
-        lastUserMessage: String?
+        lastUserMessage: String?,
+        interaction: RoutingInteraction = .chat,
+        interactionID: UUID? = nil
     ) {
         guard let context = agent.modelContext,
               let providers = try? context.fetch(FetchDescriptor<Provider>())
@@ -63,7 +71,10 @@ extension RouteRequest {
             providers: providers.map(RoutingProvider.init),
             conversationID: conversationID,
             lastUserMessage: lastUserMessage,
-            turnContext: RoutingTurnContext(messages: messages)
+            turnContext: RoutingTurnContext(messages: messages),
+            interaction: interaction,
+            responseLanguage: Container.shared.languageManager().currentLanguage,
+            interactionID: interactionID
         )
     }
 }

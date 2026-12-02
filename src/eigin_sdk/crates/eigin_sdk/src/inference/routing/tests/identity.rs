@@ -5,7 +5,7 @@ const COMPOSED_MODEL: &str = "caf\u{e9}";
 const DECOMPOSED_MODEL: &str = "cafe\u{301}";
 
 #[test]
-fn fresh_and_idle_reset_routes_preserve_canonically_equal_anchor_bytes() {
+fn reconsideration_preserves_canonically_equal_anchor_bytes() {
     let _diagnostics = crate::diagnostics::delivery::tests::RECEIVER_TEST_LOCK
         .lock()
         .unwrap();
@@ -25,6 +25,10 @@ fn fresh_and_idle_reset_routes_preserve_canonically_equal_anchor_bytes() {
             assert_eq!(route.model.as_bytes(), anchor.as_bytes());
             assert_eq!(route.change, None);
         }
+        r.context = RoutingContext::Watch;
+        let context_route = router.resolve(r.clone(), 3600.5, 3600.5);
+        assert_eq!(context_route.model.as_bytes(), anchor.as_bytes());
+        assert_eq!(context_route.change, None);
         r.current_model = "unknown".into();
         let sticky = router.resolve(r, 3601.0, 3601.0);
         assert_eq!(sticky.model.as_bytes(), anchor.as_bytes());

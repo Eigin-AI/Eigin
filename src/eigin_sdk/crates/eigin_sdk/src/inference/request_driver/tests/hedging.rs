@@ -11,6 +11,59 @@ fn hedged() -> RequestOptions {
 }
 
 #[test]
+fn competing_actionable_tools_deliver_only_the_winner_and_cancel_losing_provider() {
+    block_on(async {
+        for winner in ["primary", "hedge"] {
+            let tool = |id: &str| InferenceEvent::ToolCall {
+                call: InferenceToolCall {
+                    id: id.into(),
+                    kind: "function".into(),
+                    name: "remember".into(),
+                    arguments: "{}".into(),
+                },
+            };
+            let host = effects("primary", vec![finish()]);
+            let primary = host.streams.lock().unwrap()["primary"].clone();
+            let hedge = Stream::new(vec![finish()]);
+            host.streams
+                .lock()
+                .unwrap()
+                .insert("hedge".into(), hedge.clone());
+            let (primary_send, primary_wait) = futures::channel::oneshot::channel();
+            let (hedge_send, hedge_wait) = futures::channel::oneshot::channel();
+            *primary.pending.lock().unwrap() = Some(primary_wait);
+            *hedge.pending.lock().unwrap() = Some(hedge_wait);
+            let mut request = InferenceRequest::open(hedged(), host.clone())
+                .await
+                .unwrap();
+            let mut next = Box::pin(request.next());
+            assert!(futures::poll!(&mut next).is_pending());
+            assert_eq!(*host.opens.lock().unwrap(), ["primary", "hedge"]);
+            let (send_winner, send_loser, loser) = if winner == "primary" {
+                (primary_send, hedge_send, hedge)
+            } else {
+                (hedge_send, primary_send, primary)
+            };
+            send_winner.send(Ok(Some(tool(winner)))).unwrap();
+            let mut delivered_tools = vec![];
+            if let Some(InferenceEvent::ToolCall { call }) = next.await.unwrap() {
+                delivered_tools.push(call.id);
+            }
+            // A noncooperative losing provider may finish after cancellation.
+            let _ = send_loser.send(Ok(Some(tool("loser"))));
+            while let Some(event) = request.next().await.unwrap() {
+                if let InferenceEvent::ToolCall { call } = event {
+                    delivered_tools.push(call.id);
+                }
+            }
+            assert_eq!(delivered_tools, [winner]);
+            assert!(loser.cancelled.load(Ordering::SeqCst));
+            assert_eq!(request.attempts().winning_model(), winner);
+        }
+    });
+}
+
+#[test]
 fn observed_hedge_open_failure_is_recorded_before_replacement_ranking() {
     block_on(async {
         let host = effects("primary", vec![]);

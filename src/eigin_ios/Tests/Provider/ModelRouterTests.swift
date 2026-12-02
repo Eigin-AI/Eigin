@@ -7,7 +7,7 @@ import Testing
 struct ModelRouterTests {
     // MARK: - Fixtures
 
-    /// Ranked best-first in ``KnownModelCatalog``. All support tools and vision.
+    /// Legacy catalog order; weighted preference depends on evidence. All support tools and vision.
     static let best = "claude-sonnet-5"
     static let second = "gpt-5.6"
     static let third = "gemini-3.5-flash"
@@ -200,18 +200,19 @@ struct ModelRouterTests {
     func overloadQuarantineExpires() async {
         let clock = TestClock()
         let router = makeRouter(clock: clock)
+        let onBest = request(model: Self.best, providers: [cloud([Self.best, Self.second])])
 
-        let next = await router.retry(after: failure(503), request: request(model: Self.best))
+        let next = await router.retry(after: failure(503), request: onBest)
         #expect(next?.model == Self.second)
         #expect(next?.change == .modelDegraded(previous: Self.best, reason: .errors))
 
         // Still quarantined a minute later.
         clock.advance(60)
-        #expect(await router.resolve(request(model: Self.best)).model != Self.best)
+        #expect(await router.resolve(onBest).model != Self.best)
 
-        // Free again after the quarantine, and preferred once more.
+        // The original anchor becomes eligible again after quarantine.
         clock.advance(10 * 60)
-        #expect(await router.resolve(request(model: Self.best)).model == Self.best)
+        #expect(await router.resolve(onBest).model == Self.best)
     }
 
     // MARK: - Session decay
@@ -221,19 +222,25 @@ struct ModelRouterTests {
         let clock = TestClock()
         let router = makeRouter(clock: clock)
 
-        // Work down the list until the agent is on a much worse model.
-        var current = Self.best
+        let freshRequest = RouteRequest(
+            currentProviderID: cloudID, currentModel: Self.best, isAuto: true,
+            requirements: RouteRequirements(), providers: [cloud()], conversationID: UUID()
+        )
+        let preferred = await makeRouter().resolve(freshRequest).model
+
+        // Demote candidates until the initial preference is unavailable.
+        var current = preferred
         for _ in 0 ..< 3 {
             guard let next = await router.retry(
                 after: failure(503), request: request(model: current)
             ) else { break }
             current = next.model
         }
-        #expect(current != Self.best)
+        #expect(current != preferred)
 
         clock.advance(61 * 60)
         let route = await router.resolve(request(model: current))
-        #expect(route.model == Self.best)
+        #expect(route.model == preferred)
         #expect(route.change == .sessionReset(previous: current))
     }
 

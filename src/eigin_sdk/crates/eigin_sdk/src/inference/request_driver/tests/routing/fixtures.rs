@@ -69,6 +69,7 @@ pub(super) fn model(id: &str, rank: u64) -> RoutingModel {
     RoutingModel {
         id: id.into(),
         rank: Some(rank),
+        evidence: Default::default(),
         supports_tools: true,
         supports_vision: true,
         supports_reasoning: false,
@@ -85,6 +86,10 @@ pub(super) fn route() -> RoutingRequest {
         automatic: true,
         conversation_id: Some("conversation".into()),
         message_needs_reasoning: false,
+        context: Default::default(),
+        language: Default::default(),
+        turn_id: "turn-1".into(),
+        interaction_id: None,
         requirements: RoutingRequirements {
             needs_tools: true,
             needs_vision: false,

@@ -14,8 +14,9 @@ impl RoutingState {
         now: WallTime,
         decision_time: WallTime,
     ) -> RoutingDecision {
-        let reset = self.open_session_if_idle(now);
-        let fresh = self.is_new_conversation(request);
+        let idle_session_reset = self.open_session_if_idle(now);
+        let new_conversation = self.is_new_conversation(request);
+        let context_changed = self.interaction_changed(request);
         let anchor = self.conversation_anchor(request).to_owned();
         let reasoning = request.message_needs_reasoning || self.reasoning.contains(&request.key());
         self.remember_reasoning_demand(request, reasoning);
@@ -28,8 +29,17 @@ impl RoutingState {
             );
             return self.remember_route(request, decision(&request.current_model, None));
         };
-        let route = if reset || fresh {
-            preferred_route(preferred, &anchor)
+        let route = if context_changed || idle_session_reset || new_conversation {
+            let change = if context_changed {
+                RoutingChange::ContextChanged {
+                    previous: anchor.clone(),
+                }
+            } else {
+                RoutingChange::SessionReset {
+                    previous: anchor.clone(),
+                }
+            };
+            preferred_route(preferred, &anchor, change)
         } else if can_keep_anchor(request, inventory, &anchor, &candidates) {
             decision(&anchor, None)
         } else {
@@ -68,16 +78,11 @@ impl RoutingState {
     }
 }
 
-fn preferred_route(preferred: &str, anchor: &str) -> RoutingDecision {
+fn preferred_route(preferred: &str, anchor: &str, change: RoutingChange) -> RoutingDecision {
     if equal(preferred, anchor) {
         decision(anchor, None)
     } else {
-        decision(
-            preferred,
-            Some(RoutingChange::SessionReset {
-                previous: anchor.into(),
-            }),
-        )
+        decision(preferred, Some(change))
     }
 }
 

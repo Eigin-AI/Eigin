@@ -42,7 +42,7 @@ struct RelayModelHealthRoutingTests {
     private func request(
         auto: Bool = true,
         relay: Bool = true,
-        conversation: UUID = UUID()
+        conversation: UUID? = UUID()
     ) -> RouteRequest {
         RouteRequest(
             currentProviderID: providerID,
@@ -159,7 +159,8 @@ struct RelayModelHealthRoutingTests {
         var traffic = summary(ttft: 15000)
         traffic["sampled_at"] = ISO8601DateFormatter().string(from: now.addingTimeInterval(500))
         try await source.set(snapshot(traffic: traffic))
-        #expect(await router.resolve(request()).model == best)
+        // An eligible anchor stays; fresh ranking may still prefer a faster model.
+        #expect(await router.resolve(request(conversation: nil)).model == best)
     }
 
     @Test("Missing local measurements cannot clear shared speed degradation")
@@ -203,7 +204,7 @@ struct RelayModelHealthRoutingTests {
         #expect(await router.resolve(request()).model != best)
         clock.advance(10)
         try await source.set(snapshot(traffic: summary(at: 15, ttft: 7000, tps: 7)))
-        #expect(await router.resolve(request()).model == best)
+        #expect(await router.resolve(request(conversation: nil)).model == best)
         #expect(await router.resolve(conversation).model == replacement)
     }
 
@@ -249,7 +250,7 @@ struct RelayModelHealthRoutingTests {
         #expect(await router.resolve(request()).model != best)
         clock.advance(10)
         try await source.set(snapshot(traffic: summary(at: 5, tps: 20), probe: summary(at: -10)))
-        #expect(await router.resolve(request()).model == best)
+        #expect(await router.resolve(request(conversation: nil)).model == best)
     }
 
     @Test("Measured local throughput overrides older remote throughput")
@@ -259,7 +260,7 @@ struct RelayModelHealthRoutingTests {
         let router = router(source)
         _ = await router.resolve(request())
         await router.record(success(ttft: .seconds(1), tps: 20))
-        #expect(await router.resolve(request()).model == best)
+        #expect(await router.resolve(request(conversation: nil)).model == best)
     }
 
     @Test("Routing accepts provider-neutral remote observations")

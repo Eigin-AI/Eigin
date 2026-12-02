@@ -64,7 +64,10 @@ impl RoutedRequestEffects {
                     model.clone(),
                     self.platform.wall_time(),
                 )?;
-                let delay_ms = (self.router.hedge_delay(model.clone()) * 1000.0) as u32;
+                let delay_ms = (self
+                    .router
+                    .context_aware_hedge_delay(request.clone(), model.clone())
+                    * 1000.0) as u32;
                 Some(RequestHedge {
                     model: next.model,
                     delay_ms,
