@@ -53,7 +53,8 @@ module "contributor" {
   source = "./modules/contributor"
   count  = terraform.workspace == "production" ? 1 : 0
 
-  project_name = "${var.project_name}-contributor"
-  oauth        = var.contributor_oauth
-  region       = var.scw_region
+  project_name     = "${var.project_name}-contributor"
+  oauth            = var.contributor_oauth
+  email_project_id = var.contributor_email_project_id
+  region           = var.scw_region
 }

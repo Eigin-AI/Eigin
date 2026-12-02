@@ -1,3 +1,5 @@
+import { Messages } from "./messages.ts";
+import { scalewayMailer } from "./message-email.ts";
 import { Publication } from "./publication.ts";
 import { PublishedCalls } from "./published-calls.ts";
 import { publicCalls } from "./call.ts";
@@ -73,5 +75,17 @@ export function publishedCalls() {
     database(),
     publicCalls(),
     dev ? undefined : "production",
+  );
+}
+
+/** Reviewer call email configuration. */
+export function messages() {
+  return new Messages(
+    database(),
+    env.REVIEWER_GITLAB_IDS,
+    env.TEM_SENDER ?? "contribute@eigin.ai",
+    env.TEM_PROJECT_ID && env.TEM_SECRET_KEY
+      ? scalewayMailer(env.TEM_PROJECT_ID, env.TEM_SECRET_KEY)
+      : undefined,
   );
 }

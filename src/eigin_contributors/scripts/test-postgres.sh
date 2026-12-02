@@ -18,7 +18,7 @@ address=$(docker port "$container" 5432/tcp)
 export TEST_DATABASE_URL="postgresql://$username:$nonce@$address/$database"
 DATABASE_URL="$TEST_DATABASE_URL" npm run db:migrate
 npm run test
-for suite in auth submissions review selection publication content e2e; do
+for suite in auth submissions review selection publication messages content e2e email:e2e; do
     npm run "test:$suite"
 done
 

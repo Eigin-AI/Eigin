@@ -4,6 +4,7 @@
   import CallTags from "#lib/CallTags.svelte";
   import type { LayoutProps } from "./$types";
   let { data, children }: LayoutProps = $props();
+  const messageRoute = $derived(page.url.pathname.endsWith("/messages"));
   const selectionRoot = $derived(
     page.url.pathname === `/review/calls/${data.call.slug}/selection`,
   );
@@ -14,8 +15,10 @@
       ),
   );
   const heading = $derived.by(() => {
+    if (messageRoute) return "Message contributors";
     if (
-      page.url.pathname === `/review/calls/${data.call.slug}/selection/publish`
+      page.url.pathname ===
+      `/review/calls/${data.call.slug}/selection/publish`
     )
       return "Publish results";
     if (!selectionRoot) return "Read the specs.";
@@ -32,6 +35,9 @@
 <section class="container section">
   <nav class="actions" aria-label="Review navigation">
     <a href="/review">All calls</a>
+    <a href={`/review/calls/${data.call.slug}/messages`}
+      >Message contributors</a
+    >
     {#if data.call.briefHref}<a href={`/review/calls/${data.call.slug}`}
         >Read the call</a
       >{/if}
@@ -41,7 +47,9 @@
     <h1 class="t-display page-title">{heading}</h1>
     <p class="t-standfirstLarge intro">{data.call.title}</p>
   </div>
-  {#if !data.call.contentAvailable && !selectionRoute}<p class="t-body spaced">
+  {#if !data.call.contentAvailable && !selectionRoute}<p
+      class="t-body spaced"
+    >
       The original call title and brief are unavailable. Saved submissions
       remain accessible under this call’s identifier.
     </p>{/if}
@@ -67,7 +75,7 @@
       />
     </div>
   {/if}
-  {#if selectionRoute}
+  {#if selectionRoute || messageRoute}
     <div class="selection-content spaced">{@render children()}</div>
   {:else}
     <div class="review-layout">
@@ -89,8 +97,9 @@
                 href="/review/calls/{data.call
                   .slug}/submissions/{entry.id}?page={data.page}"
               >
-                <span class="t-titleXS review-entry-author" title={entry.author}
-                  >{entry.author}</span
+                <span
+                  class="t-titleXS review-entry-author"
+                  title={entry.author}>{entry.author}</span
                 >
                 <span class="t-body review-entry-title" title={entry.title}
                   >{entry.title}</span
@@ -108,7 +117,8 @@
               >Previous</a
             >{/if}
           {#if data.hasNext}<a
-              href="/review/calls/{data.call.slug}?page={data.page + 1}">Next</a
+              href="/review/calls/{data.call.slug}?page={data.page + 1}"
+              >Next</a
             >{/if}
         </nav>
       </aside>

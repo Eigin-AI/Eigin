@@ -85,3 +85,8 @@ output "contributor_release" {
   description = "Non-secret deployment identifiers for the operator release command."
   value       = try(module.contributor[0].release, null)
 }
+
+output "contributor_email_dns" {
+  description = "Public DNS verification values for contributor email (production only)."
+  value       = try(module.contributor[0].email_dns, null)
+}

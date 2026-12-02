@@ -180,3 +180,9 @@ variable "contributor_oauth" {
   sensitive   = true
   default     = { client_id = "", client_secret = "" }
 }
+
+variable "contributor_email_project_id" {
+  description = "Project owning the shared TEM domain; supplied by CONTRIBUTORS_TEM_PROJECT_ID for production."
+  type        = string
+  default     = ""
+}

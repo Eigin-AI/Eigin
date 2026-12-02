@@ -3,7 +3,9 @@
   import ResultsPage from "#lib/ResultsPage.svelte";
   import type { PageProps } from "./$types";
   let { data, form }: PageProps = $props();
-  const prepared = $derived(form && "prepared" in form ? form.prepared : null);
+  const prepared = $derived(
+    form && "prepared" in form ? form.prepared : null,
+  );
   const base = $derived(`/review/calls/${data.call.slug}/selection`);
 </script>
 
@@ -13,14 +15,17 @@
     </p>{/if}
   {#if prepared}
     <p class="t-body">
-      This results page and both funded specs will be readable without signing
-      in. Other submissions stay private.
+      This results page and both funded specs will be readable without
+      signing in. Other submissions stay private.
     </p>
     <ResultsPage
       title={prepared.preview.title}
       summary={prepared.preview}
       copy={prepared.preview.copy}
-      links={{ selected: base + "/selected", runnerUp: base + "/runner-up" }}
+      links={{
+        selected: base + "/selected",
+        runnerUp: base + "/runner-up",
+      }}
     />
     <form method="POST" action="?/publish" class="stack spaced">
       <input
@@ -39,7 +44,10 @@
         spellcheck="false"
         maxlength="64"
       />
-      <p class="t-note">Git publication, emails, and payments remain manual.</p>
+      <p class="t-note">
+        Git publication and payments remain manual. Send emails separately
+        from Message contributors.
+      </p>
       <div class="actions decision-actions">
         <button
           type="submit"
