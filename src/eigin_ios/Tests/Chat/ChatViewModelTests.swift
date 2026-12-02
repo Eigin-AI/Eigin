@@ -1119,9 +1119,9 @@ struct ChatViewModelTests {
         #expect(userCount == 1, "rapid retrigger must not duplicate the user message")
     }
 
-    @Test("retryLastTurn clears chatError before re-running")
+    @Test("retryLastTurn clears chatError before re-running", arguments: [false, true])
     @MainActor
-    func retryLastTurnClearsChatError() async throws {
+    func retryLastTurnClearsChatError(preloaded: Bool) async throws {
         let (chat, agent, provider, container) = try makeContext()
         let service = FakeChatService()
         // First call fails; second succeeds.
@@ -1134,6 +1134,9 @@ struct ChatViewModelTests {
         await vm.streamTask?.value
         #expect(vm.chatError != nil)
 
+        let original = try #require(vm.window.messages.last)
+        if preloaded { await vm.preloadAllMessages().value }
+
         // The trailing message is the user message (send errored before any
         // assistant content); retry should clear the error and run the turn.
         vm.retryLastTurn(
@@ -1141,7 +1144,14 @@ struct ChatViewModelTests {
         )
         #expect(vm.chatError == nil)
         await vm.streamTask?.value
-        #expect(vm.window.messages.last?.role == "assistant")
+        #expect(vm.chatError == nil)
+        #expect(vm.window.messages.last?.content == "ok")
+        let sentUsers = service.capturedEventMessages.filter { $0.role == "user" }
+        #expect(sentUsers.count == 1)
+        #expect(sentUsers.first?.localID == original.localID)
+        let rows = try container.mainContext.fetch(FetchDescriptor<Message>())
+        #expect(rows.count(where: { $0.role == "user" }) == 1)
+        #expect(rows.count(where: { $0.role == "assistant" }) == 1)
     }
 
     @Test("retryLastTurn is a no-op when the trailing user message has empty content")

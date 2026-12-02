@@ -85,6 +85,22 @@ impl SystemHintOperation {
 
     /// Acquires the session lease and releases it even when this future is dropped.
     pub async fn run(&self) -> Result<Option<Arc<SystemHint>>, SystemHintError> {
+        self.finish_with(true, |hint| hint).await
+    }
+
+    /// Stops outstanding host work and rejects late callback completions.
+    pub fn cancel(&self) {
+        self.host.close();
+    }
+}
+
+impl SystemHintOperation {
+    /// Commits session state only after the complete request-local result is built.
+    pub(crate) async fn finish_with<T>(
+        &self,
+        skill_discovery: bool,
+        finish: impl FnOnce(Option<Arc<SystemHint>>) -> T,
+    ) -> Result<T, SystemHintError> {
         if self.started.swap(true, Ordering::AcqRel) {
             return Err(SystemHintError::AlreadyStarted);
         }
@@ -108,9 +124,17 @@ impl SystemHintOperation {
             .take()
             .ok_or(SystemHintError::AlreadyStarted)?;
         let text = TextProcessing::new(&turn.runtime.locale)?;
-        let state = lease.state.as_mut().unwrap();
+        let previous = lease.state.as_mut().unwrap();
+        // Retry with the old interaction mode, but never restore unvalidated knowledge on failure.
+        let mut state = ComposerState {
+            scope: previous.scope.clone(),
+            sections: HintSectionState {
+                mode: previous.sections.mode.clone(),
+                knowledge: std::mem::take(&mut previous.sections.knowledge),
+            },
+        };
         if state.scope.as_ref() != Some(&turn.conversation.scope) {
-            *state = ComposerState {
+            state = ComposerState {
                 scope: Some(turn.conversation.scope.clone()),
                 ..Default::default()
             };
@@ -118,19 +142,20 @@ impl SystemHintOperation {
         if !turn.sources.knowledge {
             state.sections.knowledge.clear();
         }
-        compose(
-            &turn,
-            &self.composer.config,
-            &mut state.sections,
-            &self.host,
-            &text,
-        )
-        .await
-    }
-
-    /// Stops outstanding host work and rejects late callback completions.
-    pub fn cancel(&self) {
-        self.host.close();
+        let sections: Vec<_> = self
+            .composer
+            .config
+            .sections(turn.runtime.profile)
+            .iter()
+            .copied()
+            .filter(|section| skill_discovery || *section != SystemHintSection::AvailableSkills)
+            .collect();
+        let hint = compose(&turn, &sections, &mut state.sections, &self.host, &text).await?;
+        self.host.check()?;
+        let result = finish(hint);
+        self.host.check()?;
+        lease.state = Some(state);
+        Ok(result)
     }
 }
 
@@ -161,7 +186,7 @@ impl Drop for ComposerLease<'_> {
 
 async fn compose(
     turn: &SystemHintTurn,
-    config: &SystemHintConfiguration,
+    enabled_sections: &[SystemHintSection],
     state: &mut HintSectionState,
     host: &Host,
     text: &TextProcessing,
@@ -176,7 +201,7 @@ async fn compose(
         .rev()
         .find(|m| m.role == HintMessageRole::User)
         .and_then(|m| m.content.as_deref());
-    for section in config.sections(turn.runtime.profile) {
+    for section in enabled_sections {
         host.check()?;
         let body = match section {
             SystemHintSection::GeneralInfo => {

@@ -32,10 +32,34 @@ final class SystemHintComposerAdapter {
         .Hint?
     {
         let turn = SystemHintSDKConversion.turn(input, proactivity: proactivity, now: .now)
-        let host = SystemHintHostAdapter(
+        return try await composer.compose(turn, host: host(input))
+    }
+
+    /// Converts persisted agent and message values for the SDK turn-preparation contract.
+    func prepareTurn(
+        _ input: SystemHintInput,
+        agent: Agent,
+        history: [ChatMessage],
+        catalog: EiginSDK.Experimental.Agent.ToolCatalog
+    ) async throws -> EiginSDK.Experimental.Agent.Prepared {
+        try await EiginSDK.Experimental.Agent.prepare(
+            model: input.modelID, identity: .init(
+                name: agent.name,
+                emoji: agent.emoji,
+                identity: agent.identityCore,
+                soul: agent.soulCore,
+                user: agent.userCore
+            ),
+            history: history.map(MessagePreparationSDKConversion.message),
+            facts: SystemHintSDKConversion.turn(input, proactivity: proactivity, now: .now),
+            catalog: catalog, composer: composer, host: host(input)
+        )
+    }
+
+    private func host(_ input: SystemHintInput) -> SystemHintHostAdapter {
+        SystemHintHostAdapter(
             input: input, knowledgeService: knowledgeService, skillIndex: skillIndex,
             modelContainer: modelContainer
         )
-        return try await composer.compose(turn, host: host)
     }
 }

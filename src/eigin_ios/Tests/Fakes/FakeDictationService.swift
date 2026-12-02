@@ -2,7 +2,11 @@
 import Foundation
 
 /// Scriptable DictationService double for tests.
-final class FakeDictationService: DictationService, @unchecked Sendable {
+final class FakeDictationService: LiveCallDictation, @unchecked Sendable {
+    var keepSessionActive = false
+    var isRecovering = false
+    func recover() {}
+
     var state: AppDictationState = .idle
     var transcription = ""
     var error: String?

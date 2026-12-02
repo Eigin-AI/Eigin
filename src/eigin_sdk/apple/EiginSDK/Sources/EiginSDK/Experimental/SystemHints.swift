@@ -57,7 +57,7 @@ public extension EiginSDK.Experimental {
 
         /// Preserves state across turns, with an independent instance per conversation.
         public final class Composer: Sendable {
-            private let core: SystemHintComposer
+            let core: SystemHintComposer
 
             public init(full: [Section] = systemHintDefaultSections(profile: .full),
                         small: [Section] = systemHintDefaultSections(profile: .small)) throws

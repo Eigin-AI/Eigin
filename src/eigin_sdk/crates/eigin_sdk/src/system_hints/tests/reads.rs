@@ -290,3 +290,29 @@ fn disconnected_domains_suppress_guidance_and_flow_even_with_inconsistent_values
     );
     assert!(history.lock().unwrap().is_empty());
 }
+
+#[test]
+fn rejected_scope_does_not_restore_retained_context_on_retry() {
+    let composer = SystemHintComposer::new(
+        vec![
+            SystemHintSection::Language,
+            SystemHintSection::RelatedKnowledge,
+        ],
+        vec![],
+    )
+    .unwrap();
+    assert!(run(composer.clone(), "tell me about alice", Failure::None).contains("actor.alice"));
+    let rejected = SystemHintOperation::new(
+        composer.clone(),
+        turn("yes"),
+        Box::new(Provider {
+            failure: Failure::None,
+            snapshot_scope: Some("different scope".into()),
+        }),
+    );
+    assert!(matches!(
+        block_on(rejected.run()),
+        Err(SystemHintError::AccessChanged)
+    ));
+    assert!(!run(composer, "yes", Failure::None).contains("actor.alice"));
+}

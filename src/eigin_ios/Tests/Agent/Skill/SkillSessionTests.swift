@@ -116,6 +116,12 @@ struct SkillSessionTests {
         #expect(!result.isError)
         let tools = state.tools()
         #expect(tools.allSatisfy { policy.permissionLevel(for: $0.name) == .always })
+        let offer = ToolRegistry.chatCatalog(
+            context: ToolContext(skillSession: state),
+            permissionPolicy: policy
+        )
+        #expect(offer.facts.candidates.first { $0.name == allowed }?.integration == Capability.email
+            .rawValue)
         #expect(tools.contains { $0.name == allowed })
         #expect(!tools.contains { $0.name == asked || $0.name == denied })
         let rebuilt = ToolRegistry.background(

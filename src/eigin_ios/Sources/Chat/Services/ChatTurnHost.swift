@@ -86,28 +86,17 @@ final class ChatTurnHost: EiginSDK.Experimental.Agent.TurnHost {
             guard let view = presentation?.active else { throw CancellationError() }
             view.preparingRequest()
             if let toolError { throw toolError }
-            var request = context.initialMessages.map { value -> ChatMessage in
-                guard let index = value.sourceIndex
-                else { preconditionFailure("Missing initial message provenance") }
-                return MessagePreparationSDKConversion.restore(
-                    .init(origin: .history(sourceIndex: index), message: value),
-                    history: self.request.messages
-                )
+            let originals = request.messages + mapping.messages(context.output)
+            let assembled = SDK.requestMessages(context).map {
+                MessagePreparationSDKConversion.restore($0, history: originals)
             }
-            request += mapping.messages(context.output)
-            let instruction = context.initialInstruction ?? context.continuation
-                .map(ChatTurnErrorConversion.instruction)
-            if let instruction {
-                let hint = EiginSDK.Experimental.Conversation.Hint(sections: [instruction])
-                request = MessagePreparationSDKConversion.appendHint(hint, to: request)
-            }
-            request = try environment.paging.prepare(
-                request,
+            let request = try environment.paging.prepare(
+                assembled,
                 tools: tools,
                 model: context.model,
                 origin: ReasoningOrigin.destination(
-                    providerID: self.request.provider.id,
-                    baseURL: self.request.provider.baseURL,
+                    providerID: request.provider.id,
+                    baseURL: request.provider.baseURL,
                     model: context.model
                 )
             )

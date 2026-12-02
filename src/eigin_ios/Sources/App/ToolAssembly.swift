@@ -1,3 +1,4 @@
+import EiginSDK
 import Factory
 import Foundation
 import SwiftData
@@ -60,6 +61,7 @@ extension ToolRegistry {
     /// Chat tool set filtered by a permission policy and active skills.
     @MainActor
     static func chat(
+        compact: Bool = false,
         voiceNames: [String] = [],
         accessPolicy: SpaceAccessPolicy = SpaceAccessPolicy(
             currentSpaceID: nil,
@@ -91,41 +93,71 @@ extension ToolRegistry {
             skillConnectionGate: skillConnectionGate,
             userMessageID: userMessageID
         )
+        return chatCatalog(
+            context: context,
+            compact: compact,
+            permissionPolicy: permissionPolicy,
+            activeSkills: activeSkills,
+            mcpTools: mcpTools,
+            mcpSkills: mcpSkills,
+            integrationToolsByCapability: integrationToolsByCapability
+        )
+        .registry(small: compact)
+    }
+
+    @MainActor
+    static func chatCatalog(
+        context: ToolContext,
+        compact: Bool = false,
+        permissionPolicy: ToolPermissionPolicy,
+        activeSkills: [Skill] = [],
+        mcpTools: [any Tool] = [],
+        mcpSkills: [Skill] = [],
+        integrationToolsByCapability: [Capability: [any Tool]] = [:]
+    ) -> HostToolCatalog {
         var tools = allChatTools(context: context)
-        tools += mcpTools
-        tools += skillSession?.tools() ?? []
-        let activeSkills = skillSession
+        if compact {
+            tools = tools.map { compactVariant(
+                $0,
+                spaceID: context.spaceID,
+                chatID: context.chatID,
+                agentID: context.agentID
+            ) }
+        } else {
+            tools += mcpTools
+        }
+        let activeSkills = context.skillSession
             .map { BundledSkill.alwaysActive + $0.activeSkills } ?? activeSkills
 
-        // Filter to tools required by active skills (union of all requiredTools).
-        // Tools not claimed by any skill (bundled or MCP-projected — e.g.
-        // ActivateSkillTool) pass through automatically. MCP tools are claimed
-        // by their server's projected skill, so — like bundled on-demand skill
-        // tools — they only enter context once that skill is active.
-        let skillRequiredKeys = Set(activeSkills.flatMap { $0.requiredTools.map(\.key) })
-        if !skillRequiredKeys.isEmpty {
-            let allSkillToolKeys = Set(BundledSkill.all.flatMap { $0.requiredTools.map(\.key) })
-                .union(mcpSkills.flatMap { $0.requiredTools.map(\.key) })
-            tools = tools.filter { tool in
-                let keys = Set(tool.capabilities.map(\.key))
-                return !keys.isDisjoint(with: skillRequiredKeys) || keys
-                    .isDisjoint(with: allSkillToolKeys)
-            }
-        }
-
-        // Integration tools are gated by capability rather than the requiredTools key
-        // filter above (an integration's tool set can vary by which provider is
-        // selected, so it isn't a fixed key list like a skill's).
         let activeCapabilities = Set(activeSkills.flatMap {
             $0.requiredCapabilities.union($0.optionalCapabilities)
         })
-        for capability in activeCapabilities {
-            tools += integrationToolsByCapability[capability] ?? []
+        var candidates = tools.map { candidate($0, permissionPolicy) }
+        if !compact, let session = context.skillSession {
+            for handle in session.toolHandles() {
+                tools.append(handle.tool)
+                candidates.append(candidate(
+                    handle.tool,
+                    permissionPolicy,
+                    integration: handle.integration?.rawValue
+                ))
+            }
         }
-
-        // User permissions always win — .never tools are excluded
-        let filtered = tools.filter { permissionPolicy.permissionLevel(for: $0.name) != .never }
-        return ToolRegistry(tools: filtered)
+        for capability in activeCapabilities {
+            let implementations = integrationToolsByCapability[capability] ?? []
+            tools += implementations
+            candidates += implementations.map { candidate(
+                $0,
+                permissionPolicy,
+                integration: capability.rawValue
+            ) }
+        }
+        return HostToolCatalog(tools: tools, facts: .init(
+            candidates: candidates,
+            activeKeys: activeSkills.flatMap { $0.requiredTools.map(\.key) },
+            claimedKeys: (BundledSkill.all + mcpSkills).flatMap { $0.requiredTools.map(\.key) },
+            activeIntegrations: activeCapabilities.map(\.rawValue)
+        ))
     }
 
     /// Tool set for small-context models (≤16K, e.g. Gemma 4 E2B).
@@ -143,32 +175,59 @@ extension ToolRegistry {
         activeSkill: Skill? = nil,
         onBrowse: BrowseHandler? = nil
     ) -> ToolRegistry {
-        let knowledgeService = Container.shared.knowledgeService()
-        var searchKnowledge = SearchKnowledgeTool(
-            knowledgeService: knowledgeService, spaceID: nil, agentID: agentID
-        )
-        searchKnowledge.isSmallContext = true
-        var webSearch = WebSearchTool()
-        webSearch.isSmallContext = true
-        var webFetch = WebFetchTool(onBrowse: onBrowse)
-        webFetch.isSmallContext = true
-        let tools: [any Tool] = [
-            searchKnowledge,
-            GetChatTranscriptTool(spaceID: spaceID, currentChatID: chatID),
-            SearchChatTranscriptTool(spaceID: spaceID, currentChatID: chatID),
-            webSearch,
-            webFetch,
-            FollowUpTool(
-                scheduler: Container.shared.followUpScheduler(),
+        chatCatalog(
+            context: ToolContext(
                 spaceID: spaceID,
+                chatID: chatID,
+                agentID: agentID,
                 canPromptUser: (permissionPolicy as? AgentPermissionPolicy)?
-                    .canPromptUser ?? true
+                    .canPromptUser ?? true,
+                onBrowse: onBrowse
             ),
-        ]
-        let filtered = tools.filter {
-            permissionPolicy.permissionLevel(for: $0.name) != .never
+            compact: true, permissionPolicy: permissionPolicy
+        ).registry(small: true)
+    }
+
+    @MainActor private static func compactVariant(
+        _ tool: any Tool,
+        spaceID: UUID?,
+        chatID: UUID?,
+        agentID: UUID?
+    ) -> any Tool {
+        switch tool {
+        case is SearchKnowledgeTool:
+            var compact = SearchKnowledgeTool(
+                knowledgeService: Container.shared.knowledgeService(),
+                spaceID: nil,
+                agentID: agentID
+            )
+            compact.isSmallContext = true
+            return compact
+        case is GetChatTranscriptTool: return GetChatTranscriptTool(
+                spaceID: spaceID,
+                currentChatID: chatID
+            )
+        case is SearchChatTranscriptTool: return SearchChatTranscriptTool(
+                spaceID: spaceID,
+                currentChatID: chatID
+            )
+        case var compact as WebSearchTool: compact.isSmallContext = true; return compact
+        case var compact as WebFetchTool: compact.isSmallContext = true; return compact
+        default: return tool
         }
-        return ToolRegistry(tools: filtered, isSmallContext: true)
+    }
+
+    @MainActor private static func candidate(
+        _ tool: any Tool,
+        _ policy: ToolPermissionPolicy,
+        integration: String? = nil
+    ) -> EiginSDK.Experimental.Agent.ToolCandidate {
+        .init(
+            name: tool.name,
+            keys: tool.capabilities.map(\.key),
+            permitted: policy.permissionLevel(for: tool.name) != .never,
+            integration: integration
+        )
     }
 
     /// Space bootstrap tool set.

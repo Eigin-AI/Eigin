@@ -22,7 +22,7 @@ impl SystemHintInteractionMode {
 }
 
 /// Session-local mode reminder state, shared across context profiles.
-#[derive(Default)]
+#[derive(Clone, Default)]
 pub struct InteractionHintState {
     last_mode: Option<SystemHintInteractionMode>,
 }
