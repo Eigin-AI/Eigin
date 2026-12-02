@@ -12,6 +12,8 @@ line. Keep each item one line and checkable.
 - Severity: **must** (breaks or violates a rule below), **should**, **consider**. Lead with must.
 - Cite `file:line` and quote the offending text. A finding you can't point at isn't one.
 - Cap at ~10 findings. A few sharp and relevant comments beats a long list.
+- At final review, use CodeScene if available. Report final Code Health scores for changed, supported source files and compare existing files with the MR base. Flag regressions and identify scores below the target in `AGENTS.md`; distinguish pre-existing findings from new ones.
+- If CodeScene is unavailable or cannot score a changed source file, mark the check as skipped for that scope and continue the review.
 - No findings is a valid result. Say that and stop - LGTM.
 - Skip formatting issues. Skip praise and change summaries.
 
