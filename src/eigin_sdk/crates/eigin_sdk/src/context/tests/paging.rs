@@ -258,3 +258,69 @@ fn many_old_results_are_reduced_in_one_event() {
     assert!(result.estimated_tokens <= 50_000);
     assert!(result.selection.masked_result_indices.len() > 1900);
 }
+
+#[test]
+fn request_paging_rejects_ambiguous_identity_and_negative_prefix_cost() {
+    use super::super::{RequestPageInput, RequestPageState, page_request};
+    let run = |messages, ids| {
+        page_request(RequestPageInput {
+            messages,
+            identities: ids,
+            state: RequestPageState::default(),
+            policy: input(vec![]).policy,
+            tool_tokens: 500,
+        })
+    };
+    let duplicate = run(
+        vec![message("system", 1), message("user", 1)],
+        vec!["same".into(), "same".into()],
+    );
+    assert!(matches!(duplicate, Err(ContextPagingError::InvalidInput)));
+    let invalid = ContextMessage {
+        additional_input_tokens: -500,
+        ..message("system", 1)
+    };
+    assert!(matches!(
+        run(vec![invalid], vec!["prefix".into()]),
+        Err(ContextPagingError::InvalidInput)
+    ));
+}
+
+#[test]
+fn request_reuses_stable_masks_and_adds_one_notice_on_each_request_copy() {
+    use super::super::{RequestPageInput, RequestPageState, page_request};
+    let mut messages = vec![message("system", 1)];
+    messages.extend(tool_history());
+    let ids: Vec<_> = (0..messages.len()).map(|i| i.to_string()).collect();
+    let page = |state| {
+        page_request(RequestPageInput {
+            messages: messages.clone(),
+            identities: ids.clone(),
+            state,
+            policy: input(vec![]).policy,
+            tool_tokens: 0,
+        })
+        .unwrap()
+    };
+    let first = page(RequestPageState::default());
+    assert!(first.changed && first.state.has_paged);
+    assert_eq!(first.state.masked, ["3"]);
+    let replay = page(first.state);
+    assert!(!replay.changed);
+    assert_eq!(
+        replay.messages[3].content.as_deref(),
+        Some(OMITTED_TOOL_RESULT)
+    );
+    assert_eq!(
+        replay
+            .messages
+            .last()
+            .unwrap()
+            .content
+            .as_ref()
+            .unwrap()
+            .matches("<system_hint>")
+            .count(),
+        1
+    );
+}

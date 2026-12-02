@@ -14,14 +14,14 @@ extension SkillSession {
     func prepare(
         skill: Skill,
         context: ModelContext
-    ) async throws -> (skill: Skill, tools: [any Tool]) {
+    ) async throws -> (skill: Skill, tools: [ToolHandle]) {
         if BundledSkill.skill(forID: skill.id) == nil {
             return try await prepareServer(skillID: skill.id, context: context)
         }
         let manager = Container.shared.integrationManager()
         let integrations = (try? context.fetch(FetchDescriptor<Integration>())) ?? []
         let selections = (try? context.fetch(FetchDescriptor<CapabilityProviderSelection>())) ?? []
-        var tools: [any Tool] = []
+        var tools: [ToolHandle] = []
         var errors: [String] = []
         let toolContext = ToolContext(
             accessPolicy: accessPolicy, spaceID: accessPolicy.currentSpaceID,
@@ -46,7 +46,10 @@ extension SkillSession {
                 }
                 continue
             }
-            tools += type.makeTools(capability, integration, toolContext)
+            tools += type.makeTools(capability, integration, toolContext).map { ToolHandle(
+                tool: $0,
+                integration: capability
+            ) }
         }
         guard errors.isEmpty else { throw Unavailable(message: errors.joined(separator: "; ")) }
         return (skill, tools)
@@ -55,7 +58,7 @@ extension SkillSession {
     private func prepareServer(
         skillID: String,
         context: ModelContext
-    ) async throws -> (skill: Skill, tools: [any Tool]) {
+    ) async throws -> (skill: Skill, tools: [ToolHandle]) {
         guard toolAccess != .preparation else {
             throw Unavailable(
                 message: "This connection's tool effects are not classified for preparation. Use it in a foreground conversation instead."
@@ -77,6 +80,12 @@ extension SkillSession {
         guard let projected = MCPServerSkill.skill(forID: skillID, servers: servers) else {
             throw Unavailable(message: "Unknown skill '\(skillID)'")
         }
-        return await (projected, isSmallContext ? [] : manager.toolProxies(serverID: server.id))
+        return await (
+            projected,
+            isSmallContext ? [] : manager.toolProxies(serverID: server.id).map { ToolHandle(
+                tool: $0,
+                integration: nil
+            ) }
+        )
     }
 }

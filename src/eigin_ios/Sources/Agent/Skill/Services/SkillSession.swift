@@ -15,7 +15,12 @@ final class SkillSession {
 
     private(set) var activeSkills: [Skill] = []
     private(set) var unavailableSkills: [EiginSDK.Experimental.SystemHints.UnavailableSkill] = []
-    private var toolsBySkill: [String: [any Tool]] = [:]
+    struct ToolHandle {
+        let tool: any Tool
+        let integration: Capability?
+    }
+
+    private var toolsBySkill: [String: [ToolHandle]] = [:]
     let chatID: UUID?
     let toolAccess: ToolAccess
     let permissionPolicy: any ToolPermissionPolicy
@@ -74,8 +79,12 @@ final class SkillSession {
 
     /// Prepared tools filtered by the current run's permission rule.
     func tools(skills: [Skill]? = nil) -> [any Tool] {
+        toolHandles(skills: skills).map(\.tool)
+    }
+
+    func toolHandles(skills: [Skill]? = nil) -> [ToolHandle] {
         (skills ?? activeSkills).flatMap { toolsBySkill[$0.id] ?? [] }
-            .filter { allows($0.name) }
+            .filter { allows($0.tool.name) }
     }
 
     /// Refreshes skill projections and tools from current connections and provider selections.

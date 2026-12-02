@@ -462,34 +462,21 @@ final class ChatViewModel {
                 await turn.skillSession.prepareActiveSkills(agent: agent)
                 let updatedSkills = turn.skillSession.activeSkills
 
-                let contextWindow = KnownModelCatalog.lookup(routedModel)?.contextWindow ?? 128_000
-                let isSmallContext = contextWindow <= MessagePipeline.SmallContext.windowLimit
-
-                let activeOnDemand = updatedSkills.last
-                let updatedRegistry = if isSmallContext {
-                    ToolRegistry.smallChat(
-                        spaceID: spaceID,
-                        chatID: chatID,
-                        agentID: agent.id,
-                        permissionPolicy: policy,
-                        activeSkill: activeOnDemand
-                    )
-                } else {
-                    ToolRegistry.chat(
-                        spaceID: spaceID, chatID: chatID,
-                        agentID: agent.id,
-                        permissionPolicy: policy,
-                        activeSkills: BundledSkill.alwaysActive
-                            + updatedSkills.filter { !$0.alwaysActive },
-                        skillSession: turn.skillSession,
-                        mcpSkills: turn.skillSession.mcpSkills(context: agent.modelContext),
-                        onBrowse: browseHandler,
-                        onPresentOptions: optionsHandler,
-                        onConnectCapability: connectHandler,
-                        skillConnectionGate: skillConnectionGate,
-                        userMessageID: initiatingUserMessageID
-                    )
-                }
+                let updatedRegistry = ToolRegistry.chat(
+                    compact: turn.compactToolRefresh,
+                    spaceID: spaceID, chatID: chatID,
+                    agentID: agent.id,
+                    permissionPolicy: policy,
+                    activeSkills: BundledSkill.alwaysActive
+                        + updatedSkills.filter { !$0.alwaysActive },
+                    skillSession: turn.skillSession,
+                    mcpSkills: turn.skillSession.mcpSkills(context: agent.modelContext),
+                    onBrowse: turn.compactToolRefresh ? nil : browseHandler,
+                    onPresentOptions: optionsHandler,
+                    onConnectCapability: connectHandler,
+                    skillConnectionGate: skillConnectionGate,
+                    userMessageID: initiatingUserMessageID
+                )
                 return (tools: updatedRegistry.definitions, executor: updatedRegistry)
             }
 
@@ -620,8 +607,14 @@ final class ChatViewModel {
 
         if chatLoop.isAwaitingUserInteraction { handleStop() }
 
+        let storedMessage: Message?
+        do { storedMessage = try persistedRetryMessage(last) }
+        catch {
+            chatError = ConnectionError(from: error)
+            return
+        }
         guard let rewound = window.rewindTrailingUserMessage() else { return }
-        if let persisted = rewound.persisted {
+        if let persisted = rewound.persisted ?? storedMessage {
             modelContext.delete(persisted)
         }
         chat.updatedAt = .now
@@ -642,6 +635,20 @@ final class ChatViewModel {
             mcpServers: mcpServers,
             integrations: integrations
         )
+    }
+
+    /// Finds the original retry row when history has not been loaded into the window.
+    private func persistedRetryMessage(_ message: ChatMessage) throws -> Message? {
+        guard !window.isPreloaded else { return nil }
+        let identity = message.localID.hasPrefix("msg-")
+            ? String(message.localID.dropFirst(4)) : message.localID
+        guard let messageID = UUID(uuidString: identity) else { return nil }
+        let id = chatID
+        var query = FetchDescriptor<Message>(predicate: #Predicate {
+            $0.chat?.id == id && $0.id == messageID
+        })
+        query.fetchLimit = 1
+        return try modelContext.fetch(query).first
     }
 
     // MARK: - Background Grace

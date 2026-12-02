@@ -6,6 +6,10 @@ pub(crate) use image::catalog_image_budget;
 mod paging;
 mod policy;
 mod request;
+mod request_page;
+mod request_page_types;
+pub use request_page::*;
+pub use request_page_types::*;
 mod selection;
 mod summary;
 

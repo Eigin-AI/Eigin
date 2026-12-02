@@ -97,11 +97,7 @@ final class ContextPagingSession {
     }
 
     static func policy(model: String) -> Context.PagingPolicy {
-        let catalog = KnownModelCatalog.lookup(model)
-        return policy(
-            contextWindow: catalog?.contextWindow ?? 128_000,
-            maxOutput: catalog?.maxOutput ?? 4096
-        )
+        Context.pagingPolicy(model: model)
     }
 
     /// Shapes the complete outgoing request. Originals remain available for checkpoints.
@@ -112,63 +108,40 @@ final class ContextPagingSession {
         try refreshStoredState()
         let started = ContinuousClock.now
         let policy = override ?? Self.policy(model: model)
-        let visible = messages.filter { !state.excludedIDs.contains(Self.identity($0)) }
-        let firstUser = visible.firstIndex { $0.role == "user" } ?? visible.count
-        let prefix = Array(visible[..<firstUser])
-        let history = Array(visible[firstUser...])
-        var budgetHintIDs = state.hintedUserIDs
-        if state.hasPaged, let latest = history.last(where: { $0.role == "user" }) {
-            budgetHintIDs.insert(Self.identity(latest))
-        }
-        let scoped = Self.withPagingHints(history, userIDs: budgetHintIDs)
-            .map { $0.reasoningScoped(to: origin) }
-        let baseCost = TokenEstimator.estimateRequest(
-            messages: prefix.map { $0.reasoningScoped(to: origin) },
-            toolDefinitions: tools, model: model
-        )
-        let noticeCost = state.hasPaged ? 0 : TokenEstimator.estimate(Self.notice) + 12
-        guard baseCost <= policy.maximumTokens - noticeCost else { throw Failure.requestTooLarge }
-        let fixed = baseCost + noticeCost
-        let previous = Context.PageSelection(maskedResultIndices: history.indices.filter {
-            state.maskedIDs.contains(Self.identity(history[$0]))
-        })
-        let result: Context.PagingResult
+        let page: Context.PagedRequest
         do {
-            result = try Context.page(
-                messages: ContextSDK.messages(scoped, model: model), previous: previous,
+            page = try Context.pageRequest(
+                messages: ContextSDK.messages(
+                    messages.map { $0.reasoningScoped(to: origin) },
+                    model: model
+                ),
+                identities: messages.map(Self.identity),
+                state: .init(
+                    excluded: Array(state.excludedIDs),
+                    masked: Array(state.maskedIDs),
+                    hinted: Array(state.hintedUserIDs),
+                    hasPaged: state.hasPaged
+                ),
                 policy: policy,
-                fixedInputTokens: fixed
+                toolTokens: TokenEstimator.estimate(toolDefinitions: tools ?? [])
             )
-        } catch Context.PagingError.protectedContentTooLarge {
-            throw Failure.requestTooLarge
-        }
+        } catch Context.PagingError.protectedContentTooLarge { throw Failure.requestTooLarge }
         var next = state
-        for message in history.prefix(result.selection.retainedStart) {
-            next.excludedIDs.insert(Self.identity(message))
-        }
-        for index in result.selection.maskedResultIndices {
-            next.maskedIDs.insert(Self.identity(history[index]))
-        }
-        next.maskedIDs.subtract(next.excludedIDs)
-        next.hasPaged = next.hasPaged || result.changed
-        var output = prefix + history.enumerated().compactMap { index, message -> ChatMessage? in
-            guard index >= result.selection.retainedStart else { return nil }
-            guard next.maskedIDs.contains(Self.identity(message)) else { return message }
-            var copy = message
-            copy.content = "[omitted]"
-            copy.attachments = nil
+        next.excludedIDs = Set(page.state.excluded)
+        next.maskedIDs = Set(page.state.masked)
+        next.hintedUserIDs = Set(page.state.hinted)
+        next.hasPaged = page.state.hasPaged
+        let output = page.messages.map { entry in
+            var copy = messages[Int(entry.index)]
+            copy.content = entry.content
+            if entry.masked { copy.attachments = nil }
             return copy
         }
-        if next.hasPaged, let latest = output.last(where: { $0.role == "user" }) {
-            next.hintedUserIDs.insert(Self.identity(latest))
-        }
-        next.hintedUserIDs.subtract(next.excludedIDs)
-        output = Self.withPagingHints(output, userIDs: next.hintedUserIDs)
         // Save only identities already in the transcript; current-turn selections stay in memory.
         if next != state { try persist(next) }
-        if result.changed {
+        if page.changed {
             AppLogger.info(
-                "Context paged: retained \(public: output.count)/\(public: messages.count) messages, \(public: result.selection.maskedResultIndices.count) masked results, ~\(public: result.estimatedTokens) input tokens, \(public: String(describing: started.duration(to: .now)))",
+                "Context paged: retained \(public: output.count)/\(public: messages.count) messages, \(public: next.maskedIDs.count) masked results, ~\(public: page.estimatedTokens) input tokens, \(public: String(describing: started.duration(to: .now)))",
                 category: .chat
             )
         }
@@ -208,18 +181,6 @@ final class ContextPagingSession {
         }
         try context.save()
         durableState = saved
-    }
-
-    private static func withPagingHints(
-        _ messages: [ChatMessage],
-        userIDs: Set<String>
-    ) -> [ChatMessage] {
-        let hint = EiginSDK.Experimental.Conversation.Hint(sections: [notice])
-        return messages.map { message in
-            guard message.role == "user",
-                  userIDs.contains(identity(message)) else { return message }
-            return MessagePreparationSDKConversion.appendHint(hint, to: [message])[0]
-        }
     }
 
     private static func identity(_ message: ChatMessage) -> String {

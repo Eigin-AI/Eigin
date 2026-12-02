@@ -48,7 +48,7 @@ enum SystemHintSDKConversion {
                 region: Locale.current.region?.identifier
             ),
             model: .init(
-                modelName: KnownModelCatalog.lookup(input.modelID)?.displayName ?? input.modelID,
+                modelName: EiginSDK.Experimental.Agent.profile(model: input.modelID).displayName,
                 providerName: input.provider.name, isLocal: input.provider.isLocal
             )
         )

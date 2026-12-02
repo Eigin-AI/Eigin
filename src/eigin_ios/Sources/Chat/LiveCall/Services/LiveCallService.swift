@@ -110,7 +110,7 @@ final class LiveCallService: @unchecked Sendable {
 
     // MARK: - Dictation (own instance)
 
-    private let dictation = DefaultDictationService()
+    private let dictation: any LiveCallDictation
 
     // MARK: - Audio Route
 
@@ -178,13 +178,18 @@ final class LiveCallService: @unchecked Sendable {
 
     // MARK: - Extracted Services
 
-    private var speech: (any SpeechService)!
+    @ObservationIgnored private lazy var speech: any SpeechService = Container.shared
+        .speechService()
 
     // MARK: - Init
 
     private let modelRouter: any ModelRouter
 
-    init(modelRouter: any ModelRouter = Container.shared.modelRouter()) {
+    init(
+        modelRouter: any ModelRouter = Container.shared.modelRouter(),
+        dictation: any LiveCallDictation = DefaultDictationService()
+    ) {
+        self.dictation = dictation
         self.modelRouter = modelRouter
         dictation.keepSessionActive = true
     }
@@ -682,7 +687,7 @@ final class LiveCallService: @unchecked Sendable {
             startThinkingPhase()
         }
 
-        streamTask = Task { [weak self] in
+        startTurn { [weak self] in
             guard let self else { return }
 
             // Preserve call preferences through dispatch and tool continuations.
@@ -692,8 +697,7 @@ final class LiveCallService: @unchecked Sendable {
 
             let activeSkills = loadActiveSkills(agent: agent)
 
-            let turn: MessagePipeline.TurnInputs
-            do { turn = try await MessagePipeline.prepareTurn(
+            let turn = try await MessagePipeline.prepareTurn(
                 messages: messages, agent: agent, model: routedModel, space: space,
                 permissionPolicy: policy,
                 spaceID: spaceID, chatID: chatID,
@@ -706,10 +710,8 @@ final class LiveCallService: @unchecked Sendable {
                 onConnectCapability: connectHandler,
                 skillConnectionGate: skillConnectionGate,
                 userMessageID: userMessage.localID
-            ) } catch {
-                endCallWithError(error)
-                return
-            }
+            )
+            try Task.checkCancellation()
 
             let apiMessages = turn.apiMessages
 
@@ -721,6 +723,7 @@ final class LiveCallService: @unchecked Sendable {
                 await turn.skillSession.prepareActiveSkills(agent: agent)
                 let updatedSkills = turn.skillSession.activeSkills
                 let updatedRegistry = ToolRegistry.chat(
+                    compact: turn.compactToolRefresh,
                     spaceID: spaceID, chatID: chatID,
                     agentID: agent.id,
                     permissionPolicy: policy,
@@ -772,6 +775,20 @@ final class LiveCallService: @unchecked Sendable {
                 endCallWithError(error)
             }
         }
+    }
+
+    /// Runs preparation and dispatch under the task cancelled by call interruption.
+    @discardableResult
+    func startTurn(_ operation: @escaping @MainActor () async throws -> Void) -> Task<Void, Never> {
+        let task = Task { [weak self] in
+            do { try await operation() }
+            catch {
+                guard !Task.isCancelled else { return }
+                self?.endCallWithError(error)
+            }
+        }
+        streamTask = task
+        return task
     }
 
     /// Ends the call gracefully after a non-recoverable error: speaks a canned

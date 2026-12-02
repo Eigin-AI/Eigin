@@ -1,11 +1,9 @@
+import EiginSDK
 import Factory
 import Foundation
 import SwiftData
 
-/// Host turn orchestration shared by chat, live calls, and watch turns.
-///
-/// Gathers prompts, hints, and tools, delegates message preparation to the SDK,
-/// and coordinates token estimation and compaction.
+/// Adapts local state and executable tools for SDK preparation across chat, calls and watch.
 enum MessagePipeline {
     /// Compaction tuning for capable models (the summarisation path).
     enum Compaction {
@@ -66,6 +64,7 @@ enum MessagePipeline {
         let skillSession: SkillSession
         let estimatedTokens: Int
         let contextWindow: Int
+        let compactToolRefresh: Bool
         let isSmallContext: Bool
     }
 
@@ -95,6 +94,7 @@ enum MessagePipeline {
         skillConnectionGate: SkillConnectionGate? = nil,
         userMessageID: String? = nil
     ) async throws -> TurnInputs {
+        try Task.checkCancellation()
         if let chatID {
             try InitiativeConversationService.validateTurn(
                 chatID: chatID,
@@ -103,11 +103,10 @@ enum MessagePipeline {
             )
         }
         let turnModel = model ?? agent.model
-        let contextWindow = KnownModelCatalog.lookup(turnModel)?.contextWindow ?? 128_000
-        let isSmallContextModel = contextWindow <= SmallContext.windowLimit
+        let profile = EiginSDK.Experimental.Agent.profile(model: turnModel)
         let integrationManager = Container.shared.integrationManager()
 
-        // 2. Compute space access policy and fetch provider
+        // Compute space access policy and fetch provider
         let accessPolicy: SpaceAccessPolicy
         var providerSnapshot: ProviderSnapshot?
         if let context = agent.modelContext {
@@ -139,15 +138,16 @@ enum MessagePipeline {
                 capabilityDeclines: DeclinedCapabilities(), connectionGate: skillConnectionGate,
                 userMessageID: userMessageID
             ),
-            isSmallContext: isSmallContextModel
+            isSmallContext: profile.small
         )
         await skillSession.prepareActiveSkills(agent: agent, initialSkills: activeSkills)
+        try Task.checkCancellation()
         let mcpSkills = skillSession.mcpSkills(context: agent.modelContext)
 
         // Fallback if provider not found (shouldn't happen in practice)
         let provider = providerSnapshot ?? ProviderSnapshot(name: "Unknown", baseURL: "")
 
-        // 3. Prime the knowledge service with the access policy so public space knowledge is
+        // Prime the knowledge service with the access policy so public space knowledge is
         // visible
         let knowledgeService = Container.shared.knowledgeService()
         try? await knowledgeService.rebuild(
@@ -156,7 +156,7 @@ enum MessagePipeline {
             accessPolicy: accessPolicy
         )
 
-        // 4. Fetch active intents
+        // Fetch active intents
         let intentService = Container.shared.intentService()
         let activeIntents = await (try? intentService.activeIntents(
             agentID: agent.id,
@@ -164,8 +164,7 @@ enum MessagePipeline {
             accessPolicy: accessPolicy
         )) ?? []
 
-        // 5. Build voice name list (context tier already determined above)
-        let isSmallContext = isSmallContextModel
+        try Task.checkCancellation()
 
         let voiceService = Container.shared.voiceService()
         let languageManager = Container.shared.languageManager()
@@ -177,49 +176,31 @@ enum MessagePipeline {
         let allActiveSkills = BundledSkill.alwaysActive + skillSession.activeSkills
             .filter { !$0.alwaysActive }
 
-        // 6. Build tool registry
-        let builtRegistry = if isSmallContext {
-            ToolRegistry.smallChat(
+        // Build tool registry
+        let catalog = ToolRegistry.chatCatalog(
+            context: ToolContext(
+                voiceNames: voiceNames,
+                accessPolicy: accessPolicy,
                 spaceID: spaceID,
                 chatID: chatID,
                 agentID: agent.id,
-                permissionPolicy: permissionPolicy,
-                activeSkill: activeSkills.last.flatMap { BundledSkill.skill(forID: $0.id) },
-                onBrowse: onBrowse
-            )
-        } else {
-            ToolRegistry.chat(
-                voiceNames: voiceNames,
-                accessPolicy: accessPolicy,
-                spaceID: spaceID, chatID: chatID,
-                agentID: agent.id,
-                permissionPolicy: permissionPolicy,
-                activeSkills: allActiveSkills,
+                canPromptUser: permissionPolicy.canPromptUser,
                 skillSession: skillSession,
-                mcpSkills: mcpSkills,
                 onBrowse: onBrowse,
                 onPresentOptions: onPresentOptions,
                 onConnectCapability: onConnectCapability,
                 skillConnectionGate: skillConnectionGate,
                 userMessageID: userMessageID
-            )
-        }
-
-        let registry = builtRegistry
-
-        // Select history before gathering hints from the active conversation.
-        let selected = try MessagePreparationSDKConversion.select(messages)
-        let conversationMessages = MessagePreparationSDKConversion.conversation(
-            selected,
-            history: messages
+            ),
+            compact: profile.small, permissionPolicy: permissionPolicy,
+            activeSkills: allActiveSkills, mcpSkills: mcpSkills
         )
 
-        // 8. Ask the SystemHintComposerAdapter for the per-turn hint block
         let hintInput = SystemHintInput(
             agentID: agent.id,
             bootstrapComplete: agent.bootstrapComplete,
             hasSpaces: hasSpaces,
-            messages: conversationMessages,
+            messages: [],
             space: space
                 .map { SpaceSnapshot(
                     id: $0.id,
@@ -243,31 +224,32 @@ enum MessagePipeline {
             unavailableSkills: skillSession.unavailableSkills,
             provider: provider,
             modelID: turnModel,
-            isSmallContext: isSmallContext,
+            isSmallContext: profile.small,
             chatID: chatID
         )
-        let systemHint = try await hintComposer.compose(hintInput)
-
-        // Prepare request-only messages without resolving attachment bytes.
-        let supportsVision = KnownModelCatalog.lookup(turnModel)?.supportsVision ?? false
+        let prepared = try await hintComposer.prepareTurn(
+            hintInput,
+            agent: agent,
+            history: messages,
+            catalog: catalog.facts
+        )
+        let registry = catalog.bind(prepared.tools, small: profile.small)
+        let apiMessages = prepared.messages.map { MessagePreparationSDKConversion.restore(
+            $0,
+            history: messages
+        ) }
         let reasoningOrigin = ReasoningOrigin.destination(
             providerID: agent.providerID, baseURL: provider.baseURL, model: turnModel
         )
-        let systemPrompt = isSmallContext ? SystemPrompt.buildSmall(for: agent) : SystemPrompt
-            .build(for: agent)
-        let apiMessages = MessagePreparationSDKConversion.prepare(
-            selected, history: messages, systemPrompt: systemPrompt,
-            systemHint: systemHint, supportsVision: supportsVision
-        )
 
-        // 10. Token estimation
+        // Token estimation
         let estimatedTokens = TokenEstimator.estimateRequest(
             messages: apiMessages.map { $0.reasoningScoped(to: reasoningOrigin) },
             toolDefinitions: registry.definitions
         )
 
         AppLogger.debug(
-            "Pipeline: ~\(public: estimatedTokens)/\(public: contextWindow) tokens, \(public: apiMessages.count) messages",
+            "Pipeline: ~\(public: estimatedTokens)/\(public: profile.contextWindow) tokens, \(public: apiMessages.count) messages",
             category: .chat
         )
 
@@ -277,8 +259,9 @@ enum MessagePipeline {
             registry: registry,
             skillSession: skillSession,
             estimatedTokens: estimatedTokens,
-            contextWindow: contextWindow,
-            isSmallContext: isSmallContext
+            contextWindow: Int(profile.contextWindow),
+            compactToolRefresh: prepared.compactToolRefresh,
+            isSmallContext: profile.small
         )
     }
 

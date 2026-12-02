@@ -34,11 +34,4 @@ enum ChatTurnErrorConversion {
         default: return error
         }
     }
-
-    static func instruction(_ reason: SDK.Continuation) -> String {
-        switch reason {
-        case .missingReply: Prompt.Hints.Continuation.missingReply
-        case .interrupted: Prompt.Hints.Continuation.interrupted
-        }
-    }
 }

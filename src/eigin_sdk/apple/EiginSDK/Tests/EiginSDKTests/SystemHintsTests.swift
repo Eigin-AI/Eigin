@@ -4,7 +4,7 @@ import Testing
 
 private typealias SDK = EiginSDK.Experimental.SystemHints
 
-private func hintTurn(knowledge: Bool = false) -> SDK.Turn {
+func hintTurn(knowledge: Bool = false) -> EiginSDK.Experimental.SystemHints.Turn {
     .init(
         conversation: .init(
             scope: .init(agentId: "agent", spaceId: nil), chatId: nil,
@@ -24,10 +24,10 @@ private struct EmptyHintProvider: SDK.Host {
     }
 }
 
-private actor SuspendedHintProvider: SDK.Host {
+actor SuspendedHintProvider: EiginSDK.Experimental.SystemHints.Host {
     var started = false
     var cancelled = false
-    func read(scope _: SDK.Scope, request _: SDK.DataRequest) async throws -> SDK.DataResult {
+    func read(scope _: EiginSDK.Experimental.SystemHints.Scope, request _: EiginSDK.Experimental.SystemHints.DataRequest) async throws -> EiginSDK.Experimental.SystemHints.DataResult {
         started = true
         do { try await Task.sleep(for: .seconds(60)) }
         catch { cancelled = true; throw error }
