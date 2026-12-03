@@ -91,14 +91,7 @@ struct ManageReminderTool: Tool {
 
     func disclosure(for toolCall: ToolCall) -> ToolDisclosure? {
         guard let action = ToolHelpers.stringArgument(toolCall, "action") else { return nil }
-        let phrase: String
-        switch action {
-        case "create": phrase = Localized.Permission.Disclosure.reminderAdd
-        case "update": phrase = Localized.Permission.Disclosure.reminderUpdate
-        case "complete": phrase = Localized.Permission.Disclosure.reminderComplete
-        case "delete": phrase = Localized.Permission.Disclosure.reminderRemove
-        default: return nil
-        }
+        guard let phrase = actionPhrase(action) else { return nil }
         let title = ToolHelpers.stringArgument(toolCall, "title")
         var due: String?
         if let dueString = ToolHelpers.stringArgument(toolCall, "due_date"),
@@ -114,6 +107,16 @@ struct ManageReminderTool: Tool {
         case (nil, nil): nil
         }
         return ToolDisclosure(actionPhrase: phrase, detail: summary.map { .inline($0) })
+    }
+
+    private func actionPhrase(_ action: String) -> String? {
+        switch action {
+        case "create": Localized.Permission.Disclosure.reminderAdd
+        case "update": Localized.Permission.Disclosure.reminderUpdate
+        case "complete": Localized.Permission.Disclosure.reminderComplete
+        case "delete": Localized.Permission.Disclosure.reminderRemove
+        default: nil
+        }
     }
 
     @MainActor func execute(_ toolCall: ToolCall, agent: Agent) async -> ToolResult {
@@ -144,114 +147,22 @@ struct ManageReminderTool: Tool {
             )
         }
 
-        guard let action = args["action"] as? String else {
-            return ToolResult(
-                toolCallID: id,
-                content: ToolHelpers.output(errors: ["Missing 'action'."]),
-                isError: true
+        guard let rawAction = args["action"] as? String else {
+            return failure("Missing 'action'.", callID: id)
+        }
+        guard let action = Action(rawValue: rawAction) else {
+            return failure(
+                "Unknown action '\(rawAction)'. Use 'create', 'update', 'complete', or 'delete'.",
+                callID: id
             )
         }
 
         do {
             switch action {
-            case "create":
-                guard let title = args["title"] as? String else {
-                    return ToolResult(
-                        toolCallID: id,
-                        content: ToolHelpers.output(errors: ["Missing 'title' for create."]),
-                        isError: true
-                    )
-                }
-                let newReminder = NewReminder(
-                    title: title,
-                    listID: args["list_id"] as? String,
-                    dueDate: (args["due_date"] as? String).flatMap { LocalDateFormatter.parse($0) },
-                    notes: args["notes"] as? String,
-                    priority: args["priority"] as? Int
-                )
-                let reminderID = try await service.createReminder(newReminder)
-                return ToolResult(
-                    toolCallID: id,
-                    content: ToolHelpers.output(result: [
-                        "status": "created",
-                        "reminder_id": reminderID,
-                        "title": title,
-                    ]),
-                    isError: false
-                )
-
-            case "update":
-                guard let reminderID = args["reminder_id"] as? String else {
-                    return ToolResult(
-                        toolCallID: id,
-                        content: ToolHelpers.output(errors: ["Missing 'reminder_id' for update."]),
-                        isError: true
-                    )
-                }
-                let changes = ReminderChanges(
-                    title: args["title"] as? String,
-                    dueDate: (args["due_date"] as? String).flatMap { LocalDateFormatter.parse($0) },
-                    notes: args["notes"] as? String,
-                    priority: args["priority"] as? Int
-                )
-                try await service.updateReminder(id: reminderID, changes: changes)
-                return ToolResult(
-                    toolCallID: id,
-                    content: ToolHelpers.output(result: [
-                        "status": "updated",
-                        "reminder_id": reminderID,
-                    ]),
-                    isError: false
-                )
-
-            case "complete":
-                guard let reminderID = args["reminder_id"] as? String else {
-                    return ToolResult(
-                        toolCallID: id,
-                        content: ToolHelpers
-                            .output(errors: ["Missing 'reminder_id' for complete."]),
-                        isError: true
-                    )
-                }
-                try await service.completeReminder(id: reminderID)
-                return ToolResult(
-                    toolCallID: id,
-                    content: ToolHelpers.output(result: [
-                        "status": "completed",
-                        "reminder_id": reminderID,
-                    ]),
-                    isError: false
-                )
-
-            case "delete":
-                guard let reminderID = args["reminder_id"] as? String else {
-                    return ToolResult(
-                        toolCallID: id,
-                        content: ToolHelpers.output(errors: ["Missing 'reminder_id' for delete."]),
-                        isError: true
-                    )
-                }
-                try await service.deleteReminder(id: reminderID)
-                return ToolResult(
-                    toolCallID: id,
-                    content: ToolHelpers.output(result: [
-                        "status": "deleted",
-                        "reminder_id": reminderID,
-                    ]),
-                    isError: false
-                )
-
-            default:
-                return ToolResult(
-                    toolCallID: id,
-                    content: ToolHelpers
-                        .output(
-                            errors: [
-                                "Unknown action '\(action)'. Use 'create', 'update', 'complete', or 'delete'.",
-                            ]
-                        ),
-                    isError: true
-                )
+            case .create:
+                return try await createReminder(args, using: service, callID: id)
+            case .change(let change):
+                return try await changeReminder(change, args: args, using: service, callID: id)
             }
         } catch {
             return ToolResult(
@@ -260,5 +171,93 @@ struct ManageReminderTool: Tool {
                 isError: true
             )
         }
+    }
+
+    private enum Action {
+        case create
+        case change(Change)
+
+        init?(rawValue: String) {
+            if rawValue == "create" {
+                self = .create
+            } else if let change = Change(rawValue: rawValue) {
+                self = .change(change)
+            } else {
+                return nil
+            }
+        }
+    }
+
+    private enum Change: String {
+        case update, complete, delete
+    }
+
+    @MainActor private func createReminder(
+        _ args: [String: Any],
+        using service: any ReminderService,
+        callID: String
+    ) async throws -> ToolResult {
+        guard let title = args["title"] as? String else {
+            return failure("Missing 'title' for create.", callID: callID)
+        }
+        let reminder = NewReminder(
+            title: title,
+            listID: args["list_id"] as? String,
+            dueDate: (args["due_date"] as? String).flatMap { LocalDateFormatter.parse($0) },
+            notes: args["notes"] as? String,
+            priority: args["priority"] as? Int
+        )
+        let id = try await service.createReminder(reminder)
+        return ToolResult(
+            toolCallID: callID,
+            content: ToolHelpers.output(result: [
+                "status": "created",
+                "reminder_id": id,
+                "title": title,
+            ]),
+            isError: false
+        )
+    }
+
+    @MainActor private func changeReminder(
+        _ action: Change,
+        args: [String: Any],
+        using service: any ReminderService,
+        callID: String
+    ) async throws -> ToolResult {
+        guard let reminderID = args["reminder_id"] as? String else {
+            return failure("Missing 'reminder_id' for \(action.rawValue).", callID: callID)
+        }
+        let status: String
+        switch action {
+        case .update:
+            let changes = ReminderChanges(
+                title: args["title"] as? String,
+                dueDate: (args["due_date"] as? String).flatMap { LocalDateFormatter.parse($0) },
+                notes: args["notes"] as? String,
+                priority: args["priority"] as? Int
+            )
+            try await service.updateReminder(id: reminderID, changes: changes)
+            status = "updated"
+        case .complete:
+            try await service.completeReminder(id: reminderID)
+            status = "completed"
+        case .delete:
+            try await service.deleteReminder(id: reminderID)
+            status = "deleted"
+        }
+        return ToolResult(
+            toolCallID: callID,
+            content: ToolHelpers.output(result: ["status": status, "reminder_id": reminderID]),
+            isError: false
+        )
+    }
+
+    private func failure(_ message: String, callID: String) -> ToolResult {
+        ToolResult(
+            toolCallID: callID,
+            content: ToolHelpers.output(errors: [message]),
+            isError: true
+        )
     }
 }

@@ -84,3 +84,28 @@ fn interleaved_tool_blocks_keep_arguments_and_complete_in_stop_order() {
         ]
     );
 }
+
+#[test]
+fn malformed_data_keeps_the_event_name_for_the_next_payload() {
+    let body = concat!(
+        "event: content_block_delta\n",
+        "data: {\n",
+        "data: {\"index\":0,\"delta\":{\"type\":\"text_delta\",\"text\":\"hello\"}}\n",
+    )
+    .to_owned()
+        + &finish("end_turn");
+    let (provider, _) = provider("https://example.test", 200, body);
+    let (events, result) = collect(&provider, input());
+    result.unwrap();
+    assert_eq!(
+        events,
+        vec![
+            InferenceEvent::ContentDelta {
+                text: "hello".into()
+            },
+            InferenceEvent::Finished {
+                reason: InferenceFinishReason::Stop
+            },
+        ]
+    );
+}

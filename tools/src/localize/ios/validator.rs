@@ -2,6 +2,7 @@ use anyhow::{Context, Result};
 use regex::Regex;
 use std::collections::HashSet;
 use std::fs;
+use std::path::Path;
 use walkdir::WalkDir;
 
 pub fn validate(sources_dir: &str, localized_swift: &str) -> Result<bool> {
@@ -16,38 +17,17 @@ pub fn validate(sources_dir: &str, localized_swift: &str) -> Result<bool> {
 
     for entry in WalkDir::new(sources_dir).into_iter().filter_map(|e| e.ok()) {
         let path = entry.path();
-        let path_str = path.to_string_lossy();
-
-        if path_str.contains("/.build/")
-            || path_str.contains("/Pods/")
-            || path_str.contains("/DerivedData/")
-            || path_str.contains("/Tests/")
-        {
-            continue;
-        }
-
-        if path.extension().and_then(|e| e.to_str()) != Some("swift") {
-            continue;
-        }
-
-        if path_str.contains("#Preview") {
+        if !is_source_file(path) {
             continue;
         }
 
         let content =
             fs::read_to_string(path).with_context(|| format!("reading {}", path.display()))?;
 
-        for (line_idx, line) in content.lines().enumerate() {
-            if get_pattern.is_match(line) {
-                continue;
-            }
-            for cap in key_pattern.captures_iter(line) {
-                let key = cap[1].to_string();
-                if !valid_keys.contains(&key) {
-                    errors.push((path.to_string_lossy().to_string(), line_idx + 1, key));
-                }
-            }
-        }
+        errors.extend(
+            unknown_keys(&content, &valid_keys, &get_pattern, &key_pattern)
+                .map(|(line, key)| (path.to_string_lossy().to_string(), line, key)),
+        );
     }
 
     if errors.is_empty() {
@@ -60,6 +40,30 @@ pub fn validate(sources_dir: &str, localized_swift: &str) -> Result<bool> {
         }
         Ok(false)
     }
+}
+
+fn is_source_file(path: &Path) -> bool {
+    let path_str = path.to_string_lossy();
+    let excluded = ["/.build/", "/Pods/", "/DerivedData/", "/Tests/", "#Preview"];
+    path.extension().and_then(|e| e.to_str()) == Some("swift")
+        && !excluded.iter().any(|entry| path_str.contains(entry))
+}
+
+fn unknown_keys<'a>(
+    content: &'a str,
+    valid: &'a HashSet<String>,
+    get: &'a Regex,
+    key: &'a Regex,
+) -> impl Iterator<Item = (usize, String)> + 'a {
+    content
+        .lines()
+        .enumerate()
+        .filter(move |(_, line)| !get.is_match(line))
+        .flat_map(move |(line_idx, line)| {
+            key.captures_iter(line)
+                .map(move |cap| (line_idx + 1, cap[1].to_owned()))
+        })
+        .filter(move |(_, key)| !valid.contains(key))
 }
 
 fn extract_keys(content: &str) -> HashSet<String> {

@@ -16,7 +16,6 @@ enum ReflectionContext {
     ) throws -> String {
         let context = ModelContext(container)
         let since = now.addingTimeInterval(-7 * 86400)
-        let horizon = now.addingTimeInterval(7 * 86400)
         func allows(_ capability: ToolCapability) -> Bool {
             permissionPolicy.permissionLevel(for: capability.key) == .always
         }
@@ -32,6 +31,63 @@ enum ReflectionContext {
             predicate: #Predicate { $0.agentID == agentID },
             sortBy: [SortDescriptor(\.updatedAt, order: .reverse)]
         )).filter { $0.isActive && accessPolicy.canAccess(itemSpaceID: $0.spaceID) }
+        let scope = ReadScope(context: context, agentID: agentID, accessPolicy: accessPolicy)
+        let scheduled = try scheduledOutreach(
+            intents: intents,
+            context: context,
+            now: now,
+            calendar: calendar,
+            showDetails: readsIntents
+        )
+        let requests = try requestHistory(scope)
+        let waiting = try waitingOutreach(scope, now: now, showDetails: readsIntents)
+        let past = try deliveredOutreach(
+            scope,
+            readableIntents: readsIntents ? intents : [],
+            readsChats: readsChats
+        )
+        let pendingText = section(
+            render(requests.pending + waiting + scheduled.upcoming, newestFirst: false),
+            budget: 3200
+        )
+        let pastText = section(render(requests.past + past, newestFirst: true), budget: 3200)
+        let eligible = (readsIntents ? intents : []).filter { !scheduled.ids.contains($0.id) }
+            .prefix(10).map { intent in
+                let tasks = intent.tasks.filter { !$0.completed }.prefix(3)
+                    .map { clip($0.content, 100) }.joined(separator: "; ")
+                return "intent \(intent.id): \(clip(intent.content, 350)) Tasks: \(tasks)"
+            }
+        let eligibleText = section(Array(eligible), budget: 2500)
+        let excluded = intents.filter { scheduled.ids.contains($0.id) }
+            .map { "\($0.id): \(readsIntents ? clip($0.content, 100) : "")" }
+        let excludedText = section(excluded, budget: 1000)
+        let chatText = readsChats ? recentChatText(scope, since: since) : "withheld by permissions"
+        let knowledgeText = readsKnowledge ? recentKnowledgeText(
+            container: container,
+            scope: scope,
+            since: since
+        ) : "withheld by permissions"
+        return clip(Prompt.Background.reflectionPreview(
+            asOf: now.ISO8601Format(), pendingOutreach: pendingText, previousOutreach: pastText,
+            unscheduledIntents: eligibleText, scheduledIntents: excludedText,
+            recentChats: chatText, recentKnowledge: knowledgeText
+        ), 16000)
+    }
+
+    private struct ReadScope {
+        let context: ModelContext
+        let agentID: UUID
+        let accessPolicy: SpaceAccessPolicy
+    }
+
+    private static func scheduledOutreach(
+        intents: [Intent],
+        context: ModelContext,
+        now: Date,
+        calendar: Calendar,
+        showDetails: Bool
+    ) throws -> (ids: Set<UUID>, upcoming: [Outreach]) {
+        let horizon = now.addingTimeInterval(7 * 86400)
         let agreements = try context.fetch(FetchDescriptor<IntentInitiative>())
         var scheduledIDs = Set<UUID>()
         var upcoming: [Outreach] = []
@@ -46,7 +102,7 @@ enum ReflectionContext {
                 if date < horizon {
                     upcoming.append(Outreach(
                         id: occurrenceKey(agreement.id, date), date: date,
-                        text: readsIntents
+                        text: showDetails
                             ? "scheduled initiative intent \(intent.id): \(clip(agreement.notificationBody, 120)); \(clip(agreement.instructions, 200))"
                             : "scheduled initiative (details withheld by permissions)"
                     ))
@@ -54,13 +110,16 @@ enum ReflectionContext {
             }
         }
 
+        return (scheduledIDs, upcoming)
+    }
+
+    private static func requestHistory(_ scope: ReadScope) throws
+        -> (pending: [Outreach], past: [Outreach])
+    {
+        let agentID = scope.agentID
+        let context = scope.context
+        let accessPolicy = scope.accessPolicy
         // History and schedules are required: a failed read must not look like an empty history.
-        let historyDescriptor = FetchDescriptor<AgentInitiativeRequest>(
-            predicate: #Predicate {
-                $0.agentID == agentID && $0.handledAt == nil
-            },
-            sortBy: [SortDescriptor(\.createdAt, order: .reverse), SortDescriptor(\.id)]
-        )
         let handledDescriptor = FetchDescriptor<AgentInitiativeRequest>(
             predicate: #Predicate {
                 $0.agentID == agentID && $0.handledAt != nil
@@ -74,18 +133,33 @@ enum ReflectionContext {
             },
             sortBy: [SortDescriptor(\.dueAt), SortDescriptor(\.id)]
         )
-        let history = try scoped(historyDescriptor, context: context, limit: 10) {
-            accessPolicy
-                .canAccess(itemSpaceID: $0.spaceID) &&
-                ($0.handledAt != nil || $0.disposition != nil || $0.dueAt == nil)
-        }
+        let history = try unhandledHistory(scope)
         let pendingRequests = try scoped(pendingDescriptor, context: context, limit: 10) {
             accessPolicy.canAccess(itemSpaceID: $0.spaceID)
         }
         let handledHistory = try scoped(handledDescriptor, context: context, limit: 10) {
             accessPolicy.canAccess(itemSpaceID: $0.spaceID)
         }
-        let requests = history + handledHistory + pendingRequests
+        return classifyRequests(history + handledHistory + pendingRequests)
+    }
+
+    private static func unhandledHistory(_ scope: ReadScope) throws -> [AgentInitiativeRequest] {
+        let agentID = scope.agentID
+        let historyDescriptor = FetchDescriptor<AgentInitiativeRequest>(
+            predicate: #Predicate {
+                $0.agentID == agentID && $0.handledAt == nil
+            },
+            sortBy: [SortDescriptor(\.createdAt, order: .reverse), SortDescriptor(\.id)]
+        )
+        return try scoped(historyDescriptor, context: scope.context, limit: 10) {
+            scope.accessPolicy.canAccess(itemSpaceID: $0.spaceID) &&
+                ($0.disposition != nil || $0.dueAt == nil)
+        }
+    }
+
+    private static func classifyRequests(_ requests: [AgentInitiativeRequest])
+        -> (pending: [Outreach], past: [Outreach])
+    {
         var past: [Outreach] = []
         var pending: [Outreach] = []
         for request in requests {
@@ -104,106 +178,120 @@ enum ReflectionContext {
                 ))
             }
         }
+        return (pending, past)
+    }
+
+    private static func waitingOutreach(
+        _ scope: ReadScope,
+        now: Date,
+        showDetails: Bool
+    ) throws -> [Outreach] {
+        let agentID = scope.agentID
         let waiting = try scoped(FetchDescriptor<WaitingInitiative>(
             predicate: #Predicate { $0.agentID == agentID && $0.dueAt <= now },
             sortBy: [SortDescriptor(\.dueAt), SortDescriptor(\.id)]
-        ), context: context, limit: 10) { accessPolicy.canAccess(itemSpaceID: $0.spaceID) }
-        for item in waiting {
-            pending.append(Outreach(
+        ), context: scope.context, limit: 10) {
+            scope.accessPolicy.canAccess(itemSpaceID: $0.spaceID)
+        }
+        return waiting.map { item in
+            Outreach(
                 id: occurrenceKey(item.initiativeID, item.dueAt),
                 date: item.dueAt,
-                text: readsIntents ? "waiting scheduled invitation: \(clip(item.body, 400))"
+                text: showDetails ? "waiting scheduled invitation: \(clip(item.body, 400))"
                     : "waiting scheduled invitation (details withheld by permissions)"
-            ))
+            )
         }
+    }
+
+    private static func deliveredOutreach(
+        _ scope: ReadScope,
+        readableIntents: [Intent],
+        readsChats: Bool
+    ) throws -> [Outreach] {
+        let context = scope.context
         let occurrences = try scoped(FetchDescriptor<InitiativeOccurrence>(
             sortBy: [SortDescriptor(\.deliveredAt, order: .reverse), SortDescriptor(\.id)]
         ), context: context, limit: 10) { occurrence in
-            let chatID = occurrence.chatID
-            let descriptor = FetchDescriptor<Chat>(predicate: #Predicate { $0.id == chatID })
-            guard let chat = try context.fetch(descriptor).first else { return false }
-            return chat.agentID == agentID && accessPolicy.canAccess(itemSpaceID: chat.spaceID)
+            try scopedChat(occurrence.chatID, scope: scope) != nil
         }
-        for occurrence in occurrences {
+        return try occurrences.compactMap { occurrence in
             let chatID = occurrence.chatID
-            let descriptor = FetchDescriptor<Chat>(predicate: #Predicate { $0.id == chatID })
-            guard let chat = try context.fetch(descriptor).first,
-                  chat.agentID == agentID, accessPolicy.canAccess(itemSpaceID: chat.spaceID)
-            else { continue }
-            let topics = (readsIntents ? intents : [])
-                .filter { occurrence.intentIDs.contains($0.id) }.map { clip(
-                    $0.content,
-                    120
-                ) }
-            let output = try (readsChats ? occurrence.outputMessageIDs : []).prefix(2)
-                .compactMap { messageID -> String? in
-                    let descriptor =
-                        FetchDescriptor<Message>(predicate: #Predicate { $0.id == messageID })
-                    guard let message = try context.fetch(descriptor).first,
-                          message.chat?.id == chatID, message.role == "assistant",
-                          !message.isCompactionSummary
-                    else { return nil }
-                    return clip(ChatTags.stripAll(from: message.content), 240)
-                }.joined(separator: " ")
-            past.append(Outreach(
+            guard let chat = try scopedChat(chatID, scope: scope) else { return nil }
+            let topics = readableIntents.filter { occurrence.intentIDs.contains($0.id) }
+                .map { clip($0.content, 120) }
+            let output = try outputText(occurrence, readsChats: readsChats, context: context)
+            return Outreach(
                 id: occurrence.id, date: occurrence.deliveredAt,
                 text: "opened scheduled initiative chat \(chatID): \(readsChats ? clip(chat.title, 100) : "") \(topics.joined(separator: "; ")) \(output)"
-            ))
+            )
         }
+    }
 
-        let pendingText = section(render(pending + upcoming, newestFirst: false), budget: 3200)
-        let pastText = section(render(past, newestFirst: true), budget: 3200)
-        let eligible = (readsIntents ? intents : []).filter { !scheduledIDs.contains($0.id) }
-            .prefix(10).map { intent in
-                let tasks = intent.tasks.filter { !$0.completed }.prefix(3)
-                    .map { clip($0.content, 100) }.joined(separator: "; ")
-                return "intent \(intent.id): \(clip(intent.content, 350)) Tasks: \(tasks)"
-            }
-        let eligibleText = section(Array(eligible), budget: 2500)
-        let excluded = intents.filter { scheduledIDs.contains($0.id) }
-            .map { "\($0.id): \(readsIntents ? clip($0.content, 100) : "")" }
-        let excludedText = section(excluded, budget: 1000)
-        let chatText: String
-        if !readsChats {
-            chatText = "withheld by permissions"
-        } else { do {
+    private static func scopedChat(_ chatID: UUID, scope: ReadScope) throws -> Chat? {
+        let descriptor = FetchDescriptor<Chat>(predicate: #Predicate { $0.id == chatID })
+        guard let chat = try scope.context.fetch(descriptor).first,
+              chat.agentID == scope.agentID, scope.accessPolicy.canAccess(itemSpaceID: chat.spaceID)
+        else { return nil }
+        return chat
+    }
+
+    private static func outputText(
+        _ occurrence: InitiativeOccurrence,
+        readsChats: Bool,
+        context: ModelContext
+    ) throws -> String {
+        let chatID = occurrence.chatID
+        return try (readsChats ? occurrence.outputMessageIDs : []).prefix(2)
+            .compactMap { messageID -> String? in
+                let descriptor =
+                    FetchDescriptor<Message>(predicate: #Predicate { $0.id == messageID })
+                guard let message = try context.fetch(descriptor).first,
+                      message.chat?.id == chatID, message.role == "assistant",
+                      !message.isCompactionSummary
+                else { return nil }
+                return clip(ChatTags.stripAll(from: message.content), 240)
+            }.joined(separator: " ")
+    }
+
+    private static func recentChatText(_ scope: ReadScope, since: Date) -> String {
+        do {
             let chats = try recentChats(
-                context: context,
-                agentID: agentID,
+                context: scope.context,
+                agentID: scope.agentID,
                 since: since,
-                accessPolicy: accessPolicy
+                accessPolicy: scope.accessPolicy
             )
             let previews = try chats.map { chat in
-                let excerpts = try messages(chatID: chat.id, context: context, limit: 4).reversed()
-                    .map {
+                let excerpts = try messages(chatID: chat.id, context: scope.context, limit: 4)
+                    .reversed().map {
                         "\($0.role) \($0.timestamp.ISO8601Format()): \(clip(ChatTags.stripAll(from: $0.content), 90))"
                     }
                 return "chat \(chat.id) \(clip(chat.title, 120))\n" + excerpts
                     .joined(separator: "\n")
             }
-            chatText = section(previews, budget: 3200)
+            return section(previews, budget: 3200)
         } catch {
-            chatText = "unavailable"
-        } }
-        let knowledgeText: String
-        if !readsKnowledge {
-            knowledgeText = "withheld by permissions"
-        } else { do {
-            // Reuse knowledge's scope and shadowing semantics rather than selecting raw source
-            // rows.
+            return "unavailable"
+        }
+    }
+
+    private static func recentKnowledgeText(
+        container: ModelContainer,
+        scope: ReadScope,
+        since: Date
+    ) -> String {
+        do {
             let knowledge = DefaultKnowledgeService(modelContainer: container)
             let entries = try knowledge.recentSources(
-                since: since, agentID: agentID, accessPolicy: accessPolicy, limit: 10
+                since: since,
+                agentID: scope.agentID,
+                accessPolicy: scope.accessPolicy,
+                limit: 10
             )
-            knowledgeText = section(Array(entries), budget: 1800)
+            return section(Array(entries), budget: 1800)
         } catch {
-            knowledgeText = "unavailable"
-        } }
-        return clip(Prompt.Background.reflectionPreview(
-            asOf: now.ISO8601Format(), pendingOutreach: pendingText, previousOutreach: pastText,
-            unscheduledIntents: eligibleText, scheduledIntents: excludedText,
-            recentChats: chatText, recentKnowledge: knowledgeText
-        ), 16000)
+            return "unavailable"
+        }
     }
 
     private static func scoped<T: PersistentModel>(

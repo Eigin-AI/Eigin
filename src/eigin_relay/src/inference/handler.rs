@@ -14,18 +14,16 @@
 //! 6. After the stream completes, settle by applying `actual − reserved` (charge the
 //!    overrun, refund the surplus). A failed forward refunds the reservation in full.
 
-use crate::model_status::{
-    Observation, Outcome, Source, measurement::StreamMeasurement, store::now_ms,
-};
+mod stream;
+
+use crate::model_status::{Observation, Outcome, Source, store::now_ms};
 use std::sync::Arc;
 use std::time::Instant;
 
-use axum::body::Body;
 use axum::extract::State;
-use axum::http::{HeaderMap, StatusCode};
+use axum::http::StatusCode;
 use axum::response::{IntoResponse, Response};
 use bytes::Bytes;
-use futures::StreamExt;
 use serde_json::Value;
 
 use crate::AppState;
@@ -35,12 +33,8 @@ use crate::error::AppError;
 use crate::inference::catalog::ModelConfig;
 use crate::inference::estimate;
 use crate::inference::rates;
-use crate::inference::upstream::{BoxStream, UpstreamResponse};
+use crate::inference::upstream::UpstreamResponse;
 use crate::inference::usage::{self, UsageBlock};
-
-/// Number of SSE chunks buffered between the upstream reader and the response body.
-/// Applies backpressure to the upstream reader if the client is slow to consume.
-const STREAM_CHANNEL_BUFFER: usize = 64;
 
 /// Nominal hold applied when a request carries no estimable content (e.g. vision
 /// messages). A positive hold means an unestimable request still requires a
@@ -71,8 +65,7 @@ pub async fn handle(
     // Reserve the estimated cost before forwarding. This is the concurrency-safe
     // balance gate: concurrent requests can't each draw the same balance, because
     // each hold is an atomic conditional debit that refuses on overdraft.
-    let reserved_millicredits = reservation_millicredits(estimated_usage.as_ref(), &model_config);
-    reserve(&state.ledger, wallet.id, reserved_millicredits).await?;
+    let reservation = Reservation::hold(&state, wallet.id, model_config, estimated_usage).await?;
 
     // Forward to upstream. A failure here sends nothing to the client, so the
     // reservation is refunded in full — we never charge for an unserved request.
@@ -92,7 +85,7 @@ pub async fn handle(
             };
             if let Some(outcome) = outcome {
                 state.model_status.record(Observation {
-                    model_id: model_config.id.clone(),
+                    model_id: reservation.model.id.clone(),
                     source: Source::Traffic,
                     observed_at_ms: now_ms(),
                     outcome,
@@ -100,32 +93,16 @@ pub async fn handle(
                     tps: None,
                 });
             }
-            refund_reservation(&state.ledger, wallet.id, reserved_millicredits).await;
+            reservation.refund().await;
             return Err(e);
         }
     };
 
     match upstream_response {
-        UpstreamResponse::Stream(stream) => relay_stream(
-            stream,
-            started,
-            &state,
-            wallet,
-            model_config,
-            estimated_usage,
-            reserved_millicredits,
-        ),
-        UpstreamResponse::Buffer(bytes) => {
-            relay_buffer(
-                bytes,
-                &state,
-                wallet,
-                &model_config,
-                estimated_usage,
-                reserved_millicredits,
-            )
-            .await
+        UpstreamResponse::Stream(upstream) => {
+            Ok(stream::relay(upstream, started, state, reservation))
         }
+        UpstreamResponse::Buffer(bytes) => Ok(relay_buffer(bytes, &state, reservation).await),
     }
 }
 
@@ -224,228 +201,67 @@ fn prepare_body(
     Ok((model_config, forwarded_body, estimated_usage))
 }
 
-/// Relay an SSE stream to the client, scanning usage chunks on the way through.
-///
-/// No output shipped ⇒ refund in full (the hedge-loser case). Output shipped
-/// but cut before the usage chunk ⇒ charged the estimate — cancelling at the
-/// end must never buy the answer for free. See the comment inside for why the
-/// upstream read stops with the client.
-fn relay_stream(
-    mut stream: BoxStream,
-    started: Instant,
-    state: &AppState,
-    wallet: Wallet,
-    model_config: ModelConfig,
-    estimated_usage: Option<UsageBlock>,
-    reserved_millicredits: i64,
-) -> Result<Response, AppError> {
-    let wallet_id = wallet.id;
-    let ledger = Arc::clone(&state.ledger);
-    let status = state.model_status.clone();
-
-    let (tx, rx) = tokio::sync::mpsc::channel::<Result<Bytes, AppError>>(STREAM_CHANNEL_BUFFER);
-
-    tokio::spawn(async move {
-        let mut measurement = StreamMeasurement::default();
-        let mut cancelled = false;
-        let mut upstream_failed = false;
-        let mut downstream_backpressured = false;
-        let mut found_usage: Option<UsageBlock> = None;
-        // Whether any output token was shipped — the refund rule's input.
-        let mut output_shipped = false;
-        // SSE lines split across chunks; hold the trailing fragment back so
-        // each line is scanned whole. Pure transport bytes — never logged.
-        let mut line_buffer: Vec<u8> = Vec::new();
-
-        fn scan_chunk(
-            line_buffer: &mut Vec<u8>,
-            chunk: &[u8],
-            output_shipped: &mut bool,
-            found_usage: &mut Option<UsageBlock>,
-        ) {
-            line_buffer.extend_from_slice(chunk);
-            let scan_to = line_buffer
-                .iter()
-                .rposition(|&b| b == b'\n')
-                .map_or(0, |i| i + 1);
-            if let Ok(text) = std::str::from_utf8(&line_buffer[..scan_to]) {
-                for line in text.lines() {
-                    if let Some(u) = usage::extract_from_sse_line(line) {
-                        *found_usage = Some(u);
-                    }
-                    if usage::carries_output(line) {
-                        *output_shipped = true;
-                    }
-                }
-            }
-            line_buffer.drain(..scan_to);
-        }
-
-        while let Some(chunk) = stream.next().await {
-            match chunk {
-                Ok(bytes) => {
-                    measurement.observe(&bytes, started.elapsed());
-                    if tx.capacity() == 0 {
-                        measurement.mark_backpressure();
-                        if !downstream_backpressured {
-                            tracing::debug!(model = %model_config.id, "downstream backpressure; upstream rate sample omitted");
-                            downstream_backpressured = true;
-                        }
-                    }
-                    // Send the clone; scan after the send succeeded, so only
-                    // chunks that actually reached the client count as served.
-                    // Never log content.
-                    let shipped = tx.send(Ok(bytes.clone())).await.is_ok();
-                    if !shipped {
-                        cancelled = true;
-                        // The client left — e.g. it cancelled a hedged request
-                        // that lost the first-token race, or stopped the turn.
-                        // Stop reading upstream: nothing will ever consume the
-                        // rest, and the provider should not keep generating
-                        // into a dead channel.
-                        break;
-                    }
-                    scan_chunk(
-                        &mut line_buffer,
-                        &bytes,
-                        &mut output_shipped,
-                        &mut found_usage,
-                    );
-                }
-                Err(e) => {
-                    measurement.mark_failure();
-                    // Receiver closure after forwarding an upstream error is not
-                    // evidence that the client cancelled the request.
-                    cancelled = tx.is_closed();
-                    upstream_failed = true;
-                    let _ = tx.send(Err(e)).await;
-                    break;
-                }
-            }
-        }
-
-        // The stream's final line may lack a trailing newline; scan whatever is
-        // held back. One trailing newline always finishes it — the buffer never
-        // contains one by construction.
-        if !line_buffer.is_empty() {
-            scan_chunk(
-                &mut line_buffer,
-                b"\n",
-                &mut output_shipped,
-                &mut found_usage,
-            );
-        }
-
-        if !cancelled && (upstream_failed || !tx.is_closed()) {
-            status.record(measurement.finish(
-                model_config.id.clone(),
-                Source::Traffic,
-                now_ms(),
-                started.elapsed(),
-            ));
-        }
-
-        // Reconcile the reservation against actual usage after the stream ends.
-        // No output ever reached the client ⇒ unserved ⇒ the hold refunds in
-        // full. Output was flowing but the stream was cut ⇒ the exact usage died
-        // with the stream, so the estimate stands in for the charge.
-        let settled_usage = if output_shipped {
-            found_usage.or(estimated_usage)
-        } else {
-            found_usage
-        };
-        settle(
-            ledger,
-            wallet_id,
-            settled_usage,
-            reserved_millicredits,
-            &model_config,
-        )
-        .await;
-    });
-
-    let stream = tokio_stream::wrappers::ReceiverStream::new(rx);
-    let body = Body::from_stream(stream);
-
-    let mut headers = HeaderMap::new();
-    headers.insert("content-type", "text/event-stream".parse().unwrap());
-    headers.insert("cache-control", "no-cache".parse().unwrap());
-    headers.insert("x-accel-buffering", "no".parse().unwrap());
-
-    Ok((StatusCode::OK, headers, body).into_response())
-}
-
-/// Relay a buffered JSON response to the client and reconcile the reservation synchronously.
-async fn relay_buffer(
-    bytes: Bytes,
-    state: &AppState,
-    wallet: Wallet,
-    model_config: &ModelConfig,
-    estimated_usage: Option<UsageBlock>,
-    reserved_millicredits: i64,
-) -> Result<Response, AppError> {
+/// Relay a buffered JSON response and reconcile the reservation synchronously.
+async fn relay_buffer(bytes: Bytes, state: &AppState, reservation: Reservation) -> Response {
     let found_usage = usage::extract_from_response_body(&bytes);
     state.model_status.record(Observation {
-        model_id: model_config.id.clone(),
+        model_id: reservation.model.id.clone(),
         source: Source::Traffic,
         observed_at_ms: now_ms(),
         outcome: crate::model_status::measurement::buffered_outcome(&bytes),
         ttft_ms: None,
         tps: None,
     });
-    // The full body was relayed — the response was served, whatever the models
-    // made of it. When usage extraction finds nothing, the estimate stands in
-    // for the charge rather than refunding. (A stream is different: no usage
-    // block means the reader left or the upstream cut out. See relay_stream.)
-    settle(
-        Arc::clone(&state.ledger),
-        wallet.id,
-        found_usage.or(estimated_usage),
-        reserved_millicredits,
-        model_config,
-    )
-    .await;
-
-    Ok((
+    reservation.settle(found_usage, true).await;
+    (
         StatusCode::OK,
         [(axum::http::header::CONTENT_TYPE, "application/json")],
         bytes,
     )
-        .into_response())
+        .into_response()
 }
 
-/// Reconcile the reservation to actual usage: applies the signed delta
-/// `actual - reserved` (charge overrun, refund surplus). No-op on zero delta.
-///
-/// Refunds in full when nothing was observed — an unserved request never costs
-/// the user anything. Callers pass what they observed, merging the estimate
-/// in when the response was partly or fully served (see relay_stream,
-/// relay_buffer).
-///
-/// Crash exposure: a crash between reserve and settle leaves the hold on the
-/// balance unreconciled (it persists in the wallet row). Bounded to one estimate.
-/// Tracked in #234.
-async fn settle(
+struct Reservation {
     ledger: Arc<dyn CreditLedger>,
     wallet_id: uuid::Uuid,
-    actual_usage: Option<UsageBlock>,
-    reserved_millicredits: i64,
-    model: &ModelConfig,
-) {
-    let actual_cost = actual_usage
-        .map(|u| rates::compute_cost(&u, model))
-        .unwrap_or(0);
-    apply_delta(ledger, wallet_id, actual_cost - reserved_millicredits).await;
+    model: ModelConfig,
+    estimated_usage: Option<UsageBlock>,
+    held: i64,
 }
 
-/// Refund the full reservation. Used when forwarding failed before any bytes
-/// reached the client — an unserved request never costs the user anything.
-async fn refund_reservation(
-    ledger: &Arc<dyn CreditLedger>,
-    wallet_id: uuid::Uuid,
-    reserved_millicredits: i64,
-) {
-    apply_delta(Arc::clone(ledger), wallet_id, -reserved_millicredits).await;
+impl Reservation {
+    async fn hold(
+        state: &AppState,
+        wallet_id: uuid::Uuid,
+        model: ModelConfig,
+        estimated_usage: Option<UsageBlock>,
+    ) -> Result<Self, AppError> {
+        let held = reservation_millicredits(estimated_usage.as_ref(), &model);
+        reserve(&state.ledger, wallet_id, held).await?;
+        Ok(Self {
+            ledger: state.ledger.clone(),
+            wallet_id,
+            model,
+            estimated_usage,
+            held,
+        })
+    }
+
+    /// Use the estimate after delivering output if the exact usage never arrived.
+    /// A crash before reconciliation leaves the estimate charged to the wallet (#234).
+    async fn settle(self, reported: Option<UsageBlock>, output_shipped: bool) {
+        let usage = if output_shipped {
+            reported.or(self.estimated_usage)
+        } else {
+            reported
+        };
+        let actual = usage.map_or(0, |usage| rates::compute_cost(&usage, &self.model));
+        apply_delta(self.ledger, self.wallet_id, actual - self.held).await;
+    }
+
+    async fn refund(self) {
+        apply_delta(self.ledger, self.wallet_id, -self.held).await;
+    }
 }
 
 /// Apply a signed balance adjustment (positive charges, negative refunds). No-op on

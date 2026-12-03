@@ -215,42 +215,7 @@ final class PlaprePicoSpeechSynthesizer: SpeechSynthesizing, @unchecked Sendable
                 crossfadeAtBoundary: false
             )
 
-            do {
-                try await modelManager.load()
-            } catch {
-                if await MainActor.run(body: { self.generationID == myID }) {
-                    await MainActor.run { self.failGeneration() }
-                }
-                return
-            }
-
-            guard let manager = await MainActor.run(body: { self.modelManager.manager })
-            else { return }
-            let session: PlaprePicoSession
-            do {
-                session = try manager.makeSession(voice: voiceName)
-            } catch {
-                if await MainActor.run(body: { self.generationID == myID }) {
-                    await MainActor.run { self.failGeneration() }
-                }
-                return
-            }
-
-            await MainActor.run {
-                self.session = session
-            }
-
-            await MainActor.run {
-                for text in self.pendingTexts {
-                    self.utteranceTexts[self.nextUtteranceIndex] = text
-                    self.nextUtteranceIndex += 1
-                    session.enqueue(text)
-                }
-                if self.finishWhenReady {
-                    self.finishWhenReady = false
-                    session.finish()
-                }
-            }
+            guard let session = await openSession(generation: myID) else { return }
 
             var previousUtteranceIndex: Int = -1
             var willSpeakFired: Set<Int> = []
@@ -280,18 +245,13 @@ final class PlaprePicoSpeechSynthesizer: SpeechSynthesizing, @unchecked Sendable
                         previousUtteranceIndex = uttIdx
                     }
 
-                    // Buffer audio frames; start playback once enough headroom
-                    // has accumulated to mask transient generation stalls.
-                    let samples = frame.samples
-                    if !samples.isEmpty, let converter {
-                        if var resampled = Self.resample(samples, using: converter) {
-                            dsp.process(&resampled)
-                            let chunks = fade.append(samples: resampled, utteranceIndex: uttIdx)
-                            for chunk in chunks {
-                                await MainActor.run { self.appendAndSchedule(chunk) }
-                            }
-                        }
-                    }
+                    await scheduleFrame(
+                        frame,
+                        utteranceIndex: uttIdx,
+                        converter: converter,
+                        dsp: dsp,
+                        fade: fade
+                    )
 
                     if let prevText = pendingFinishText {
                         await MainActor.run {
@@ -307,14 +267,8 @@ final class PlaprePicoSpeechSynthesizer: SpeechSynthesizing, @unchecked Sendable
                     // buffer *finishes*, so a marker scheduled before its
                     // utterance's audio makes the text appear on screen exactly
                     // when the voice begins.
-                    if !willSpeakFired.contains(uttIdx) {
-                        willSpeakFired.insert(uttIdx)
-                        let text = await MainActor.run { self.utteranceTexts[uttIdx] }
-                        if let text {
-                            await MainActor.run {
-                                self.scheduleTextMarker(text: text, charCount: text.count)
-                            }
-                        }
+                    if willSpeakFired.insert(uttIdx).inserted {
+                        await scheduleText(for: uttIdx)
                     }
                 }
             } catch is CancellationError {
@@ -323,54 +277,126 @@ final class PlaprePicoSpeechSynthesizer: SpeechSynthesizing, @unchecked Sendable
                 guard await MainActor.run(body: { self.generationID == myID }) else { return }
             }
 
-            // Release the held utterance tail (faded out) before draining
-            // the playback buffer so play order is preserved.
-            for chunk in fade.flush() {
-                await MainActor.run { self.appendAndSchedule(chunk) }
-            }
+            await finishPlayback(
+                fade: fade,
+                finishedUtterances: finishedUtterances,
+                generation: myID
+            )
+        }
+    }
 
-            // Flush any remaining buffered frames so the tail isn't dropped.
-            let tailFrames = await MainActor.run {
-                self.playbackBuffer?.flush() ?? []
+    private func openSession(generation myID: Int) async -> PlaprePicoSession? {
+        do {
+            try await modelManager.load()
+        } catch {
+            if await MainActor.run(body: { self.generationID == myID }) {
+                await MainActor.run { self.failGeneration() }
             }
-            for frame in tailFrames {
-                if let buffer = Self.createBuffer(from: frame) {
-                    await MainActor.run {
-                        self.resumablePlayer?.schedule(buffer)
-                    }
-                }
-            }
+            return nil
+        }
 
-            guard await MainActor.run(body: { self.generationID == myID }) else { return }
-            // Close the session before the sweep runs, so a speak() landing in
-            // the sweep's suspension hops starts a fresh generation (whose
-            // enqueue loop reads pendingTexts) instead of enqueueing into the
-            // finished session, which would orphan text. Then schedule a finish
-            // marker for every utterance that never got one. Normal path: just
-            // the last utterance. Also covers frames without utterance indices
-            // and streams that ended without frames at all, which previously
-            // dropped onFinish and wedged the turn.
-            let unmatched = await MainActor.run {
-                self.session = nil
-                self.isGenerationActive = false
-                return self.utteranceTexts
-                    .sorted { $0.key < $1.key }
-                    .filter { !finishedUtterances.contains($0.key) }
-                    .map { (index: $0.key, text: $0.value) }
+        guard let manager = await MainActor.run(body: { self.modelManager.manager })
+        else { return nil }
+        let session: PlaprePicoSession
+        do {
+            session = try manager.makeSession(voice: voiceName)
+        } catch {
+            if await MainActor.run(body: { self.generationID == myID }) {
+                await MainActor.run { self.failGeneration() }
             }
-            for entry in unmatched {
-                guard await MainActor.run(body: { self.generationID == myID }) else { return }
-                await MainActor.run {
-                    self.scheduleFinishMarker(for: entry.text)
-                    self.scheduleInterUtteranceSilence()
-                }
+            return nil
+        }
+
+        await MainActor.run {
+            self.session = session
+        }
+
+        await MainActor.run {
+            for text in self.pendingTexts {
+                self.utteranceTexts[self.nextUtteranceIndex] = text
+                self.nextUtteranceIndex += 1
+                session.enqueue(text)
             }
+            if self.finishWhenReady {
+                self.finishWhenReady = false
+                session.finish()
+            }
+        }
+
+        return session
+    }
+
+    private func scheduleFrame(
+        _ frame: PlaprePicoAudioFrame,
+        utteranceIndex uttIdx: Int,
+        converter: AVAudioConverter?,
+        dsp: SpeechDSPProcessor,
+        fade: SpeechFade
+    ) async {
+        guard !frame.samples.isEmpty, let converter, var resampled = Self.resample(
+            frame.samples,
+            using: converter
+        ) else { return }
+        dsp.process(&resampled)
+        for chunk in fade.append(samples: resampled, utteranceIndex: uttIdx) {
+            await MainActor.run { self.appendAndSchedule(chunk) }
+        }
+    }
+
+    private func scheduleText(for index: Int) async {
+        let text = await MainActor.run { self.utteranceTexts[index] }
+        if let text {
             await MainActor.run {
-                self.session = nil
-                self.utteranceTexts.removeAll()
-                self.nextUtteranceIndex = 0
-                self.playbackBuffer = nil
+                self.scheduleTextMarker(text: text, charCount: text.count)
             }
+        }
+    }
+
+    private func finishPlayback(
+        fade: SpeechFade,
+        finishedUtterances: Set<Int>,
+        generation myID: Int
+    ) async {
+        // Release the held utterance tail (faded out) before draining
+        // the playback buffer so play order is preserved.
+        for chunk in fade.flush() {
+            await MainActor.run { self.appendAndSchedule(chunk) }
+        }
+
+        // Flush any remaining buffered frames so the tail isn't dropped.
+        let tailFrames = await MainActor.run {
+            self.playbackBuffer?.flush() ?? []
+        }
+        for frame in tailFrames {
+            if let buffer = Self.createBuffer(from: frame) {
+                await MainActor.run {
+                    self.resumablePlayer?.schedule(buffer)
+                }
+            }
+        }
+
+        guard await MainActor.run(body: { self.generationID == myID }) else { return }
+        // Close the session before scheduling finish markers so new text starts a fresh generation.
+        let unmatched = await MainActor.run {
+            self.session = nil
+            self.isGenerationActive = false
+            return self.utteranceTexts
+                .sorted { $0.key < $1.key }
+                .filter { !finishedUtterances.contains($0.key) }
+                .map { (index: $0.key, text: $0.value) }
+        }
+        for entry in unmatched {
+            guard await MainActor.run(body: { self.generationID == myID }) else { return }
+            await MainActor.run {
+                self.scheduleFinishMarker(for: entry.text)
+                self.scheduleInterUtteranceSilence()
+            }
+        }
+        await MainActor.run {
+            self.session = nil
+            self.utteranceTexts.removeAll()
+            self.nextUtteranceIndex = 0
+            self.playbackBuffer = nil
         }
     }
 

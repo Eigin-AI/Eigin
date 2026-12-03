@@ -112,49 +112,57 @@ impl StreamMeasurement {
         if json.get("error").is_some_and(|error| !error.is_null()) {
             self.failed = true;
         }
-        if let Some(choices) = json.get("choices").and_then(Value::as_array) {
-            for choice in choices {
-                let Some(delta) = choice.get("delta") else {
-                    continue;
-                };
-                if ["reasoning", "reasoning_content"]
-                    .iter()
-                    .any(|key| nonempty(delta.get(key)))
-                {
-                    self.reasoning_seen = true;
-                    // Usage may have arrived earlier; absent an explicit split it
-                    // cannot safely describe useful output after reasoning begins.
-                    self.useful_tokens = None;
-                }
-                let tool = delta
-                    .get("tool_calls")
-                    .and_then(Value::as_array)
-                    .is_some_and(|calls| {
-                        calls.iter().any(|call| {
-                            call.get("function").is_some_and(|function| {
-                                nonempty(function.get("name"))
-                                    || nonempty(function.get("arguments"))
-                            })
-                        })
-                    });
-                if useful_content(delta.get("content")) || tool {
-                    self.first.get_or_insert(elapsed);
-                    self.last = Some(elapsed);
-                }
-            }
+        let deltas = json
+            .get("choices")
+            .and_then(Value::as_array)
+            .into_iter()
+            .flatten()
+            .filter_map(|choice| choice.get("delta"));
+        for delta in deltas {
+            self.delta(delta, elapsed);
         }
         if let Some(usage) = json.get("usage") {
-            let completion = usage.get("completion_tokens").and_then(Value::as_u64);
-            let reasoning = usage
-                .pointer("/completion_tokens_details/reasoning_tokens")
-                .and_then(Value::as_u64);
-            // Without an explicit reasoning split, provider usage semantics are
-            // unverified. TTFT remains useful even when TPS is unavailable.
-            self.useful_tokens = completion
-                .zip(reasoning)
-                .and_then(|(total, reasoning)| total.checked_sub(reasoning));
+            self.useful_tokens = useful_tokens(usage);
         }
     }
+
+    fn delta(&mut self, delta: &Value, elapsed: Duration) {
+        if ["reasoning", "reasoning_content"]
+            .iter()
+            .any(|key| nonempty(delta.get(key)))
+        {
+            self.reasoning_seen = true;
+            // Earlier usage cannot describe useful output after reasoning begins.
+            self.useful_tokens = None;
+        }
+        if useful_content(delta.get("content")) || useful_tool_call(delta) {
+            self.first.get_or_insert(elapsed);
+            self.last = Some(elapsed);
+        }
+    }
+}
+
+fn useful_tokens(usage: &Value) -> Option<u64> {
+    // Without an explicit reasoning split, provider usage semantics are unverified.
+    let completion = usage.get("completion_tokens")?.as_u64()?;
+    let reasoning = usage
+        .pointer("/completion_tokens_details/reasoning_tokens")?
+        .as_u64()?;
+    completion.checked_sub(reasoning)
+}
+
+fn useful_tool_call(delta: &Value) -> bool {
+    delta
+        .get("tool_calls")
+        .and_then(Value::as_array)
+        .is_some_and(|calls| {
+            calls
+                .iter()
+                .filter_map(|call| call.get("function"))
+                .any(|function| {
+                    nonempty(function.get("name")) || nonempty(function.get("arguments"))
+                })
+        })
 }
 
 fn useful_content(value: Option<&Value>) -> bool {
@@ -224,63 +232,53 @@ mod tests {
         )
     }
 
-    #[test]
-    fn thinking_does_not_stop_ttft_and_is_excluded_from_tps() {
-        let mut m = StreamMeasurement::default();
+    fn assert_useful_output_timing(
+        reasoning: Value,
+        first_text: Value,
+        last_text: Value,
+        reasoning_tokens: u64,
+    ) {
+        let mut measurement = StreamMeasurement::default();
+        for (elapsed, delta) in [(1, reasoning), (5, first_text), (7, last_text)] {
+            event(
+                &mut measurement,
+                serde_json::json!({"choices":[{"delta":delta}]}),
+                elapsed,
+            );
+        }
         event(
-            &mut m,
-            serde_json::json!({"choices":[{"delta":{"reasoning_content":"thinking"}}]}),
-            1,
-        );
-        event(
-            &mut m,
-            serde_json::json!({"choices":[{"delta":{"content":"answer"}}]}),
-            5,
-        );
-        event(
-            &mut m,
-            serde_json::json!({"choices":[{"delta":{"content":"more"}}]}),
-            7,
-        );
-        event(
-            &mut m,
-            serde_json::json!({"choices":[], "usage":{"completion_tokens":1008,"completion_tokens_details":{"reasoning_tokens":1000}}}),
+            &mut measurement,
+            serde_json::json!({"choices":[],"usage":{
+                "completion_tokens": reasoning_tokens + 8,
+                "completion_tokens_details":{"reasoning_tokens":reasoning_tokens}
+            }}),
             8,
         );
-        m.observe(b"data: [DONE]\n", Duration::from_secs(9));
-        let observation = finish(m);
-        assert_eq!(observation.ttft_ms, Some(5000.0));
-        assert_eq!(observation.tps, Some(4.0));
-        assert_eq!(observation.outcome, Outcome::Success);
+        measurement.observe(b"data: [DONE]\n", Duration::from_secs(9));
+        let result = finish(measurement);
+        assert_eq!(result.ttft_ms, Some(5000.0));
+        assert_eq!(result.tps, Some(4.0));
+        assert_eq!(result.outcome, Outcome::Success);
+    }
+
+    #[test]
+    fn thinking_does_not_stop_ttft_and_is_excluded_from_tps() {
+        assert_useful_output_timing(
+            serde_json::json!({"reasoning_content":"thinking"}),
+            serde_json::json!({"content":"answer"}),
+            serde_json::json!({"content":"more"}),
+            1000,
+        );
     }
 
     #[test]
     fn typed_content_excludes_thinking_and_measures_text() {
-        let mut m = StreamMeasurement::default();
-        event(
-            &mut m,
-            serde_json::json!({"choices":[{"delta":{"content":[{"type":"thinking","thinking":[{"type":"text","text":"private"}]}]}}]}),
-            1,
+        assert_useful_output_timing(
+            serde_json::json!({"content":[{"type":"thinking","thinking":[{"type":"text","text":"private"}]}]}),
+            serde_json::json!({"content":[{"type":"text","text":"answer"}]}),
+            serde_json::json!({"content":[{"type":"text","text":"more"}]}),
+            100,
         );
-        event(
-            &mut m,
-            serde_json::json!({"choices":[{"delta":{"content":[{"type":"text","text":"answer"}]}}]}),
-            5,
-        );
-        event(
-            &mut m,
-            serde_json::json!({"choices":[{"delta":{"content":[{"type":"text","text":"more"}]}}]}),
-            7,
-        );
-        event(
-            &mut m,
-            serde_json::json!({"choices":[],"usage":{"completion_tokens":108,"completion_tokens_details":{"reasoning_tokens":100}}}),
-            8,
-        );
-        m.observe(b"data: [DONE]\n", Duration::from_secs(9));
-        let result = finish(m);
-        assert_eq!(result.ttft_ms, Some(5000.0));
-        assert_eq!(result.tps, Some(4.0));
     }
 
     #[test]

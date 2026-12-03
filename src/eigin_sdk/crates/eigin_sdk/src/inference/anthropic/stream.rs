@@ -44,125 +44,33 @@ impl EventParser for StreamParser {
             return;
         };
 
-        match event {
+        let handled = match event {
             "content_block_start" => {
-                let Ok(start) = serde_json::from_slice::<BlockStart>(payload) else {
-                    return;
-                };
-                if start.content_block.r#type == "text"
-                    && let Some(text) = start.content_block.text.filter(|text| !text.is_empty())
-                {
-                    self.performance.useful_output();
-                    self.output
-                        .events
-                        .push_back(InferenceEvent::ContentDelta { text });
-                }
-                if start.content_block.r#type == "tool_use"
-                    && let (Some(id), Some(name)) =
-                        (start.content_block.id, start.content_block.name)
-                {
-                    if !name.is_empty() {
-                        self.performance.useful_output();
-                    }
-                    self.tools.insert(
-                        start.index,
-                        InferenceToolCall {
-                            id,
-                            name,
-                            kind: "function".into(),
-                            arguments: String::new(),
-                        },
-                    );
-                }
+                serde_json::from_slice(payload).map(|start| self.start_block(start))
             }
             "content_block_delta" => {
-                let Ok(delta) = serde_json::from_slice::<BlockDelta>(payload) else {
-                    return;
-                };
-                match delta.delta.r#type.as_str() {
-                    "text_delta" => {
-                        if let Some(text) = delta.delta.text {
-                            if !text.is_empty() {
-                                self.performance.useful_output();
-                            }
-                            self.output
-                                .events
-                                .push_back(InferenceEvent::ContentDelta { text });
-                        }
-                    }
-                    "input_json_delta" => {
-                        if let (Some(tool), Some(partial)) =
-                            (self.tools.get_mut(&delta.index), delta.delta.partial_json)
-                        {
-                            if !partial.is_empty() {
-                                self.performance.useful_output();
-                            }
-                            tool.arguments.push_str(&partial);
-                        }
-                    }
-                    _ => {}
-                }
-            }
-            "content_block_stop" => {
-                if let Ok(stop) = serde_json::from_slice::<BlockStop>(payload)
-                    && let Some(mut call) = self.tools.remove(&stop.index)
-                {
-                    if call.arguments.is_empty() {
-                        call.arguments = "{}".into();
-                    }
-                    self.output
-                        .events
-                        .push_back(InferenceEvent::ToolCall { call });
-                }
+                serde_json::from_slice(payload).map(|delta| self.delta_block(delta))
             }
             "message_delta" => {
-                let Ok(delta) = serde_json::from_slice::<MessageDelta>(payload) else {
-                    return;
-                };
-                if let Some(usage) = delta.usage {
-                    self.performance.tokens(
-                        usage
-                            .get("output_tokens")
-                            .and_then(serde_json::Value::as_u64),
-                        usage
-                            .pointer("/output_tokens_details/thinking_tokens")
-                            .and_then(serde_json::Value::as_u64),
-                    );
-                }
-                if let Some(reason) = delta.delta.stop_reason {
-                    match reason.as_str() {
-                        "tool_use" => self.finish = Some(InferenceFinishReason::ToolCalls),
-                        "end_turn" | "stop_sequence" => {
-                            self.finish = Some(InferenceFinishReason::Stop)
-                        }
-                        "max_tokens" => self.output.error = Some(InferenceError::OutputLimit),
-                        _ => self.output.error = Some(InferenceError::PolicyStop),
-                    }
-                }
+                serde_json::from_slice(payload).map(|delta| self.delta_message(delta))
+            }
+            "content_block_stop" => {
+                self.stop_block(payload);
+                Ok(())
             }
             "message_stop" => {
-                if let Some(reason) = self.finish.clone().filter(|_| self.tools.is_empty()) {
-                    self.output.events.push_back(self.performance.event());
-                    self.output
-                        .events
-                        .push_back(InferenceEvent::Finished { reason });
-                    self.output.done = true;
-                } else {
-                    self.output.error = Some(InferenceError::Interrupted);
-                }
+                self.stop_message();
+                Ok(())
             }
             "error" => {
-                if let Ok(error) = serde_json::from_slice::<StreamError>(payload) {
-                    self.output.error = Some(InferenceError::Http {
-                        status: 500,
-                        body: Some(format!("{}: {}", error.error.r#type, error.error.message)),
-                    });
-                }
+                self.stream_error(payload);
+                Ok(())
             }
-            _ => {}
+            _ => Ok(()),
+        };
+        if handled.is_ok() {
+            self.event = None;
         }
-
-        self.event = None;
     }
 
     fn eof(&mut self) {
@@ -170,5 +78,127 @@ impl EventParser for StreamParser {
             self.output.error = Some(InferenceError::Interrupted);
         }
         self.output.done = true;
+    }
+}
+
+impl StreamParser {
+    fn start_block(&mut self, start: BlockStart) {
+        let block = start.content_block;
+        match block.r#type.as_str() {
+            "text" => {
+                if let Some(text) = block.text.filter(|text| !text.is_empty()) {
+                    self.push_text(text);
+                }
+            }
+            "tool_use" => {
+                if let (Some(id), Some(name)) = (block.id, block.name) {
+                    self.start_tool(start.index, id, name);
+                }
+            }
+            _ => {}
+        }
+    }
+
+    fn start_tool(&mut self, index: i64, id: String, name: String) {
+        if !name.is_empty() {
+            self.performance.useful_output();
+        }
+        self.tools.insert(
+            index,
+            InferenceToolCall {
+                id,
+                name,
+                kind: "function".into(),
+                arguments: String::new(),
+            },
+        );
+    }
+
+    fn delta_block(&mut self, delta: BlockDelta) {
+        match delta.delta.r#type.as_str() {
+            "text_delta" => {
+                if let Some(text) = delta.delta.text {
+                    self.push_text(text);
+                }
+            }
+            "input_json_delta" => self.append_arguments(delta.index, delta.delta.partial_json),
+            _ => {}
+        }
+    }
+
+    fn push_text(&mut self, text: String) {
+        if !text.is_empty() {
+            self.performance.useful_output();
+        }
+        self.output
+            .events
+            .push_back(InferenceEvent::ContentDelta { text });
+    }
+
+    fn append_arguments(&mut self, index: i64, partial: Option<String>) {
+        let (Some(tool), Some(partial)) = (self.tools.get_mut(&index), partial) else {
+            return;
+        };
+        if !partial.is_empty() {
+            self.performance.useful_output();
+        }
+        tool.arguments.push_str(&partial);
+    }
+
+    fn stop_block(&mut self, payload: &[u8]) {
+        let Ok(stop) = serde_json::from_slice::<BlockStop>(payload) else {
+            return;
+        };
+        let Some(mut call) = self.tools.remove(&stop.index) else {
+            return;
+        };
+        if call.arguments.is_empty() {
+            call.arguments = "{}".into();
+        }
+        self.output
+            .events
+            .push_back(InferenceEvent::ToolCall { call });
+    }
+
+    fn delta_message(&mut self, delta: MessageDelta) {
+        if let Some(usage) = delta.usage {
+            self.performance.tokens(
+                usage
+                    .get("output_tokens")
+                    .and_then(serde_json::Value::as_u64),
+                usage
+                    .pointer("/output_tokens_details/thinking_tokens")
+                    .and_then(serde_json::Value::as_u64),
+            );
+        }
+        if let Some(reason) = delta.delta.stop_reason {
+            match reason.as_str() {
+                "tool_use" => self.finish = Some(InferenceFinishReason::ToolCalls),
+                "end_turn" | "stop_sequence" => self.finish = Some(InferenceFinishReason::Stop),
+                "max_tokens" => self.output.error = Some(InferenceError::OutputLimit),
+                _ => self.output.error = Some(InferenceError::PolicyStop),
+            }
+        }
+    }
+
+    fn stop_message(&mut self) {
+        if let Some(reason) = self.finish.clone().filter(|_| self.tools.is_empty()) {
+            self.output.events.push_back(self.performance.event());
+            self.output
+                .events
+                .push_back(InferenceEvent::Finished { reason });
+            self.output.done = true;
+        } else {
+            self.output.error = Some(InferenceError::Interrupted);
+        }
+    }
+
+    fn stream_error(&mut self, payload: &[u8]) {
+        if let Ok(error) = serde_json::from_slice::<StreamError>(payload) {
+            self.output.error = Some(InferenceError::Http {
+                status: 500,
+                body: Some(format!("{}: {}", error.error.r#type, error.error.message)),
+            });
+        }
     }
 }

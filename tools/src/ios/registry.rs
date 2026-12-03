@@ -213,48 +213,58 @@ impl Registry {
             bail!("Simulator command is still running: {key}");
         }
         if !record.external_destination {
-            let device = self.device(record)?;
-            let clone = regex::Regex::new(&format!(
-                "^Clone [0-9]+ of {}$",
-                regex::escape(&record.name)
-            ))?;
-            for item in self.devices()? {
-                if clone.is_match(item["name"].as_str().unwrap_or("")) {
-                    self.output(
-                        &[
-                            "delete",
-                            item["udid"].as_str().context("missing clone UUID")?,
-                        ],
-                        Some(lease),
-                    )?;
-                }
-            }
-            if let Some(udid) = device {
-                self.output(&["delete", &udid], Some(lease))?;
-            }
+            self.delete_devices(record, lease)?;
         }
         if let Some(derived) = &record.derived_data {
-            let expected = record
-                .root
-                .join("logs/ios-tests")
-                .join(key)
-                .join("DerivedData");
-            if record.kind != "test"
-                || !key
-                    .strip_prefix("test-")
-                    .is_some_and(|id| uuid::Uuid::parse_str(id).is_ok())
-                || *derived != expected
-            {
-                bail!("Invalid temporary build ownership");
-            }
-            if derived.exists() {
-                if derived.canonicalize()? != expected {
-                    bail!("Temporary build path contains a symlink");
-                }
-                fs::remove_dir_all(derived)?;
-            }
+            self.delete_derived_data(key, record, derived)?;
         }
         fs::remove_file(self.directory.join(format!("{key}.json")))?;
+        Ok(())
+    }
+
+    fn delete_devices(&self, record: &Record, lease: &File) -> Result<()> {
+        let device = self.device(record)?;
+        let clone = regex::Regex::new(&format!(
+            "^Clone [0-9]+ of {}$",
+            regex::escape(&record.name)
+        ))?;
+        for item in self.devices()? {
+            if clone.is_match(item["name"].as_str().unwrap_or("")) {
+                self.output(
+                    &[
+                        "delete",
+                        item["udid"].as_str().context("missing clone UUID")?,
+                    ],
+                    Some(lease),
+                )?;
+            }
+        }
+        if let Some(udid) = device {
+            self.output(&["delete", &udid], Some(lease))?;
+        }
+        Ok(())
+    }
+
+    fn delete_derived_data(&self, key: &str, record: &Record, derived: &Path) -> Result<()> {
+        let expected = record
+            .root
+            .join("logs/ios-tests")
+            .join(key)
+            .join("DerivedData");
+        if record.kind != "test"
+            || !key
+                .strip_prefix("test-")
+                .is_some_and(|id| uuid::Uuid::parse_str(id).is_ok())
+            || derived != expected
+        {
+            bail!("Invalid temporary build ownership");
+        }
+        if derived.exists() {
+            if derived.canonicalize()? != expected {
+                bail!("Temporary build path contains a symlink");
+            }
+            fs::remove_dir_all(derived)?;
+        }
         Ok(())
     }
 
@@ -265,27 +275,32 @@ impl Registry {
                 if path.extension().and_then(|s| s.to_str()) != Some("json") {
                     continue;
                 }
-                let key = path
-                    .file_stem()
-                    .and_then(|s| s.to_str())
-                    .context("invalid record path")?;
-                let Ok(lease) = self.lock(key) else {
-                    continue;
-                };
-                let Some(record) = self.read(key)? else {
-                    continue;
-                };
-                if !record.active() && (record.kind == "test" || !record.root.exists()) {
-                    match self.delete(key, &record, &lease) {
-                        Ok(()) => eprintln!("Removed unused iOS simulator resources: {key}"),
-                        Err(error) => eprintln!("Could not clean up {key}: {error:#}"),
-                    }
-                }
+                self.prune_record(&path)?;
             }
             Ok(())
         })();
         if let Err(error) = result {
             eprintln!("Could not inspect stale iOS simulators: {error:#}");
         }
+    }
+
+    fn prune_record(&self, path: &Path) -> Result<()> {
+        let key = path
+            .file_stem()
+            .and_then(|s| s.to_str())
+            .context("invalid record path")?;
+        let Ok(lease) = self.lock(key) else {
+            return Ok(());
+        };
+        let Some(record) = self.read(key)? else {
+            return Ok(());
+        };
+        if !record.active() && (record.kind == "test" || !record.root.exists()) {
+            match self.delete(key, &record, &lease) {
+                Ok(()) => eprintln!("Removed unused iOS simulator resources: {key}"),
+                Err(error) => eprintln!("Could not clean up {key}: {error:#}"),
+            }
+        }
+        Ok(())
     }
 }

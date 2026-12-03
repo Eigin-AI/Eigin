@@ -61,32 +61,50 @@ enum SpokenTextNormalizer {
     /// Convert URLs and domains to spoken form.
     /// Full URLs are reduced to just the domain. Dots become the locale's dot word.
     private static func processURLsAndDomains(_ text: String, locale: SpokenTextLocale) -> String {
-        var result = text
-
-        // First handle full URLs — extract just the domain.
-        let fullMatches = fullURLRegex.matches(
-            in: result, range: NSRange(location: 0, length: result.utf16.count)
-        )
-        for match in fullMatches.reversed() {
-            guard let range = Range(match.range, in: result) else { continue }
-            let url = String(result[range])
+        let urlsSpoken = replacingMatches(in: text, using: fullURLRegex) { url in
             let domain = url
                 .replacingOccurrences(of: "https://", with: "", options: .caseInsensitive)
                 .replacingOccurrences(of: "http://", with: "", options: .caseInsensitive)
                 .components(separatedBy: "/").first ?? url
-            result.replaceSubrange(range, with: spellDomain(domain, dotWord: locale.dotWord))
+            return spellDomain(domain, dotWord: locale.dotWord)
         }
+        return replacingMatches(in: urlsSpoken, using: bareDomainRegex) { domain in
+            spellDomain(domain, dotWord: locale.dotWord)
+        }
+    }
 
-        // Then handle bare domains that weren't part of URLs.
-        let bareMatches = bareDomainRegex.matches(
-            in: result, range: NSRange(location: 0, length: result.utf16.count)
-        )
-        for match in bareMatches.reversed() {
+    private static func replacingMatches(
+        in text: String,
+        using regex: NSRegularExpression,
+        transform: (String) -> String
+    ) -> String {
+        let matches = regex.matches(in: text, range: NSRange(location: 0, length: text.utf16.count))
+        var result = text
+        for match in matches.reversed() {
             guard let range = Range(match.range, in: result) else { continue }
-            let domain = String(result[range])
-            result.replaceSubrange(range, with: spellDomain(domain, dotWord: locale.dotWord))
+            result.replaceSubrange(range, with: transform(String(result[range])))
         }
+        return result
+    }
 
+    /// Rewrites matches whose capture groups are all required by the pattern.
+    private static func replaceCapturedMatches(
+        in text: String,
+        using regex: NSRegularExpression,
+        transform: ([String]) -> String?
+    ) -> String {
+        let matches = regex.matches(in: text, range: NSRange(location: 0, length: text.utf16.count))
+        var result = text
+        for match in matches.reversed() {
+            let captures = (1 ..< match.numberOfRanges).compactMap { index in
+                Range(match.range(at: index), in: result).map { String(result[$0]) }
+            }
+            guard captures.count == match.numberOfRanges - 1,
+                  let range = Range(match.range, in: result),
+                  let replacement = transform(captures)
+            else { continue }
+            result.replaceSubrange(range, with: replacement)
+        }
         return result
     }
 
@@ -148,44 +166,28 @@ enum SpokenTextNormalizer {
         _ text: String,
         locale: SpokenTextLocale
     ) -> String {
-        let matches = scaleRegex.matches(
-            in: text, range: NSRange(location: 0, length: text.utf16.count)
-        )
-
-        var result = text
-        for match in matches.reversed() {
-            guard let fullRange = Range(match.range, in: result),
-                  let numRange = Range(match.range(at: 1), in: result),
-                  let suffixRange = Range(match.range(at: 2), in: result)
-            else { continue }
-
-            let numStr = String(result[numRange])
-            let suffix = String(result[suffixRange])
-
-            guard let scaleWord = locale.scaleWords[suffix] else { continue }
-
-            // Spell the number part
-            let numWord: String
-            if let intVal = Int(numStr) {
-                numWord = locale.numberFormatter.string(from: NSNumber(value: intVal)) ?? numStr
-            } else if Double(numStr) != nil {
-                // Handle decimals like "1.5B" → "one point five billion"
-                let parts = numStr.components(separatedBy: ".")
-                let intPart = locale.numberFormatter
-                    .string(from: NSNumber(value: Int(parts[0]) ?? 0)) ?? parts[0]
-                let decPart = parts.count > 1 ? parts[1].compactMap { char -> String? in
-                    guard let d = char.wholeNumberValue,
-                          d < locale.digitWords.count else { return nil }
-                    return locale.digitWords[d]
-                }.joined(separator: " ") : ""
-                numWord = decPart.isEmpty ? intPart : "\(intPart) \(locale.pointWord) \(decPart)"
-            } else {
-                numWord = numStr
-            }
-
-            result.replaceSubrange(fullRange, with: "\(numWord) \(scaleWord)")
+        replaceCapturedMatches(in: text, using: scaleRegex) { captures in
+            guard let scaleWord = locale.scaleWords[captures[1]] else { return nil }
+            let number = spellScaleNumber(captures[0], locale: locale)
+            return "\(number) \(scaleWord)"
         }
-        return result
+    }
+
+    private static func spellScaleNumber(_ text: String, locale: SpokenTextLocale) -> String {
+        if let integer = Int(text) {
+            return locale.numberFormatter.string(from: NSNumber(value: integer)) ?? text
+        }
+        guard Double(text) != nil else { return text }
+        let parts = text.components(separatedBy: ".")
+        let integer = locale.numberFormatter
+            .string(from: NSNumber(value: Int(parts[0]) ?? 0)) ?? parts[0]
+        guard parts.count > 1 else { return integer }
+        let decimals = parts[1].compactMap { character -> String? in
+            guard let digit = character.wholeNumberValue,
+                  digit < locale.digitWords.count else { return nil }
+            return locale.digitWords[digit]
+        }.joined(separator: " ")
+        return decimals.isEmpty ? integer : "\(integer) \(locale.pointWord) \(decimals)"
     }
 
     // MARK: - Structural Cleanup
@@ -410,21 +412,9 @@ enum SpokenTextNormalizer {
     /// Only tokens in the locale's table fire; anything else ("and/or",
     /// "24/7") keeps today's behavior (the slash becomes a space).
     private static func processRates(_ text: String, locale: SpokenTextLocale) -> String {
-        let matches = rateRegex.matches(
-            in: text, range: NSRange(location: 0, length: text.utf16.count)
-        )
-
-        var result = text
-        for match in matches.reversed() {
-            guard let fullRange = Range(match.range, in: result),
-                  let tokenRange = Range(match.range(at: 1), in: result)
-            else { continue }
-
-            let token = result[tokenRange].lowercased()
-            guard let phrase = locale.ratePhrases[token] else { continue }
-            result.replaceSubrange(fullRange, with: " \(phrase)")
+        replaceCapturedMatches(in: text, using: rateRegex) { captures in
+            locale.ratePhrases[captures[0].lowercased()].map { " \($0)" }
         }
-        return result
     }
 
     // MARK: - Currency Processing
@@ -490,23 +480,10 @@ enum SpokenTextNormalizer {
     )
 
     private static func processTimes(_ text: String, locale: SpokenTextLocale) -> String {
-        let matches = clockTimeRegex.matches(
-            in: text, range: NSRange(location: 0, length: text.utf16.count)
-        )
-
-        var result = text
-        for match in matches.reversed() {
-            guard let fullRange = Range(match.range, in: result),
-                  let hourRange = Range(match.range(at: 1), in: result),
-                  let minRange = Range(match.range(at: 2), in: result),
-                  let hours = Int(result[hourRange]),
-                  let minutes = Int(result[minRange])
-            else { continue }
-
-            let replacement = locale.formatClockTime(hours, minutes)
-            result.replaceSubrange(fullRange, with: replacement)
+        replaceCapturedMatches(in: text, using: clockTimeRegex) { captures in
+            guard let hours = Int(captures[0]), let minutes = Int(captures[1]) else { return nil }
+            return locale.formatClockTime(hours, minutes)
         }
-        return result
     }
 
     // MARK: - Decimal Numbers
@@ -560,21 +537,12 @@ enum SpokenTextNormalizer {
     /// `(?![cCfF])` lookahead leaves "20°C" and "20°F" for the named-unit
     /// path ("degrees Celsius" etc.).
     private static func processDegrees(_ text: String, locale: SpokenTextLocale) -> String {
-        let matches = looseDegreeRegex.matches(
-            in: text, range: NSRange(location: 0, length: text.utf16.count)
-        )
-
-        var result = text
-        for match in matches.reversed() {
-            guard let fullRange = Range(match.range, in: result),
-                  let numRange = Range(match.range(at: 1), in: result),
-                  let value = Double(result[numRange])
-            else { continue }
-
+        replaceCapturedMatches(in: text, using: looseDegreeRegex) { captures in
+            let number = captures[0]
+            guard let value = Double(number) else { return nil }
             let unit = value == 1.0 ? locale.degreeWord.singular : locale.degreeWord.plural
-            result.replaceSubrange(fullRange, with: "\(result[numRange]) \(unit)")
+            return "\(number) \(unit)"
         }
-        return result
     }
 
     // MARK: - Ordinal Dates
@@ -666,19 +634,10 @@ enum SpokenTextNormalizer {
             let pattern = #"\b(\d+(?:\.\d+)?)\s*"# + escaped + #"\b"#
             guard let regex = try? NSRegularExpression(pattern: pattern) else { continue }
 
-            let matches = regex.matches(
-                in: result, range: NSRange(location: 0, length: result.utf16.count)
-            )
-
-            for match in matches.reversed() {
-                guard let fullRange = Range(match.range, in: result),
-                      let numRange = Range(match.range(at: 1), in: result)
-                else { continue }
-
-                let numStr = String(result[numRange])
-                let number = Double(numStr) ?? 1.0
-                let unit = number == 1.0 ? singular : plural
-                result.replaceSubrange(fullRange, with: "\(numStr) \(unit)")
+            result = replaceCapturedMatches(in: result, using: regex) { captures in
+                let number = captures[0]
+                let unit = (Double(number) ?? 1.0) == 1.0 ? singular : plural
+                return "\(number) \(unit)"
             }
         }
         return result

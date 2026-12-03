@@ -90,24 +90,15 @@ pub fn check(
     for (key, value) in strings {
         // The skipped-key path handles entries with no localizations; reporting
         // them here as missing every language would be noise.
-        let localizations = match value.get("localizations") {
-            Some(l) if l.is_object() => l.as_object().unwrap(),
-            _ => continue,
+        let Some(localizations) = value
+            .get("localizations")
+            .and_then(serde_json::Value::as_object)
+        else {
+            continue;
         };
 
         for lang in required {
-            let entry = localizations.get(lang);
-            let reason = match entry {
-                None => Some(MissingReason::NoEntry),
-                Some(e) => {
-                    let state = e["stringUnit"]["state"].as_str();
-                    if state == Some("translated") {
-                        None
-                    } else {
-                        Some(MissingReason::NotTranslated)
-                    }
-                }
-            };
+            let reason = missing_reason(localizations.get(lang));
             let Some(reason) = reason else { continue };
 
             if allowlist.keys.contains(key) {
@@ -133,6 +124,14 @@ pub fn check(
         .allowlisted
         .sort_by(|a, b| a.key.cmp(&b.key).then(a.lang.cmp(&b.lang)));
     report
+}
+
+fn missing_reason(entry: Option<&serde_json::Value>) -> Option<MissingReason> {
+    match entry {
+        None => Some(MissingReason::NoEntry),
+        Some(value) if value["stringUnit"]["state"].as_str() == Some("translated") => None,
+        Some(_) => Some(MissingReason::NotTranslated),
+    }
 }
 
 #[cfg(test)]

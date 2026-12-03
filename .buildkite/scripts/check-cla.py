@@ -70,6 +70,24 @@ cc @dev"""
 
 def check(env, api=request):
     """Return zero for signed authors, one for unsigned authors; fail closed otherwise."""
+    iid, commit, read_token, bot_token = build_metadata(env)
+    path = f"projects/2/merge_requests/{iid}"
+    author = check_author(decode(api(path, bot_token)[0]), iid, commit)
+    ids = signed_users(api(SIGNATURES, read_token)[0])
+    username = author["username"]
+    if author["id"] in ids:
+        print(f"@{username} has signed the contributor agreement.")
+        return 0
+    print(f"@{username} hasn't signed the contributor agreement yet.")
+    print(f"Read {GUIDE}, then comment: {PHRASE}")
+    if instructions_posted(api, path, bot_token):
+        return 1
+    api(f"{path}/notes", bot_token, {"body": instructions(username)})
+    print("Posted signing instructions on the merge request.")
+    return 1
+
+
+def build_metadata(env):
     iid = env.get("BUILDKITE_PULL_REQUEST", "")
     commit = env.get("BUILDKITE_COMMIT", "")
     if not re.fullmatch(r"[1-9][0-9]*", iid) or not re.fullmatch(r"[0-9a-f]{40}", commit):
@@ -78,59 +96,84 @@ def check(env, api=request):
     bot_token = env.get("CLA_BOT_TOKEN", "")
     if not read_token or not bot_token:
         raise CheckError("CLA credentials are missing.")
-    path = f"projects/2/merge_requests/{iid}"
-    mr = decode(api(path, bot_token)[0])
-    if not isinstance(mr, dict) or any(mr.get(k) != v for k, v in {
-        "iid": int(iid), "source_project_id": 2, "target_project_id": 2,
-        "sha": commit, "state": "opened",
-    }.items()):
+    return iid, commit, read_token, bot_token
+
+
+def check_author(mr, iid, commit):
+    if not matches_build(mr, iid, commit):
         raise CheckError("MR identity or head does not match this build.")
     author = mr.get("author")
-    if (not isinstance(author, dict) or type(author.get("id")) is not int
-            or author["id"] <= 0 or not isinstance(author.get("username"), str)
-            or not re.fullmatch(r"[A-Za-z0-9_.-]+", author["username"])):
+    if not isinstance(author, dict) or not valid_author_id(author.get("id")):
         raise CheckError("Invalid MR author.")
-    text = api(SIGNATURES, read_token)[0]
+    username = author.get("username")
+    if not isinstance(username, str) or not re.fullmatch(r"[A-Za-z0-9_.-]+", username):
+        raise CheckError("Invalid MR author.")
+    return author
+
+
+def matches_build(mr, iid, commit):
+    expected = {
+        "iid": int(iid), "source_project_id": 2, "target_project_id": 2,
+        "sha": commit, "state": "opened",
+    }
+    return isinstance(mr, dict) and all(mr.get(key) == value for key, value in expected.items())
+
+
+def valid_author_id(value):
+    return type(value) is int and value > 0
+
+
+def signed_users(text):
     try:
         rows = list(csv.reader(io.StringIO(text), strict=True))
     except csv.Error:
         raise CheckError("Invalid signature file.") from None
     if not rows or len(rows[0]) < 2:
         raise CheckError("Invalid signature file.")
-    ids = []
-    for row in rows[1:]:
-        if not row:
-            continue
-        if len(row) != len(rows[0]) or not re.fullmatch(r"[1-9][0-9]*", row[0]):
-            raise CheckError("Invalid signature file.")
-        ids.append(int(row[0]))
-    username = author["username"]
-    if author["id"] in ids:
-        print(f"@{username} has signed the contributor agreement.")
-        return 0
-    print(f"@{username} hasn't signed the contributor agreement yet.")
-    print(f"Read {GUIDE}, then comment: {PHRASE}")
+    return [signature_id(row, len(rows[0])) for row in rows[1:] if row]
+
+
+def signature_id(row, width):
+    if len(row) != width or not re.fullmatch(r"[1-9][0-9]*", row[0]):
+        raise CheckError("Invalid signature file.")
+    return int(row[0])
+
+
+def instructions_posted(api, path, bot_token):
     page = 1
     for _ in range(100):
         text, headers = api(f"{path}/notes?per_page=100&page={page}", bot_token)
-        notes = decode(text)
-        if not isinstance(notes, list) or any(
-            not isinstance(n, dict) or not isinstance(n.get("body"), str) for n in notes
-        ):
-            raise CheckError("Invalid MR notes response.")
-        if any(MARKER in n["body"] for n in notes):
-            return 1
-        following = headers.get("X-Next-Page", "")
-        if not following:
+        notes = note_bodies(decode(text))
+        if any(MARKER in body for body in notes):
+            return True
+        following = next_page(headers, page)
+        if following is None:
             break
-        if not re.fullmatch(r"[1-9][0-9]*", following) or int(following) <= page:
-            raise CheckError("Invalid MR notes pagination.")
-        page = int(following)
+        page = following
     else:
         raise CheckError("MR notes pagination limit reached.")
-    api(f"{path}/notes", bot_token, {"body": instructions(username)})
-    print("Posted signing instructions on the merge request.")
-    return 1
+    return False
+
+
+def note_bodies(notes):
+    if not isinstance(notes, list):
+        raise CheckError("Invalid MR notes response.")
+    return [note_body(note) for note in notes]
+
+
+def note_body(note):
+    if not isinstance(note, dict) or not isinstance(note.get("body"), str):
+        raise CheckError("Invalid MR notes response.")
+    return note["body"]
+
+
+def next_page(headers, page):
+    following = headers.get("X-Next-Page", "")
+    if not following:
+        return None
+    if not re.fullmatch(r"[1-9][0-9]*", following) or int(following) <= page:
+        raise CheckError("Invalid MR notes pagination.")
+    return int(following)
 
 
 def main():

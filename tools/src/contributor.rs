@@ -151,23 +151,7 @@ pub fn run(args: Args) -> Result<()> {
         );
     }
     std::env::set_current_dir(crate::config::repo_root()?)?;
-    let data = captured(
-        Command::new("terraform")
-            .args([
-                "-chdir=infra/scaleway",
-                "output",
-                "-json",
-                "contributor_release",
-            ])
-            .env("TF_WORKSPACE", "production"),
-    )?;
-    let host: Hosting =
-        serde_json::from_str(&data).context("missing contributor hosting outputs")?;
-    let expected = format!(
-        "rg.{}.scw.cloud/eigin-production-contributor/portal",
-        host.region
-    );
-    ensure!(host.repo == expected, "unexpected production registry");
+    let host = production_host()?;
     if let Action::Rollback { digest } = &args.action {
         ensure!(
             valid_digest(digest) && !host.service.is_empty(),
@@ -187,25 +171,15 @@ pub fn run(args: Args) -> Result<()> {
         ))?;
     }
     let stamp = SystemTime::now().duration_since(UNIX_EPOCH)?.as_millis();
-    let previous = host.scw(&["container", "container", "get", &host.service])?;
-    let old = previous["registry_image"]
-        .as_str()
-        .context("missing previous image")?;
-    let privacy = previous["privacy"]
-        .as_str()
-        .context("missing privacy setting")?;
-    ensure!(
-        matches!(privacy, "public" | "private")
-            && old
-                .strip_prefix(&format!("{}@", host.repo))
-                .is_some_and(valid_digest),
-        "cannot identify a safe rollback target"
-    );
-    if matches!(args.action, Action::AfterApply)
-        && privacy == "public"
-        && old == image
-        && previous["status"] == "ready"
-    {
+    let previous = serving_revision(&host)?;
+    let ServedRevision {
+        image: old,
+        privacy,
+        ..
+    } = &previous;
+    let old = old.as_str();
+    let privacy = privacy.as_str();
+    if matches!(args.action, Action::AfterApply) && previous.serves(&image) {
         println!("Contributor portal already serves {image}.");
         return Ok(());
     }
@@ -226,31 +200,26 @@ pub fn run(args: Args) -> Result<()> {
         Action::AfterApply => "200".to_owned(),
         Action::Rollback { .. } => brief_status(&image)?,
     };
-    for id in [&host.migrate, &host.prune] {
-        let job = host.scw(&["jobs", "definition", "get", id])?;
-        ensure!(job["project_id"] == host.project, "unexpected job project");
-    }
-    if matches!(args.action, Action::AfterApply) {
-        host.update_job(&host.migrate, &image)?;
-        let run = host.scw(&["jobs", "definition", "start", &host.migrate, "--wait"])?;
-        ensure!(
-            run["state"] == "succeeded",
-            "migration failed; serving revision unchanged"
-        );
-    }
-    if let Err(err) = host
-        .switch(&image, "public")
-        .and_then(|_| verify(&target_brief))
-        .and_then(|_| host.update_job(&host.prune, &image))
-    {
-        host.switch(old, privacy)
-            .context("restore previous service manually; automatic rollback failed")?;
-        host.update_job(&host.prune, old)?;
-        if let Some(status) = old_brief {
-            verify(&status).context("check restored service manually")?;
-        }
-        bail!("release failed; previous service restored: {err}");
-    }
+    prepare_jobs(&host, &image, matches!(args.action, Action::AfterApply))?;
+    switch_verified(
+        &host,
+        &image,
+        &target_brief,
+        &previous,
+        old_brief.as_deref(),
+    )?;
+    record_release(digest, stamp, &image, old, target_brief)?;
+    println!("Verified {image} at https://contribute.eigin.ai");
+    Ok(())
+}
+
+fn record_release(
+    digest: &str,
+    stamp: u128,
+    image: &str,
+    old: &str,
+    target_brief: String,
+) -> Result<()> {
     let dir = RECEIPTS;
     fs::create_dir_all(dir)?;
     fs::write(format!("{dir}/{}.brief", &digest[7..]), target_brief)?;
@@ -260,6 +229,99 @@ pub fn run(args: Args) -> Result<()> {
             &serde_json::json!({"timestamp_ms":stamp as u64,"image":image,"previous":old,"verified":true}),
         )?,
     )?;
-    println!("Verified {image} at https://contribute.eigin.ai");
+    Ok(())
+}
+
+fn production_host() -> Result<Hosting> {
+    let data = captured(
+        Command::new("terraform")
+            .args([
+                "-chdir=infra/scaleway",
+                "output",
+                "-json",
+                "contributor_release",
+            ])
+            .env("TF_WORKSPACE", "production"),
+    )?;
+    let host: Hosting =
+        serde_json::from_str(&data).context("missing contributor hosting outputs")?;
+    let expected = format!(
+        "rg.{}.scw.cloud/eigin-production-contributor/portal",
+        host.region
+    );
+    ensure!(host.repo == expected, "unexpected production registry");
+    Ok(host)
+}
+
+struct ServedRevision {
+    image: String,
+    privacy: String,
+    ready: bool,
+}
+
+impl ServedRevision {
+    fn serves(&self, image: &str) -> bool {
+        self.privacy == "public" && self.image == image && self.ready
+    }
+}
+
+fn serving_revision(host: &Hosting) -> Result<ServedRevision> {
+    let previous = host.scw(&["container", "container", "get", &host.service])?;
+    let old = previous["registry_image"]
+        .as_str()
+        .context("missing previous image")?;
+    let privacy = previous["privacy"]
+        .as_str()
+        .context("missing privacy setting")?;
+    ensure!(
+        matches!(privacy, "public" | "private")
+            && old
+                .strip_prefix(&format!("{}@", host.repo))
+                .is_some_and(valid_digest),
+        "cannot identify a safe rollback target"
+    );
+    Ok(ServedRevision {
+        image: old.to_owned(),
+        privacy: privacy.to_owned(),
+        ready: previous["status"] == "ready",
+    })
+}
+
+fn prepare_jobs(host: &Hosting, image: &str, migrate: bool) -> Result<()> {
+    for id in [&host.migrate, &host.prune] {
+        let job = host.scw(&["jobs", "definition", "get", id])?;
+        ensure!(job["project_id"] == host.project, "unexpected job project");
+    }
+    if migrate {
+        host.update_job(&host.migrate, image)?;
+        let run = host.scw(&["jobs", "definition", "start", &host.migrate, "--wait"])?;
+        ensure!(
+            run["state"] == "succeeded",
+            "migration failed; serving revision unchanged"
+        );
+    }
+    Ok(())
+}
+
+fn switch_verified(
+    host: &Hosting,
+    image: &str,
+    target_brief: &str,
+    previous: &ServedRevision,
+    old_brief: Option<&str>,
+) -> Result<()> {
+    if let Err(err) = host
+        .switch(image, "public")
+        .and_then(|_| verify(target_brief))
+        .and_then(|_| host.update_job(&host.prune, image))
+    {
+        host.switch(&previous.image, &previous.privacy)
+            .context("restore previous service manually; automatic rollback failed")?;
+        host.update_job(&host.prune, &previous.image)?;
+        if let Some(status) = old_brief {
+            verify(status).context("check restored service manually")?;
+        }
+        bail!("release failed; previous service restored: {err}");
+    }
     Ok(())
 }

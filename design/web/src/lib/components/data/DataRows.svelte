@@ -64,8 +64,8 @@
    * object has values. Shown only while closed — once it is open, the content
    * is the answer and the count is in the way.
    */
-  function summary(item: Json): string {
-    const count = Array.isArray(item) ? item.length : Object.keys(item as object).length;
+  function summary(item: Json, entryCount?: number): string {
+    const count = entryCount ?? Object.keys(item as object).length;
     if (Array.isArray(item)) return count === 1 ? "1 item" : `${count} items`;
     return count === 1 ? "1 value" : `${count} values`;
   }
@@ -226,17 +226,21 @@
     {@render leafRow(label, item, path)}
   {:else if isScalarArray(item)}
     <!-- A set of values is one fact, not a branch to walk into. -->
-    {@render leafRow(label, item.map((entry) => formatValue(entry)).join(", "), path)}
+    {@render leafRow(label, item.flatMap((entry) => [formatValue(entry)]).join(", "), path)}
   {:else}
     {@const open = isOpen(path, depth)}
     {@const columns = uniformColumns(item)}
+    {@const entries =
+      !columns && Array.isArray(item) ? item.flatMap((value, index) => [{ value, index }]) : null}
+    {@const entryCount = Array.isArray(item) ? (entries?.length ?? item.length) : undefined}
     <div class="branch">
       <button class="row toggle" type="button" onclick={() => toggle(path, depth)}>
         <span class="caret" class:open aria-hidden="true">
           <Icon name="functional/chevron/right" size={12} />
         </span>
         <span class="t-miniLabel label">{formatLabel(label)}</span>
-        <span class="t-descriptionSmall count" class:hidden={open}>{summary(item)}</span>
+        <span class="t-descriptionSmall count" class:hidden={open}>{summary(item, entryCount)}</span
+        >
       </button>
 
       <div
@@ -251,19 +255,19 @@
           <div class="children" class:flat={!hasBranches(item)}>
             {#if columns && Array.isArray(item)}
               {@render table(columns, item, path)}
-            {:else if Array.isArray(item)}
-              {#each item.slice(0, preview) as entry, index (index)}
-                {@render itemNode(entry, index, path, depth + 1)}
+            {:else if entries}
+              {#each entries.slice(0, preview) as { value, index } (index)}
+                {@render itemNode(value, index, path, depth + 1)}
               {/each}
               {#if expanded.has(path)}
                 {#snippet restItems()}
-                  {#each item.slice(preview) as entry, index (index)}
-                    {@render itemNode(entry, preview + index, path, depth + 1)}
+                  {#each entries.slice(preview) as { value, index } (index)}
+                    {@render itemNode(value, index, path, depth + 1)}
                   {/each}
                 {/snippet}
                 {@render rest(path, restItems)}
               {/if}
-              {@render more(item.length, path)}
+              {@render more(entries.length, path)}
             {:else if isRecord(item)}
               {@const keys = Object.keys(item)}
               {#each keys.slice(0, preview) as key (key)}

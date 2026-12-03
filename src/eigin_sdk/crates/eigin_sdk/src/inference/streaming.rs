@@ -20,6 +20,12 @@ pub(crate) enum OpenFailureDelivery {
     Repeat,
 }
 
+pub(crate) struct StreamPolicy {
+    pub category: &'static str,
+    pub http_failure: HttpFailurePolicy,
+    pub open_failure_delivery: OpenFailureDelivery,
+}
+
 /// Shared HTTP lifecycle for pull-based inference streams.
 pub(crate) struct InferenceStream<P: EventParser> {
     http: Arc<HttpOperation>,
@@ -27,8 +33,7 @@ pub(crate) struct InferenceStream<P: EventParser> {
     cancelled: AtomicBool,
     diagnostics: InferenceDiagnostics,
     model: String,
-    http_failure: HttpFailurePolicy,
-    open_failure_delivery: OpenFailureDelivery,
+    policy: StreamPolicy,
 }
 
 impl<P: EventParser> InferenceStream<P> {
@@ -37,9 +42,7 @@ impl<P: EventParser> InferenceStream<P> {
         request: HttpRequest,
         model: String,
         parser: P,
-        category: &'static str,
-        http_failure: HttpFailurePolicy,
-        open_failure_delivery: OpenFailureDelivery,
+        policy: StreamPolicy,
     ) -> Self {
         Self {
             http,
@@ -52,10 +55,9 @@ impl<P: EventParser> InferenceStream<P> {
                 first_event: true,
             })),
             cancelled: AtomicBool::new(false),
-            diagnostics: InferenceDiagnostics::for_provider("stream", category),
+            diagnostics: InferenceDiagnostics::for_provider("stream", policy.category),
             model,
-            http_failure,
-            open_failure_delivery,
+            policy,
         }
     }
 
@@ -73,6 +75,7 @@ impl<P: EventParser> InferenceStream<P> {
         self.diagnostics.headers(head.status);
         if !(200..300).contains(&head.status) {
             let error = self
+                .policy
                 .http_failure
                 .read(&self.http, head.status, &self.diagnostics)
                 .await;
@@ -105,84 +108,7 @@ impl<P: EventParser> InferenceStream<P> {
     pub async fn next(&self) -> Result<Option<InferenceEvent>, InferenceError> {
         let mut lease = self.lease()?;
         let core = lease.core.as_mut().unwrap();
-        let result = async {
-            if matches!(self.open_failure_delivery, OpenFailureDelivery::Repeat)
-                && !core.opened
-                && let Some(error) = &core.failure
-            {
-                return Err(error.clone());
-            }
-            if core.parser.output().done
-                && core.parser.output().events.is_empty()
-                && core.parser.output().error.is_none()
-            {
-                self.diagnostics.finish("request finished");
-                return Ok(None);
-            }
-            self.ensure_open(core).await?;
-            loop {
-                if self.cancelled.load(Ordering::Acquire) {
-                    return Err(InferenceError::Cancelled);
-                }
-                if let Some(event) = core.parser.output_mut().events.pop_front() {
-                    self.diagnostics.event();
-                    if core.first_event {
-                        self.diagnostics.record(
-                            "first event",
-                            Some(&self.model),
-                            match &event {
-                                InferenceEvent::ContentDelta { text } => Some(text),
-                                _ => None,
-                            },
-                        );
-                        core.first_event = false;
-                    }
-                    if matches!(event, InferenceEvent::Finished { .. }) {
-                        self.diagnostics.finish("request finished");
-                    }
-                    return Ok(Some(event));
-                }
-                if let Some(error) = core.parser.output_mut().error.take() {
-                    core.parser.output_mut().done = true;
-                    return Err(error);
-                }
-                if core.parser.output().done {
-                    self.diagnostics.finish("request finished");
-                    return Ok(None);
-                }
-                if let Some(line) = core.buffer.line()? {
-                    core.parser.line(&line);
-                    if core.parser.output().done || core.parser.output().error.is_some() {
-                        self.http.cancel();
-                    }
-                    continue;
-                }
-                match self.http.read().await {
-                    Ok(Some(chunk)) => {
-                        self.diagnostics.chunk(chunk.len());
-                        core.parser.received_chunk();
-                        core.buffer.push(chunk)?;
-                    }
-                    Ok(None) => {
-                        let remaining = core.buffer.remaining();
-                        if !remaining.is_empty() {
-                            core.parser.line(&remaining);
-                        }
-                        core.parser.eof();
-
-                        self.http.cancel();
-                    }
-                    Err(error) => {
-                        return Err(if core.parser.output().refused {
-                            InferenceError::PolicyStop
-                        } else {
-                            error.into()
-                        });
-                    }
-                }
-            }
-        }
-        .await;
+        let result = self.next_event(core).await;
         lease.completed = true;
         if let Err(error) = &result {
             self.diagnostics.finish("request failed");
@@ -192,6 +118,91 @@ impl<P: EventParser> InferenceStream<P> {
             self.http.cancel();
         }
         result
+    }
+
+    async fn next_event(
+        &self,
+        core: &mut StreamState<P>,
+    ) -> Result<Option<InferenceEvent>, InferenceError> {
+        if let Some(error) = self.repeated_open_failure(core) {
+            return Err(error);
+        }
+        if core.parser.output().is_drained() {
+            self.diagnostics.finish("request finished");
+            return Ok(None);
+        }
+        self.ensure_open(core).await?;
+        loop {
+            if self.cancelled.load(Ordering::Acquire) {
+                return Err(InferenceError::Cancelled);
+            }
+            if let Some(event) = core.parser.output_mut().events.pop_front() {
+                self.record_event(core, &event);
+                return Ok(Some(event));
+            }
+            if let Some(error) = core.parser.output_mut().error.take() {
+                core.parser.output_mut().done = true;
+                return Err(error);
+            }
+            if core.parser.output().done {
+                self.diagnostics.finish("request finished");
+                return Ok(None);
+            }
+            self.read_event_data(core).await?;
+        }
+    }
+
+    fn repeated_open_failure(&self, core: &StreamState<P>) -> Option<InferenceError> {
+        match self.policy.open_failure_delivery {
+            OpenFailureDelivery::Repeat if !core.opened => core.failure.clone(),
+            _ => None,
+        }
+    }
+
+    fn record_event(&self, core: &mut StreamState<P>, event: &InferenceEvent) {
+        self.diagnostics.event();
+        if core.first_event {
+            self.diagnostics.record(
+                "first event",
+                Some(&self.model),
+                match event {
+                    InferenceEvent::ContentDelta { text } => Some(text),
+                    _ => None,
+                },
+            );
+            core.first_event = false;
+        }
+        if matches!(event, InferenceEvent::Finished { .. }) {
+            self.diagnostics.finish("request finished");
+        }
+    }
+
+    async fn read_event_data(&self, core: &mut StreamState<P>) -> Result<(), InferenceError> {
+        if let Some(line) = core.buffer.line()? {
+            core.parser.line(&line);
+            if core.parser.output().done || core.parser.output().error.is_some() {
+                self.http.cancel();
+            }
+            return Ok(());
+        }
+        match self.http.read().await {
+            Ok(Some(chunk)) => {
+                self.diagnostics.chunk(chunk.len());
+                core.parser.received_chunk();
+                core.buffer.push(chunk)
+            }
+            Ok(None) => {
+                let remaining = core.buffer.remaining();
+                if !remaining.is_empty() {
+                    core.parser.line(&remaining);
+                }
+                core.parser.eof();
+                self.http.cancel();
+                Ok(())
+            }
+            Err(_) if core.parser.output().refused => Err(InferenceError::PolicyStop),
+            Err(error) => Err(error.into()),
+        }
     }
 
     /// Stops network work and prevents further event delivery. Safe to repeat.

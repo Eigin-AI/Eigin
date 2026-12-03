@@ -34,6 +34,30 @@ export function validId(value: string) {
   return /^[1-9]\d{0,18}$/.test(value) && BigInt(value) <= 9223372036854775807n;
 }
 
+function validAmount(amount: number) {
+  return Number.isSafeInteger(amount) && amount > 0;
+}
+
+type Funding = {
+  mode: string;
+  currency: string;
+  selectedAmountMinor: number;
+  runnerUpAmountMinor: number;
+};
+
+function validateFunding(contract: Funding) {
+  const valid =
+    ["rehearsal", "production"].includes(contract.mode) &&
+    /^[A-Z]{3}$/.test(contract.currency) &&
+    validAmount(contract.selectedAmountMinor) &&
+    validAmount(contract.runnerUpAmountMinor);
+  if (!valid)
+    throw new SelectionFailure(
+      409,
+      "The frozen funding conditions are invalid. Selection is unavailable.",
+    );
+}
+
 /** Lock the same call row used by submission writes and read its frozen terms. */
 export async function lockedContract(client: PoolClient, slug: string) {
   const result = await client.query(
@@ -56,18 +80,7 @@ export async function lockedContract(client: PoolClient, slug: string) {
       "Selection is available only after the call closes.",
     );
   const contract = row.snapshot;
-  if (
-    !["rehearsal", "production"].includes(contract.mode) ||
-    !/^[A-Z]{3}$/.test(contract.currency) ||
-    !Number.isSafeInteger(contract.selectedAmountMinor) ||
-    contract.selectedAmountMinor <= 0 ||
-    !Number.isSafeInteger(contract.runnerUpAmountMinor) ||
-    contract.runnerUpAmountMinor <= 0
-  )
-    throw new SelectionFailure(
-      409,
-      "The frozen funding conditions are invalid. Selection is unavailable.",
-    );
+  validateFunding(contract);
   if (
     (
       await client.query("SELECT 1 FROM call_selections WHERE call_slug=$1", [

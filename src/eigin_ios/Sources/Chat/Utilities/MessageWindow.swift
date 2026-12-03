@@ -136,13 +136,6 @@ final class MessageWindow {
             while i < messages.count, messages[i].role == "tool" {
                 i += 1
             }
-            // Also check if we're landing on a tool-only assistant that starts a group
-            if i < messages.count, messages[i].role == "assistant",
-               messages[i].content == nil || messages[i].content!.isEmpty,
-               messages[i].toolCalls != nil, !messages[i].toolCalls!.isEmpty
-            {
-                // We're at the start of a tool group — this is fine, include it
-            }
             return i
 
         case .fromEnd:
@@ -153,14 +146,17 @@ final class MessageWindow {
                 i -= 1
             }
             // If we pulled back to a tool-only assistant, exclude it too
-            if i > 0, messages[i - 1].role == "assistant",
-               messages[i - 1].content == nil || messages[i - 1].content!.isEmpty,
-               messages[i - 1].toolCalls != nil, !messages[i - 1].toolCalls!.isEmpty
-            {
+            if i > 0, isToolOnlyAssistant(messages[i - 1]) {
                 i -= 1
             }
             return i
         }
+    }
+
+    private func isToolOnlyAssistant(_ message: ChatMessage) -> Bool {
+        message
+            .role == "assistant" && (message.content?.isEmpty ?? true) &&
+            !(message.toolCalls?.isEmpty ?? true)
     }
 
     /// Safe trim index operating on persisted Message array.
@@ -178,18 +174,9 @@ final class MessageWindow {
 
     func loadInitialWindow() -> [ChatMessage] {
         guard !allPersisted.isEmpty else { return [] }
-        let start = walkBackForBudget(
-            in: allPersisted,
-            from: allPersisted.count,
-            budget: pageBudget
-        )
-        let safeStart = safeTrimIndexPersisted(
-            in: allPersisted,
-            target: start,
-            direction: .fromStart
-        )
-        windowStartIndex = safeStart
-        return Array(allPersisted[safeStart...]).map { $0.toChatMessage() }
+        let start = tailStart()
+        windowStartIndex = start
+        return allPersisted[start...].map { $0.toChatMessage() }
     }
 
     func loadOlderMessages() {
@@ -258,55 +245,36 @@ final class MessageWindow {
         guard windowEnd < allPersisted.count else { return }
         isPaginating = true
 
-        // Walk forward from windowEnd accumulating pageBudget worth of weight
-        var accumulated = 0
-        var contentSeen = 0
-        var batchEnd = windowEnd
-        while batchEnd < allPersisted.count {
-            let cm = allPersisted[batchEnd].toChatMessage()
-            let w = weight(of: cm)
-            if isContentChatMessage(cm) { contentSeen += 1 }
-            accumulated += w
-            batchEnd += 1
-            if accumulated >= pageBudget, contentSeen >= minMessages { break }
-        }
-        // Include any trailing tool messages in the last group
-        while batchEnd < allPersisted.count {
-            let cm = allPersisted[batchEnd].toChatMessage()
-            if cm.role == "tool" {
-                batchEnd += 1
-            } else {
-                break
-            }
-        }
-
+        let batchEnd = newerBatchEnd(from: windowEnd)
         let batch = allPersisted[windowEnd ..< batchEnd].map { $0.toChatMessage() }
         messages.append(contentsOf: batch)
 
         // Trim from head if total weight exceeds maxBudget (respecting minMessages floor).
         // Keep maxBudget worth from the tail so the user's previous scroll position survives.
         if totalWeight(of: messages) > maxBudget, contentCount(in: messages) > minMessages {
-            var accumulated = 0
-            var contentKept = 0
-            var trimTarget = 0
-            for j in stride(from: messages.count - 1, through: 0, by: -1) {
-                accumulated += weight(of: messages[j])
-                if isContentChatMessage(messages[j]) { contentKept += 1 }
-                if accumulated >= maxBudget, contentKept >= minMessages {
-                    trimTarget = j
-                    break
-                }
-            }
-            let safeTrim = safeTrimIndex(in: messages, target: trimTarget, direction: .fromStart)
-            if safeTrim > 0 {
-                messages.removeFirst(safeTrim)
-                windowStartIndex += safeTrim
-            }
+            trimHead(to: maxBudget, fallback: 0)
         }
 
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) {
             self.isPaginating = false
         }
+    }
+
+    private func newerBatchEnd(from start: Int) -> Int {
+        var accumulated = 0
+        var contentSeen = 0
+        var end = start
+        while end < allPersisted.count {
+            let message = allPersisted[end].toChatMessage()
+            if isContentChatMessage(message) { contentSeen += 1 }
+            accumulated += weight(of: message)
+            end += 1
+            if accumulated >= pageBudget, contentSeen >= minMessages { break }
+        }
+        while end < allPersisted.count, allPersisted[end].toChatMessage().role == "tool" {
+            end += 1
+        }
+        return end
     }
 
     /// Trims the head of the window if total render weight exceeds `maxBudget`
@@ -316,14 +284,18 @@ final class MessageWindow {
         guard totalWeight(of: messages) > maxBudget else { return }
         guard contentCount(in: messages) > minMessages else { return }
 
-        // Walk from the end, keeping pageBudget weight (but at least minMessages)
+        trimHead(to: pageBudget, fallback: messages.count)
+    }
+
+    private func trimHead(to budget: Int, fallback: Int) {
+        // Keep the newest messages until both the weight budget and minimum count are met.
         var accumulated = 0
         var contentKept = 0
-        var trimPoint = messages.count
+        var trimPoint = fallback
         for j in stride(from: messages.count - 1, through: 0, by: -1) {
             accumulated += weight(of: messages[j])
             if isContentChatMessage(messages[j]) { contentKept += 1 }
-            if accumulated >= pageBudget, contentKept >= minMessages {
+            if accumulated >= budget, contentKept >= minMessages {
                 trimPoint = j
                 break
             }
@@ -366,17 +338,21 @@ final class MessageWindow {
 
     func snapToBottom() {
         guard isPreloaded else { return }
+        let start = tailStart()
+        messages = allPersisted[start...].map { $0.toChatMessage() }
+        windowStartIndex = start
+    }
+
+    private func tailStart() -> Int {
         let start = walkBackForBudget(
             in: allPersisted,
             from: allPersisted.count,
             budget: pageBudget
         )
-        let safeStart = safeTrimIndexPersisted(
+        return safeTrimIndexPersisted(
             in: allPersisted,
             target: start,
             direction: .fromStart
         )
-        messages = Array(allPersisted[safeStart...]).map { $0.toChatMessage() }
-        windowStartIndex = safeStart
     }
 }

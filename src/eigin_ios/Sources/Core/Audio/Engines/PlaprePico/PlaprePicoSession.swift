@@ -176,17 +176,12 @@ final class PlaprePicoSession: @unchecked Sendable {
                     // Utterance boundary → fade out the held tail and flush
                     // it as the final frame of the previous utterance.
                     if isUtteranceBoundary, let cur = tailUtterance, !pendingTail.isEmpty {
-                        Self.applyFadeOut(&pendingTail, length: pendingTail.count)
+                        Self.applyFade(&pendingTail, length: pendingTail.count, fadingIn: false)
                         framesContinuation.yield(
                             PlaprePicoAudioFrame(samples: pendingTail, utteranceIndex: cur)
                         )
                         pendingTail = []
                     }
-
-                    // True if this is the first chunk we're processing for
-                    // this utterance — i.e. there's no in-utterance tail to
-                    // crossfade against. Drives the leading fade-in.
-                    let isFirstChunkOfUtterance = pendingTail.isEmpty
 
                     var samples = try PlaprePicoInference.runAudioChunk(
                         kanade: manager.kanadeModel,
@@ -196,27 +191,7 @@ final class PlaprePicoSession: @unchecked Sendable {
                     )
                     if cancelled { break }
 
-                    if !pendingTail.isEmpty, samples.count > xfade,
-                       pendingTail.count == xfade
-                    {
-                        // Intra-utterance crossfade: mix pendingTail into the
-                        // start of the new chunk to mask the vocoder's chunk
-                        // boundary discontinuity.
-                        samples.withUnsafeMutableBufferPointer { dst in
-                            pendingTail.withUnsafeBufferPointer { tail in
-                                for i in 0 ..< xfade {
-                                    let fadeOut = Float(xfade - i) / Float(xfade)
-                                    let fadeIn = Float(i) / Float(xfade)
-                                    dst[i] = tail[i] * fadeOut + dst[i] * fadeIn
-                                }
-                            }
-                        }
-                        pendingTail = []
-                    } else if isFirstChunkOfUtterance, samples.count > xfade {
-                        // First chunk of an utterance — fade in to mask any
-                        // vocoder startup transient.
-                        Self.applyFadeIn(&samples, length: xfade)
-                    }
+                    blendChunk(&samples, pendingTail: &pendingTail, crossfadeSamples: xfade)
 
                     // Hold back the new tail for the next chunk (or for an
                     // end-of-utterance fade-out flush).
@@ -236,7 +211,7 @@ final class PlaprePicoSession: @unchecked Sendable {
                 // Final flush at end-of-stream: fade out the trailing tail
                 // of the last utterance so playback ends cleanly.
                 if !pendingTail.isEmpty, let cur = tailUtterance {
-                    Self.applyFadeOut(&pendingTail, length: pendingTail.count)
+                    Self.applyFade(&pendingTail, length: pendingTail.count, fadingIn: false)
                     framesContinuation.yield(
                         PlaprePicoAudioFrame(samples: pendingTail, utteranceIndex: cur)
                     )
@@ -249,27 +224,42 @@ final class PlaprePicoSession: @unchecked Sendable {
         }
     }
 
-    /// Applies a linear fade-in over the first `length` samples of the
-    /// buffer (silent → full volume).
-    private static func applyFadeIn(_ samples: inout [Float], length: Int) {
-        let n = min(length, samples.count)
-        guard n > 0 else { return }
-        samples.withUnsafeMutableBufferPointer { buf in
-            for i in 0 ..< n {
-                buf[i] *= Float(i) / Float(n)
+    private func blendChunk(
+        _ samples: inout [Float],
+        pendingTail: inout [Float],
+        crossfadeSamples xfade: Int
+    ) {
+        if !pendingTail.isEmpty, samples.count > xfade,
+           pendingTail.count == xfade
+        {
+            // Intra-utterance crossfade: mix pendingTail into the
+            // start of the new chunk to mask the vocoder's chunk
+            // boundary discontinuity.
+            samples.withUnsafeMutableBufferPointer { dst in
+                pendingTail.withUnsafeBufferPointer { tail in
+                    for i in 0 ..< xfade {
+                        let fadeOut = Float(xfade - i) / Float(xfade)
+                        let fadeIn = Float(i) / Float(xfade)
+                        dst[i] = tail[i] * fadeOut + dst[i] * fadeIn
+                    }
+                }
             }
+            pendingTail = []
+        } else if pendingTail.isEmpty, samples.count > xfade {
+            // First chunk of an utterance — fade in to mask any
+            // vocoder startup transient.
+            Self.applyFade(&samples, length: xfade, fadingIn: true)
         }
     }
 
-    /// Applies a linear fade-out over the last `length` samples of the
-    /// buffer (full volume → silent).
-    private static func applyFadeOut(_ samples: inout [Float], length: Int) {
+    /// Applies a linear fade to the start or end of the buffer.
+    private static func applyFade(_ samples: inout [Float], length: Int, fadingIn: Bool) {
         let n = min(length, samples.count)
         guard n > 0 else { return }
-        let start = samples.count - n
+        let start = fadingIn ? 0 : samples.count - n
         samples.withUnsafeMutableBufferPointer { buf in
             for i in 0 ..< n {
-                buf[start + i] *= Float(n - i) / Float(n)
+                buf[start + i] *= Float(fadingIn ? i : n - i) / Float(n)
             }
         }
     }
@@ -315,8 +305,25 @@ final class PlaprePicoSession: @unchecked Sendable {
         }
 
         // 4. Sample first generated token from the last prefill step's logits.
-        var nextToken = PlaprePicoInference.sampleFromLogits(scratch.logits)
+        let nextToken = PlaprePicoInference.sampleFromLogits(scratch.logits)
 
+        guard try generateAudioTokens(
+            startingWith: nextToken,
+            state: state,
+            inputLength: inputLen,
+            utteranceIndex: uttIdx
+        ) else { return }
+
+        AppLogger.info("Plapre: decoded utt=\(public: uttIdx)", category: .general)
+    }
+
+    private func generateAudioTokens(
+        startingWith firstToken: Int32,
+        state: MLState,
+        inputLength inputLen: Int,
+        utteranceIndex uttIdx: Int
+    ) throws -> Bool {
+        var nextToken = firstToken
         // 5. Autoregressive decode. Push chunks as they fill — do NOT block on
         // Kanade/Vocoder; that runs on the audio task in parallel.
         let maxTokens = min(
@@ -328,7 +335,7 @@ final class PlaprePicoSession: @unchecked Sendable {
         chunkBuffer.reserveCapacity(PlaprePicoConfig.kanadeChunkSize)
 
         for step in 0 ..< maxTokens {
-            if cancelled { return }
+            if cancelled { return false }
             let pos = inputLen + step
             if nextToken == PlaprePicoConfig.eosToken { break }
             let isAudio =
@@ -364,7 +371,7 @@ final class PlaprePicoSession: @unchecked Sendable {
             )
         }
 
-        AppLogger.info("Plapre: decoded utt=\(public: uttIdx)", category: .general)
+        return true
     }
 }
 #endif

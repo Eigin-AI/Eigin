@@ -142,26 +142,34 @@ extension SpokenTextLocale {
         return englishAddOrdinalSuffix(to: spelled, number: number)
     }
 
+    private static let englishOrdinalEndings: [Int: (cardinal: String, ordinal: String)] = [
+        0: ("y", "ieth"), 1: ("one", "first"), 2: ("two", "second"),
+        3: ("three", "third"), 5: ("five", "fifth"), 8: ("eight", "eighth"), 9: ("nine", "ninth"),
+    ]
+
     private static func englishAddOrdinalSuffix(to spelled: String, number: Int) -> String {
-        let lastDigit = number % 10
-        let lastTwoDigits = number % 100
-
-        if lastTwoDigits >= 11, lastTwoDigits <= 13 {
-            if spelled.hasSuffix("one") { return String(spelled.dropLast(3)) + "eleventh" }
-            if spelled.hasSuffix("two") { return String(spelled.dropLast(3)) + "twelfth" }
-            if spelled.hasSuffix("three") { return String(spelled.dropLast(5)) + "thirteenth" }
+        if (11 ... 13).contains(number % 100), let ending = englishTeenOrdinal(spelled) {
+            return ending
         }
-
-        switch lastDigit {
-        case 1 where spelled.hasSuffix("one"): return String(spelled.dropLast(3)) + "first"
-        case 2 where spelled.hasSuffix("two"): return String(spelled.dropLast(3)) + "second"
-        case 3 where spelled.hasSuffix("three"): return String(spelled.dropLast(5)) + "third"
-        case 5 where spelled.hasSuffix("five"): return String(spelled.dropLast(4)) + "fifth"
-        case 8 where spelled.hasSuffix("eight"): return String(spelled.dropLast(5)) + "eighth"
-        case 9 where spelled.hasSuffix("nine"): return String(spelled.dropLast(4)) + "ninth"
-        case 0 where spelled.hasSuffix("y"): return String(spelled.dropLast(1)) + "ieth"
-        default: return spelled + "th"
+        guard let suffix = englishOrdinalEndings[number % 10],
+              spelled.hasSuffix(suffix.cardinal)
+        else {
+            return spelled + "th"
         }
+        return String(spelled.dropLast(suffix.cardinal.count)) + suffix.ordinal
+    }
+
+    private static func englishTeenOrdinal(_ spelled: String) -> String? {
+        for (cardinal, ordinal) in [
+            ("one", "eleventh"),
+            ("two", "twelfth"),
+            ("three", "thirteenth"),
+        ] {
+            if spelled.hasSuffix(cardinal) {
+                return String(spelled.dropLast(cardinal.count)) + ordinal
+            }
+        }
+        return nil
     }
 
     // MARK: English Year Formatting

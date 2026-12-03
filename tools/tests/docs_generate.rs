@@ -132,8 +132,15 @@ fn secure_file_download_checks_selection_and_bytes() {
             root.join("bin/curl"),
             r#"#!/bin/sh
 set -eu
-for url do :; done
-case "$url" in
+output=
+while [ "$#" -gt 1 ]; do
+  case "$1" in
+    --output) output=$2; shift 2 ;;
+    --header|--proto|--write-out) shift 2 ;;
+    *) shift ;;
+  esac
+done
+case "$1" in
   *secure_files\?per_page=100)
     if [ "$TEST_CASE" = missing ]; then printf '[]'; else
       printf '[{"id":7,"name":"NorthEastCN-Bold.otf"},{"id":99,"name":"unrelated.key"}]'
@@ -141,7 +148,8 @@ case "$url" in
   */7/download)
     if [ "$TEST_CASE" = corrupt ]; then printf 'corrupt'; else printf 'fixture font bytes'; fi ;;
   *) exit 99 ;;
-esac
+esac > "$output"
+printf '200'
 "#,
         )
         .unwrap();

@@ -61,54 +61,35 @@ impl ReasoningCapture {
             }
         };
         for part in incoming {
-            if part.kind != "text" && part.kind != "thinking" {
-                self.invalidate();
-                continue;
-            }
-            if part.kind == "thinking"
-                && part
-                    .thinking
-                    .as_ref()
-                    .is_some_and(|v| v.iter().any(|p| p.kind != "text"))
-            {
-                self.invalidate();
-            }
-            if let Some(last) = self.parts.last_mut() {
-                if last.kind == "thinking" && last.closed == Some(false) {
-                    if part.kind != "thinking" {
-                        self.invalidate();
-                        continue;
-                    }
-                    last.thinking
-                        .get_or_insert_default()
-                        .extend(part.thinking.unwrap_or_default());
-                    if part.closed.is_some() {
-                        last.closed = part.closed;
-                    }
-                    if let Some(signature) = part.signature {
-                        if last.signature.as_ref().is_some_and(|old| old != &signature) {
-                            self.valid = false;
-                        }
-                        last.signature = Some(signature);
-                    }
-                    continue;
-                }
-                if plain && last.kind == "text" && part.kind == "text" {
-                    last.text
-                        .get_or_insert_default()
-                        .push_str(part.text.as_deref().unwrap_or(""));
-                    continue;
-                }
-            }
+            self.append_part(part, plain);
+        }
+    }
+
+    fn append_part(&mut self, part: MistralReasoningPart, plain: bool) {
+        if !matches!(part.kind.as_str(), "text" | "thinking") {
+            self.invalidate();
+            return;
+        }
+        if part.has_non_text_thinking() {
+            self.invalidate();
+        }
+        let Some(last) = self.parts.last_mut() else {
+            self.parts.push(part);
+            return;
+        };
+        if last.is_open_thinking() {
+            self.valid &= last.merge_thinking(part);
+        } else if plain && last.kind == "text" {
+            last.text
+                .get_or_insert_default()
+                .push_str(part.text.as_deref().unwrap_or(""));
+        } else {
             self.parts.push(part);
         }
     }
 
     pub fn completed(&self) -> Option<InferenceReasoningHistory> {
-        if !self.valid
-            || !self.parts.iter().any(|p| p.kind == "thinking")
-            || self.parts.iter().any(|p| p.closed == Some(false))
-        {
+        if !self.valid || !has_completed_thinking(&self.parts) {
             return None;
         }
         let thinking: String = self
@@ -132,4 +113,41 @@ impl ReasoningCapture {
                 + self.parts.len() as i64 * 4,
         })
     }
+}
+
+impl MistralReasoningPart {
+    fn has_non_text_thinking(&self) -> bool {
+        self.kind == "thinking"
+            && self
+                .thinking
+                .iter()
+                .flatten()
+                .any(|part| part.kind != "text")
+    }
+
+    fn is_open_thinking(&self) -> bool {
+        self.kind == "thinking" && self.closed == Some(false)
+    }
+
+    fn merge_thinking(&mut self, part: Self) -> bool {
+        if part.kind != "thinking" {
+            return false;
+        }
+        self.thinking
+            .get_or_insert_default()
+            .extend(part.thinking.unwrap_or_default());
+        if part.closed.is_some() {
+            self.closed = part.closed;
+        }
+        let Some(signature) = part.signature else {
+            return true;
+        };
+        let previous = self.signature.replace(signature);
+        previous.is_none() || previous == self.signature
+    }
+}
+
+fn has_completed_thinking(parts: &[MistralReasoningPart]) -> bool {
+    parts.iter().any(|part| part.kind == "thinking")
+        && parts.iter().all(|part| part.closed != Some(false))
 }

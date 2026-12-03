@@ -350,22 +350,8 @@ final class ChatViewModel {
                 }
             }
             guard existingChat() != nil else { return }
-            let msgs: [ChatMessage]
-            do {
-                if self.window.isPreloaded {
-                    msgs = try await ChatHistorySnapshot.messages(from: self.window.allPersisted)
-                        + [userMessage].compactMap(\.self)
-                } else {
-                    let descriptor = FetchDescriptor<Message>(
-                        predicate: #Predicate<Message> { $0.chat?.id == chatID },
-                        sortBy: [SortDescriptor(\.timestamp)]
-                    )
-                    let persisted = try modelContext.fetch(descriptor)
-                    msgs = persisted.isEmpty ? self.window.messages
-                        : try await ChatHistorySnapshot.messages(from: persisted)
-                        + [userMessage].compactMap(\.self)
-                }
-            } catch { return }
+            guard let msgs = try? await turnMessages(chatID: chatID, userMessage: userMessage)
+            else { return }
             guard activeTurnID == turnID, !Task.isCancelled,
                   existingChat() != nil else { return }
             let initiativeExecution: Bool
@@ -448,37 +434,15 @@ final class ChatViewModel {
                   existingChat() != nil else { return }
             let registry = turn.registry
 
-            // Rebuild tool registry mid-turn when skills are activated.
-            let browseHandler: BrowseHandler? = { [weak self] browsingRequest in
-                guard let self else { return .cancelled }
-                return await chatLoop.requestBrowsing(browsingRequest)
-            }
-            let optionsHandler: OptionsHandler? = { [weak self] optionSet in
-                guard let self else { return .dismissed }
-                return await chatLoop.presentOptions(optionSet)
-            }
-            self.chatLoop.onToolsChanged = { [weak self] in
-                guard let self else { return (tools: registry.definitions, executor: registry) }
-                await turn.skillSession.prepareActiveSkills(agent: agent)
-                let updatedSkills = turn.skillSession.activeSkills
-
-                let updatedRegistry = ToolRegistry.chat(
-                    compact: turn.compactToolRefresh,
-                    spaceID: spaceID, chatID: chatID,
-                    agentID: agent.id,
-                    permissionPolicy: policy,
-                    activeSkills: BundledSkill.alwaysActive
-                        + updatedSkills.filter { !$0.alwaysActive },
-                    skillSession: turn.skillSession,
-                    mcpSkills: turn.skillSession.mcpSkills(context: agent.modelContext),
-                    onBrowse: turn.compactToolRefresh ? nil : browseHandler,
-                    onPresentOptions: optionsHandler,
-                    onConnectCapability: connectHandler,
-                    skillConnectionGate: skillConnectionGate,
+            installToolRefresh(
+                turn: turn, agent: agent, policy: policy,
+                scope: TurnToolScope(
+                    chatID: chatID,
+                    spaceID: spaceID,
                     userMessageID: initiatingUserMessageID
-                )
-                return (tools: updatedRegistry.definitions, executor: updatedRegistry)
-            }
+                ),
+                connect: connectHandler
+            )
 
             do {
                 let produced = try await chatLoop.run(
@@ -495,24 +459,8 @@ final class ChatViewModel {
                     conversationID: chatID,
                     continuationInstruction: continuationInstruction
                 )
-                guard activeTurnID == turnID else { return }
-                try Task.checkCancellation()
-                guard existingChat() != nil else {
-                    chatLoop.abort()
-                    return
-                }
-                // Keep streaming state checkpointable while metadata is encoded off main.
-                let prepared = await prepareMessages(produced)
-                guard activeTurnID == turnID else { return }
-                try Task.checkCancellation()
-                guard existingChat() != nil else {
-                    chatLoop.abort()
-                    return
-                }
-                let completed = chatLoop.completeRound()
-                window.messages.append(contentsOf: completed)
-                window.trimIfNeeded()
-                persistPreparedMessages(prepared)
+                guard let completed = try await commitTurnOutput(produced, turnID: turnID)
+                else { return }
                 initiativeCompleted = completed
                     .contains { $0.role == "assistant" && !($0.content ?? "").isEmpty }
 
@@ -521,21 +469,114 @@ final class ChatViewModel {
                     generateTitle(agent: agent, provider: provider, model: routedModel)
                 }
             } catch {
-                // A stopped predecessor must leave the replacement turn untouched.
-                guard activeTurnID == turnID else { return }
-                if !(Task.isCancelled || error is CancellationError) {
-                    let checkpoint = chatLoop.buildCheckpoint()
-                    if existingChat() != nil {
-                        window.messages.append(contentsOf: checkpoint)
-                        window.trimIfNeeded()
-                        persistMessages(checkpoint)
-                    }
-                    chatError = ConnectionError(from: error)
-                }
-                chatLoop.settle()
-                chatLoop.abort()
+                failTurn(turnID, with: error)
             }
         }
+    }
+
+    private func turnMessages(
+        chatID: UUID,
+        userMessage: ChatMessage?
+    ) async throws -> [ChatMessage] {
+        if window.isPreloaded {
+            return try await ChatHistorySnapshot.messages(from: window.allPersisted) + [userMessage]
+                .compactMap(\.self)
+        }
+        let descriptor = FetchDescriptor<Message>(
+            predicate: #Predicate<Message> { $0.chat?.id == chatID },
+            sortBy: [SortDescriptor(\.timestamp)]
+        )
+        let persisted = try modelContext.fetch(descriptor)
+        return persisted.isEmpty ? window.messages : try await ChatHistorySnapshot
+            .messages(from: persisted) + [userMessage].compactMap(\.self)
+    }
+
+    private struct TurnToolScope {
+        let chatID: UUID
+        let spaceID: UUID?
+        let userMessageID: String?
+    }
+
+    private func installToolRefresh(
+        turn: MessagePipeline.TurnInputs,
+        agent: Agent,
+        policy: AgentPermissionPolicy,
+        scope: TurnToolScope,
+        connect: @escaping ConnectCapabilityHandler
+    ) {
+        let registry = turn.registry
+        // Rebuild tool registry mid-turn when skills are activated.
+        let browseHandler: BrowseHandler? = { [weak self] browsingRequest in
+            guard let self else { return .cancelled }
+            return await chatLoop.requestBrowsing(browsingRequest)
+        }
+        let optionsHandler: OptionsHandler? = { [weak self] optionSet in
+            guard let self else { return .dismissed }
+            return await chatLoop.presentOptions(optionSet)
+        }
+        chatLoop.onToolsChanged = { [weak self] in
+            guard let self else { return (tools: registry.definitions, executor: registry) }
+            await turn.skillSession.prepareActiveSkills(agent: agent)
+            let updatedSkills = turn.skillSession.activeSkills
+
+            let updatedRegistry = ToolRegistry.chat(
+                compact: turn.compactToolRefresh,
+                spaceID: scope.spaceID, chatID: scope.chatID,
+                agentID: agent.id,
+                permissionPolicy: policy,
+                activeSkills: BundledSkill.alwaysActive
+                    + updatedSkills.filter { !$0.alwaysActive },
+                skillSession: turn.skillSession,
+                mcpSkills: turn.skillSession.mcpSkills(context: agent.modelContext),
+                onBrowse: turn.compactToolRefresh ? nil : browseHandler,
+                onPresentOptions: optionsHandler,
+                onConnectCapability: connect,
+                skillConnectionGate: skillConnectionGate,
+                userMessageID: scope.userMessageID
+            )
+            return (tools: updatedRegistry.definitions, executor: updatedRegistry)
+        }
+    }
+
+    private func commitTurnOutput(
+        _ produced: [ChatMessage],
+        turnID: UUID
+    ) async throws -> [ChatMessage]? {
+        guard activeTurnID == turnID else { return nil }
+        try Task.checkCancellation()
+        guard existingChat() != nil else {
+            chatLoop.abort()
+            return nil
+        }
+        // Keep streaming state checkpointable while metadata is encoded off main.
+        let prepared = await prepareMessages(produced)
+        guard activeTurnID == turnID else { return nil }
+        try Task.checkCancellation()
+        guard existingChat() != nil else {
+            chatLoop.abort()
+            return nil
+        }
+        let completed = chatLoop.completeRound()
+        window.messages.append(contentsOf: completed)
+        window.trimIfNeeded()
+        persistPreparedMessages(prepared)
+        return completed
+    }
+
+    private func failTurn(_ turnID: UUID, with error: Error) {
+        // A stopped predecessor must leave the replacement turn untouched.
+        guard activeTurnID == turnID else { return }
+        if !(Task.isCancelled || error is CancellationError) {
+            let checkpoint = chatLoop.buildCheckpoint()
+            if existingChat() != nil {
+                window.messages.append(contentsOf: checkpoint)
+                window.trimIfNeeded()
+                persistMessages(checkpoint)
+            }
+            chatError = ConnectionError(from: error)
+        }
+        chatLoop.settle()
+        chatLoop.abort()
     }
 
     /// Asks the router where this turn should run and applies the answer.

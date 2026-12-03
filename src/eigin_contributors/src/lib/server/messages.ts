@@ -1,12 +1,8 @@
 import { randomUUID } from "node:crypto";
-import type { Pool } from "pg";
+import type { Pool, PoolClient } from "pg";
 import type { User } from "./auth.ts";
 import { isReviewer, ReviewDenied } from "./review.ts";
-import {
-  renderEmail,
-  validMailbox,
-  type Mailer,
-} from "./message-email.ts";
+import { renderEmail, validMailbox, type Mailer } from "./message-email.ts";
 
 export type Message = {
   id: string;
@@ -39,8 +35,7 @@ export class Messages {
     this.mailer = mailer;
   }
   private authorize(user: User | null) {
-    if (!isReviewer(user, this.reviewers))
-      throw new ReviewDenied("Not found");
+    if (!isReviewer(user, this.reviewers)) throw new ReviewDenied("Not found");
   }
   get configured() {
     return !!this.mailer && validMailbox(this.sender);
@@ -91,13 +86,8 @@ export class Messages {
     this.authorize(user);
     const html = renderEmail(subject, markdown);
     const source = await this.audience(user, slug);
-    const audience = source.filter(
-      (address) => !excluded.includes(address),
-    );
-    if (
-      !audience.length ||
-      audience.some((address) => !validMailbox(address))
-    )
+    const audience = source.filter((address) => !excluded.includes(address));
+    if (!audience.length || audience.some((address) => !validMailbox(address)))
       throw new Error(
         "Select at least one recipient with a valid email address.",
       );
@@ -144,15 +134,9 @@ export class Messages {
     );
   }
   /** Send a test only to the reviewer-entered destination. */
-  async test(
-    user: User | null,
-    slug: string,
-    id: string,
-    address: string,
-  ) {
+  async test(user: User | null, slug: string, id: string, address: string) {
     this.authorize(user);
-    if (!this.configured)
-      throw new Error("Email sending is not configured.");
+    if (!this.configured) throw new Error("Email sending is not configured.");
     if (!validMailbox(address))
       throw new Error("Enter a valid test email address.");
     const message = await this.get(slug, id);
@@ -213,39 +197,8 @@ export class Messages {
       await client.query("SELECT pg_advisory_xact_lock(hashtext($1))", [
         `message-call:${slug}`,
       ]);
-      const row = await client.query<Message>(
-        "SELECT * FROM call_messages WHERE id=$1 AND call_slug=$2 FOR UPDATE",
-        [id, slug],
-      );
-      const message = row.rows[0];
-      if (!message?.tested || message.superseded)
-        throw new Error("Send a successful test first.");
-      if (!message.confirmed) {
-        await client.query(
-          "LOCK TABLE submissions, submission_revisions IN SHARE MODE",
-        );
-        const contacts = await client.query(
-          `SELECT DISTINCT lower(trim(r.contact_email)) AS address FROM submissions s JOIN submission_revisions r ON r.id=s.current_revision_id WHERE s.call_slug=$1 ORDER BY address`,
-          [slug],
-        );
-        const current = contacts.rows.map((row) => row.address);
-        if (
-          JSON.stringify(message.source_audience) !==
-          JSON.stringify(current)
-        )
-          throw new Error(
-            "Contacts have changed. Prepare and review a new message.",
-          );
-        for (const address of message.audience)
-          await client.query(
-            "INSERT INTO call_message_deliveries(id,message_id,address) VALUES($1,$2,$3)",
-            [randomUUID(), id, address],
-          );
-        await client.query(
-          "UPDATE call_messages SET confirmed=true WHERE id=$1",
-          [id],
-        );
-      }
+      const message = await this.lockTestedMessage(client, slug, id);
+      if (!message.confirmed) await this.freezeAudience(client, message);
       await client.query("COMMIT");
     } catch (e) {
       await client.query("ROLLBACK");
@@ -253,6 +206,42 @@ export class Messages {
     } finally {
       client.release();
     }
+  }
+  private async lockTestedMessage(
+    client: PoolClient,
+    slug: string,
+    id: string,
+  ): Promise<Message> {
+    const row = await client.query<Message>(
+      "SELECT * FROM call_messages WHERE id=$1 AND call_slug=$2 FOR UPDATE",
+      [id, slug],
+    );
+    const message = row.rows[0];
+    if (!message?.tested || message.superseded)
+      throw new Error("Send a successful test first.");
+    return message;
+  }
+  private async freezeAudience(client: PoolClient, message: Message) {
+    await client.query(
+      "LOCK TABLE submissions, submission_revisions IN SHARE MODE",
+    );
+    const contacts = await client.query(
+      `SELECT DISTINCT lower(trim(r.contact_email)) AS address FROM submissions s JOIN submission_revisions r ON r.id=s.current_revision_id WHERE s.call_slug=$1 ORDER BY address`,
+      [message.call_slug],
+    );
+    const current = contacts.rows.map((row) => row.address);
+    if (JSON.stringify(message.source_audience) !== JSON.stringify(current))
+      throw new Error(
+        "Contacts have changed. Prepare and review a new message.",
+      );
+    for (const address of message.audience)
+      await client.query(
+        "INSERT INTO call_message_deliveries(id,message_id,address) VALUES($1,$2,$3)",
+        [randomUUID(), message.id, address],
+      );
+    await client.query("UPDATE call_messages SET confirmed=true WHERE id=$1", [
+      message.id,
+    ]);
   }
   private async submit(message: Message, id: string, address: string) {
     let result;
@@ -270,8 +259,7 @@ export class Messages {
   /** Claim and submit one recipient per request, keeping requests bounded. */
   async next(user: User | null, slug: string, id: string, retry = false) {
     this.authorize(user);
-    if (!this.configured)
-      throw new Error("Email sending is not configured.");
+    if (!this.configured) throw new Error("Email sending is not configured.");
     const message = await this.get(slug, id);
     if (!message.confirmed) throw new Error("Confirm this message first.");
     const result = await this.pool.query(

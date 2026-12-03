@@ -1,6 +1,6 @@
 use std::collections::{HashMap, HashSet};
 
-use crate::knowledge::AuthorizedKnowledgeSnapshot;
+use crate::knowledge::{AuthorizedKnowledgeSnapshot, KnowledgeEntity};
 use crate::prompts::catalog::PromptCatalogError;
 use crate::system_hints::sections::knowledge::{
     HintKnowledgeEntry, build_entry, canonical, qualified_id,
@@ -49,56 +49,50 @@ impl KnowledgeHintState {
         fresh: Vec<HintKnowledgeEntry>,
         profile: SystemHintProfile,
     ) -> Result<Option<String>, PromptCatalogError> {
+        let expired = expired_ids(snapshot);
+        self.revalidate(snapshot, &expired);
+        if user_text.is_none_or(str::is_empty) {
+            return Ok(None);
+        }
+        self.update_retention(snapshot, fresh, &expired);
+        self.render_retained(profile)
+    }
+
+    fn revalidate(&mut self, snapshot: &AuthorizedKnowledgeSnapshot, expired: &HashSet<String>) {
         if self.scope.as_deref() != Some(&snapshot.scope) {
             self.retained.clear();
             self.scope = Some(snapshot.scope.clone());
         }
         let access_changed = self.access_revision.as_deref() != Some(&snapshot.access_revision);
         self.access_revision = Some(snapshot.access_revision.clone());
-        let expired: HashSet<_> = snapshot
-            .metadata
-            .iter()
-            .filter(|entry| entry.memory.expired)
-            .map(|entry| canonical(&entry.qualified_id))
-            .collect();
         self.retained.retain(|id, retained| {
             if expired.contains(id) {
                 return false;
             }
-            let Some(entity) = snapshot.workspace.get_entity(
-                retained.entry.entity_type.clone(),
-                retained
-                    .entry
-                    .qualified_id
-                    .strip_prefix(&format!("{}.", retained.entry.entity_type))
-                    .unwrap_or(&retained.entry.qualified_id)
-                    .to_owned(),
-            ) else {
+            let Some(entity) = lookup(snapshot, &retained.entry) else {
                 return false;
             };
             if access_changed {
                 retained.entry =
-                    build_entry(&entity, retained.entry.score, &snapshot.workspace, &expired);
+                    build_entry(&entity, retained.entry.score, &snapshot.workspace, expired);
             }
             true
         });
-        if user_text.is_none_or(str::is_empty) {
-            return Ok(None);
-        }
+    }
+
+    fn update_retention(
+        &mut self,
+        snapshot: &AuthorizedKnowledgeSnapshot,
+        fresh: Vec<HintKnowledgeEntry>,
+        expired: &HashSet<String>,
+    ) {
         let mut fresh_ids = HashSet::new();
         for entry in fresh {
             let id = canonical(&entry.qualified_id);
             if expired.contains(&id) {
                 continue;
             }
-            let Some(entity) = snapshot.workspace.get_entity(
-                entry.entity_type.clone(),
-                entry
-                    .qualified_id
-                    .strip_prefix(&format!("{}.", entry.entity_type))
-                    .unwrap_or(&entry.qualified_id)
-                    .to_owned(),
-            ) else {
+            let Some(entity) = lookup(snapshot, &entry) else {
                 continue;
             };
             if canonical(&qualified_id(&entity)) != id {
@@ -108,7 +102,7 @@ impl KnowledgeHintState {
             self.retained.insert(
                 id,
                 RetainedEntry {
-                    entry: build_entry(&entity, entry.score, &snapshot.workspace, &expired),
+                    entry: build_entry(&entity, entry.score, &snapshot.workspace, expired),
                     stale_turns: 0,
                 },
             );
@@ -119,6 +113,12 @@ impl KnowledgeHintState {
             }
             retained.stale_turns <= 2
         });
+    }
+
+    fn render_retained(
+        &self,
+        profile: SystemHintProfile,
+    ) -> Result<Option<String>, PromptCatalogError> {
         let mut selected: Vec<_> = self.retained.values().collect();
         selected.sort_by(|a, b| {
             a.stale_turns
@@ -139,18 +139,46 @@ impl KnowledgeHintState {
                     .join("\n"),
             ));
         }
-        let mut lines = vec![];
-        for retained in selected {
-            let entry = &retained.entry;
-            lines.push(format!("- **{}** — {}", entry.qualified_id, entry.summary));
-            if !entry.relationships.is_empty() {
-                let mut line = format!("  - Related: {}", entry.relationships.join(", "));
-                if entry.more_relationships > 0 {
-                    line.push_str(&format!(" (+{} more)", entry.more_relationships));
-                }
-                lines.push(line);
-            }
-        }
+        let lines: Vec<_> = selected
+            .into_iter()
+            .flat_map(|retained| entry_lines(&retained.entry))
+            .collect();
         render("relevant_knowledge", &[("entries", &lines.join("\n"))]).map(Some)
     }
+}
+
+fn expired_ids(snapshot: &AuthorizedKnowledgeSnapshot) -> HashSet<String> {
+    snapshot
+        .metadata
+        .iter()
+        .filter(|entry| entry.memory.expired)
+        .map(|entry| canonical(&entry.qualified_id))
+        .collect()
+}
+
+fn lookup(
+    snapshot: &AuthorizedKnowledgeSnapshot,
+    entry: &HintKnowledgeEntry,
+) -> Option<KnowledgeEntity> {
+    let prefix = format!("{}.", entry.entity_type);
+    let id = entry
+        .qualified_id
+        .strip_prefix(&prefix)
+        .unwrap_or(&entry.qualified_id);
+    snapshot
+        .workspace
+        .get_entity(entry.entity_type.clone(), id.to_owned())
+}
+
+fn entry_lines(entry: &HintKnowledgeEntry) -> Vec<String> {
+    let mut lines = vec![format!("- **{}** — {}", entry.qualified_id, entry.summary)];
+    if entry.relationships.is_empty() {
+        return lines;
+    }
+    let mut line = format!("  - Related: {}", entry.relationships.join(", "));
+    if entry.more_relationships > 0 {
+        line.push_str(&format!(" (+{} more)", entry.more_relationships));
+    }
+    lines.push(line);
+    lines
 }

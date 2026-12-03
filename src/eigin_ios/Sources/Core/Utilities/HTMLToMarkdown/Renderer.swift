@@ -15,50 +15,45 @@ struct Renderer {
         var blocks: [String] = []
         var pendingText: [String] = []
 
-        for node in nodes {
-            if isTextNode(node) {
-                let text = textContent(of: node)
-                if !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-                    pendingText.append(text)
-                }
-                continue
-            }
-            guard let element = node as? Element else { continue }
-            // Inline containers that hold block content (span > table) must
-            // render as containers, or the tables flatten to plain text.
-            if isBlockElement(element) || Renderer.containsBlockElement(element) {
-                if !pendingText.isEmpty {
-                    blocks.append(Whitespace.collapse(pendingText.joined(separator: " ")))
-                    pendingText = []
-                }
-                if let block = renderBlock(element) {
-                    blocks.append(block)
-                }
-            } else {
-                // Inline content floating directly in a block container.
-                if let inline = renderInlineNode(element) {
-                    pendingText.append(inline)
-                }
-            }
+        func flushPendingText() {
+            guard !pendingText.isEmpty else { return }
+            blocks.append(Whitespace.collapse(pendingText.joined(separator: " ")))
+            pendingText.removeAll(keepingCapacity: true)
         }
 
-        if !pendingText.isEmpty {
-            blocks.append(Whitespace.collapse(pendingText.joined(separator: " ")))
+        for node in nodes {
+            if let element = node as? Element, rendersAsBlock(element) {
+                flushPendingText()
+                if let block = renderBlock(element) { blocks.append(block) }
+            } else if let inline = renderLooseInline(node) {
+                pendingText.append(inline)
+            }
         }
+        flushPendingText()
         return blocks
+    }
+
+    private func renderLooseInline(_ node: Node) -> String? {
+        if let element = node as? Element { return renderInlineNode(element) }
+        return nonblankText(of: node)
+    }
+
+    private func nonblankText(of node: Node) -> String? {
+        guard isTextNode(node) else { return nil }
+        let text = textContent(of: node)
+        return text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? nil : text
+    }
+
+    private func rendersAsBlock(_ element: Element) -> Bool {
+        // Inline containers with block descendants must keep their block layout.
+        isBlockElement(element) || Renderer.containsBlockElement(element)
     }
 
     /// Render one block-level element, or nil if it produces no output.
     func renderBlock(_ element: Element) -> String? {
         switch element.tagName().lowercased() {
         case "h1", "h2", "h3", "h4", "h5", "h6":
-            let level = Int(element.tagName().suffix(1)) ?? 1
-            // Tag soup can leave a heading holding paragraphs — render the
-            // heading marker on the first block and keep the rest separate.
-            var childBlocks = renderBlocks(element.getChildNodes())
-            guard !childBlocks.isEmpty else { return nil }
-            childBlocks[0] = String(repeating: "#", count: min(level, 6)) + " " + childBlocks[0]
-            return childBlocks.joined(separator: "\n\n")
+            return renderHeading(element)
 
         case "p":
             let text = renderInlineParagraph(element)
@@ -68,13 +63,7 @@ struct Renderer {
             return renderList(element, ordered: element.tagName() == "ol", indent: "")
 
         case "blockquote":
-            let inner = renderBlocks(element.getChildNodes())
-            guard !inner.isEmpty else { return nil }
-            return inner
-                .joined(separator: "\n\n")
-                .split(separator: "\n", omittingEmptySubsequences: false)
-                .map { $0.isEmpty ? ">" : "> " + $0 }
-                .joined(separator: "\n")
+            return renderQuote(element)
 
         case "pre":
             return renderPreformatted(element)
@@ -82,20 +71,40 @@ struct Renderer {
         case "table":
             return TableRenderer(baseURL: baseURL).render(element)
 
-        case "hr":
-            return "---"
-
-        case "dl":
-            return renderDefinitionList(element)
-
-        case "br":
-            return nil
-
         default:
-            // Containers (div, article, section, header, figure…) render children.
+            return renderContainerOrSeparator(element)
+        }
+    }
+
+    private func renderContainerOrSeparator(_ element: Element) -> String? {
+        switch element.tagName().lowercased() {
+        case "hr": return "---"
+        case "br": return nil
+        case "dl": return renderDefinitionList(element)
+        default:
             let inner = renderBlocks(element.getChildNodes())
             return inner.isEmpty ? nil : inner.joined(separator: "\n\n")
         }
+    }
+
+    private func renderHeading(_ element: Element) -> String? {
+        let level = Int(element.tagName().suffix(1)) ?? 1
+        // Tag soup can leave a heading holding paragraphs — render the
+        // heading marker on the first block and keep the rest separate.
+        var childBlocks = renderBlocks(element.getChildNodes())
+        guard !childBlocks.isEmpty else { return nil }
+        childBlocks[0] = String(repeating: "#", count: min(level, 6)) + " " + childBlocks[0]
+        return childBlocks.joined(separator: "\n\n")
+    }
+
+    private func renderQuote(_ element: Element) -> String? {
+        let inner = renderBlocks(element.getChildNodes())
+        guard !inner.isEmpty else { return nil }
+        return inner
+            .joined(separator: "\n\n")
+            .split(separator: "\n", omittingEmptySubsequences: false)
+            .map { $0.isEmpty ? ">" : "> " + $0 }
+            .joined(separator: "\n")
     }
 
     // MARK: - Lists
@@ -108,40 +117,29 @@ struct Renderer {
         for child in list.getChildNodes() {
             guard let li = child as? Element, li.tagName().lowercased() == "li" else { continue }
 
-            var marker = ordered ? "\(index). " : "- "
-            let checkbox = firstCheckbox(li)
-            // Site-drawn box glyphs mean the checkbox is decorative — skip the
-            // task marker to avoid "- [ ] ▢ text".
-            let decorativeBox = hasBoxGlyph(li)
-            if checkbox != nil, !decorativeBox {
-                marker += isChecked(checkbox!) ? "[x] " : "[ ] "
-            }
+            let marker = listMarker(li, ordered: ordered, index: index)
             index += 1
-
             let (content, nested) = renderListItem(li, indent: indent + "  ")
-
-            // Menu items with no content are pure noise — drop them, but keep
-            // their nested lists (promoted as-is when the marker line is empty).
-            if content.isEmpty {
-                if !nested.isEmpty {
-                    lines.append(nested)
-                }
-                continue
+            if !content.isEmpty {
+                lines.append(indentListItem(marker + content, indent: indent))
             }
-
-            let itemLines = (marker + content).split(
-                separator: "\n",
-                omittingEmptySubsequences: false
-            )
-            lines.append(itemLines.enumerated().map { position, line in
-                position == 0 ? indent + line : indent + "  " + line
-            }.joined(separator: "\n"))
-
-            if !nested.isEmpty {
-                lines.append(nested)
-            }
+            if !nested.isEmpty { lines.append(nested) }
         }
         return lines.joined(separator: "\n")
+    }
+
+    private func listMarker(_ item: Element, ordered: Bool, index: Int) -> String {
+        let marker = ordered ? "\(index). " : "- "
+        // An existing checkbox glyph means the input is decorative.
+        guard let checkbox = firstCheckbox(item), !hasBoxGlyph(item) else { return marker }
+        return marker + (isChecked(checkbox) ? "[x] " : "[ ] ")
+    }
+
+    private func indentListItem(_ content: String, indent: String) -> String {
+        content.split(separator: "\n", omittingEmptySubsequences: false)
+            .enumerated().map { position, line in
+                position == 0 ? indent + line : indent + "  " + line
+            }.joined(separator: "\n")
     }
 
     /// Render one `<li>`: inline content plus nested blocks that keep list indentation.
@@ -150,38 +148,40 @@ struct Renderer {
         var nestedBlocks: [String] = []
 
         for child in li.getChildNodes() {
-            if isTextNode(child) {
-                let text = textContent(of: child)
-                if !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-                    inlineParts.append(text)
-                }
-            } else if let element = child as? Element {
-                if element.tagName().lowercased() == "ul" || element.tagName()
-                    .lowercased() == "ol"
-                {
-                    let nested = renderList(
-                        element,
-                        ordered: element.tagName() == "ol",
-                        indent: indent + "  "
-                    )
-                    if !nested.isEmpty { nestedBlocks.append(nested) }
-                } else if isBlockElement(element), element.tagName().lowercased() != "p" {
-                    // Route through renderBlock so tables, code fences, etc.
-                    // keep their dedicated rendering inside list items.
-                    if let block = renderBlock(element) {
-                        nestedBlocks.append(block)
-                    }
-                } else if isBlockElement(element) {
-                    // A <p> inside a list item joins the item's primary line.
-                    inlineParts.append(renderInlineParagraph(element))
-                } else if let inline = renderInlineNode(element) {
-                    inlineParts.append(inline)
-                }
+            switch listItemPart(child, indent: indent) {
+            case .inline(let text): inlineParts.append(text)
+            case .nested(let block): nestedBlocks.append(block)
+            case nil: break
             }
         }
 
         let content = Whitespace.collapse(inlineParts.joined(separator: " "))
         return (content, nestedBlocks.joined(separator: "\n"))
+    }
+
+    private enum ListItemPart {
+        case inline(String)
+        case nested(String)
+    }
+
+    private func listItemPart(_ child: Node, indent: String) -> ListItemPart? {
+        guard let element = child as? Element else {
+            return nonblankText(of: child).map(ListItemPart.inline)
+        }
+        let tag = element.tagName().lowercased()
+        if tag == "ul" || tag == "ol" {
+            let nested = renderList(
+                element,
+                ordered: element.tagName() == "ol",
+                indent: indent + "  "
+            )
+            return nested.isEmpty ? nil : .nested(nested)
+        }
+        if isBlockElement(element) {
+            if tag == "p" { return .inline(renderInlineParagraph(element)) }
+            return renderBlock(element).map(ListItemPart.nested)
+        }
+        return renderInlineNode(element).map(ListItemPart.inline)
     }
 
     func isTaskItem(_ li: Element) -> Bool {
@@ -246,21 +246,22 @@ struct Renderer {
     }
 
     func renderDefinitionList(_ dl: Element) -> String? {
-        var blocks: [String] = []
-
-        for child in dl.getChildNodes() {
-            guard let element = child as? Element else { continue }
-            switch element.tagName().lowercased() {
-            case "dt":
-                let text = Whitespace.collapse(renderInlineChildren(element))
-                if !text.isEmpty { blocks.append("**" + text + "**") }
-            case "dd":
-                let text = renderInlineParagraph(element)
-                if !text.isEmpty { blocks.append(": " + text) }
-            default:
-                break
-            }
+        let blocks = dl.getChildNodes().compactMap { node in
+            (node as? Element).flatMap(renderDefinitionPart)
         }
         return blocks.isEmpty ? nil : blocks.joined(separator: "\n")
+    }
+
+    private func renderDefinitionPart(_ element: Element) -> String? {
+        switch element.tagName().lowercased() {
+        case "dt":
+            let text = Whitespace.collapse(renderInlineChildren(element))
+            return text.isEmpty ? nil : "**" + text + "**"
+        case "dd":
+            let text = renderInlineParagraph(element)
+            return text.isEmpty ? nil : ": " + text
+        default:
+            return nil
+        }
     }
 }

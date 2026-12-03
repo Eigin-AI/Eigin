@@ -110,40 +110,12 @@ enum BackgroundPromptService {
         let promptIntents = mode == .reflection ? [] : await (try? intentService.activeIntents(
             agentID: agent.id, limit: mode == .preparation ? Int.max : 5, accessPolicy: accessPolicy
         )) ?? []
-        let upcomingInitiatives: [String]
-        if mode == .preparation {
-            let intents = (try? context.fetch(FetchDescriptor<Intent>())) ?? []
-            let agreements = (try? context.fetch(FetchDescriptor<IntentInitiative>())) ?? []
-            let upcoming = agreements.compactMap { agreement -> (Date, String)? in
-                guard agreement.enabled,
-                      let intent = intents.first(where: { $0.id == agreement.intentID }),
-                      intent.agentID == agent.id, intent.intentStatus == .active,
-                      accessPolicy.canAccess(itemSpaceID: intent.spaceID),
-                      let schedule = intent.schedules
-                      .first(where: { $0.id == agreement.scheduleID }),
-                      let date = schedule.nextOccurrence(onOrAfter: .now),
-                      date < Date.now.addingTimeInterval(7 * 86400) else { return nil }
-                return (
-                    date,
-                    "\(date.ISO8601Format()) intent \(intent.id): \(String(agreement.instructions.prefix(400)))"
-                )
-            }.sorted { $0.0 < $1.0 }
-            upcomingInitiatives = upcoming.map(\.1)
-        } else { upcomingInitiatives = [] }
-
-        // Fetch recent notifications so the agent doesn't repeat itself.
-        let recentRequestDescriptor = FetchDescriptor<AgentInitiativeRequest>(
-            predicate: #Predicate { $0.agentID == agentID },
-            sortBy: [SortDescriptor(\AgentInitiativeRequest.createdAt, order: .reverse)]
-        )
-        let recentNotifications: [NotificationSnapshot] =
-            ((try? context.fetch(recentRequestDescriptor)) ?? [])
-                .prefix(3)
-                .map { NotificationSnapshot(
-                    title: $0.title ?? "",
-                    message: $0.message,
-                    createdAt: $0.createdAt
-                ) }
+        let upcoming = mode == .preparation ? upcomingInitiatives(
+            context: context,
+            agentID: agent.id,
+            accessPolicy: accessPolicy
+        ) : []
+        let recent = recentNotifications(context: context, agentID: agentID)
 
         AppLogger.info(
             "Selected background mode: \(public: mode.rawValue)",
@@ -182,9 +154,9 @@ enum BackgroundPromptService {
             agent: agent,
             proactivity: proactivity,
             activeIntents: promptIntents,
-            recentNotifications: mode == .reflection ? [] : recentNotifications,
+            recentNotifications: mode == .reflection ? [] : recent,
             mode: mode,
-            upcomingInitiatives: upcomingInitiatives,
+            upcomingInitiatives: upcoming,
             additionalContext: additionalContext
         )
 
@@ -260,7 +232,82 @@ enum BackgroundPromptService {
             category: .backgroundPrompt
         )
 
-        // Process the signal.
+        return processSignal(signalBox, agent: agent, mode: mode, transcript: RunTranscript(
+            systemPrompt: systemPrompt, apiMessages: apiMessages, produced: produced,
+            rounds: rounds,
+            sink: transcriptSink
+        ))
+    }
+
+    private static func upcomingInitiatives(
+        context: ModelContext,
+        agentID: UUID,
+        accessPolicy: SpaceAccessPolicy
+    ) -> [String] {
+        let intents = (try? context.fetch(FetchDescriptor<Intent>())) ?? []
+        let agreements = (try? context.fetch(FetchDescriptor<IntentInitiative>())) ?? []
+        let upcoming = agreements.compactMap { agreement -> (Date, String)? in
+            guard agreement.enabled,
+                  let intent = intents.first(where: { $0.id == agreement.intentID }),
+                  intent.agentID == agentID, intent.intentStatus == .active,
+                  accessPolicy.canAccess(itemSpaceID: intent.spaceID),
+                  let schedule = intent.schedules
+                  .first(where: { $0.id == agreement.scheduleID }),
+                  let date = schedule.nextOccurrence(onOrAfter: .now),
+                  date < Date.now.addingTimeInterval(7 * 86400) else { return nil }
+            return (
+                date,
+                "\(date.ISO8601Format()) intent \(intent.id): \(String(agreement.instructions.prefix(400)))"
+            )
+        }.sorted { $0.0 < $1.0 }
+        return upcoming.map(\.1)
+    }
+
+    private static func recentNotifications(
+        context: ModelContext,
+        agentID: UUID
+    ) -> [NotificationSnapshot] {
+        // Fetch recent notifications so the agent doesn't repeat itself.
+        let recentRequestDescriptor = FetchDescriptor<AgentInitiativeRequest>(
+            predicate: #Predicate { $0.agentID == agentID },
+            sortBy: [SortDescriptor(\AgentInitiativeRequest.createdAt, order: .reverse)]
+        )
+        return
+            ((try? context.fetch(recentRequestDescriptor)) ?? [])
+                .prefix(3)
+                .map { NotificationSnapshot(
+                    title: $0.title ?? "",
+                    message: $0.message,
+                    createdAt: $0.createdAt
+                ) }
+    }
+
+    private struct RunTranscript {
+        let systemPrompt: String
+        let apiMessages: [ChatMessage]
+        let produced: [ChatMessage]
+        let rounds: Int
+        let sink: any BackgroundPromptTranscriptSink
+
+        func store(signal: String, reason: String) {
+            sink.store(
+                systemPrompt: systemPrompt,
+                apiMessages: apiMessages,
+                producedMessages: produced,
+                rounds: rounds,
+                signal: signal,
+                reason: reason
+            )
+        }
+    }
+
+    private static func processSignal(
+        _ signalBox: BackgroundSignalBox,
+        agent: Agent,
+        mode: BackgroundRunMode,
+        transcript: RunTranscript
+    ) -> Result {
+        let rounds = transcript.rounds
         let signal = signalBox.value
         guard case .notify(let title, let message, let summary, let deliverAt) = signal else {
             let reason = if rounds >= 30 {
@@ -272,11 +319,7 @@ enum BackgroundPromptService {
             }
             AppLogger.info("\(public: reason)", category: .backgroundPrompt)
 
-            transcriptSink.store(
-                systemPrompt: systemPrompt,
-                apiMessages: apiMessages,
-                producedMessages: produced,
-                rounds: rounds,
+            transcript.store(
                 signal: "silent (\(mode.rawValue))",
                 reason: reason
             )
@@ -289,11 +332,7 @@ enum BackgroundPromptService {
             category: .backgroundPrompt
         )
 
-        transcriptSink.store(
-            systemPrompt: systemPrompt,
-            apiMessages: apiMessages,
-            producedMessages: produced,
-            rounds: rounds,
+        transcript.store(
             signal: "notify (\(mode.rawValue)): \(title)",
             reason: "Agent chose to notify"
         )

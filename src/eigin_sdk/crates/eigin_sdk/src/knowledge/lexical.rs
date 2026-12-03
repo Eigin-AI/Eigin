@@ -85,43 +85,57 @@ impl LexicalQuery {
         let short_tokens = words(short);
         let mut identity_phrase = phrase(&short_tokens, tokens);
         let mut all_tokens: HashSet<String> = short_tokens.into_iter().collect();
-        for field in &entity.fields {
-            let mut values = Vec::new();
-            text_values(&field.value, &mut values);
-            for value in values {
-                let words = words(value);
-                if field.name == "name" || field.name == "title" {
-                    if words == *tokens {
-                        return EXACT_NAME_SCORE;
-                    }
-                    identity_phrase |= phrase(&words, tokens);
+        for (is_identity, words) in field_words(entity) {
+            if is_identity {
+                if words == *tokens {
+                    return EXACT_NAME_SCORE;
                 }
-                all_tokens.extend(words);
+                identity_phrase |= phrase(&words, tokens);
             }
+            all_tokens.extend(words);
         }
         if identity_phrase {
-            return IDENTITY_PHRASE_SCORE;
+            IDENTITY_PHRASE_SCORE
+        } else {
+            self.coverage_score(&all_tokens)
         }
-        if tokens.iter().all(|token| all_tokens.contains(token)) {
+    }
+
+    fn coverage_score(&self, all_tokens: &HashSet<String>) -> f64 {
+        if self.tokens.iter().all(|token| all_tokens.contains(token)) {
             return FULL_COVERAGE_SCORE;
         }
-        let matched = tokens
+        let matched = self
+            .tokens
             .iter()
             .filter(|token| {
                 all_tokens.contains(*token)
                     || (token.graphemes(true).count() >= MIN_PREFIX_GRAPHEMES
-                        && all_tokens.iter().any(|word| {
-                            word.graphemes(true).count() >= MIN_PREFIX_GRAPHEMES
-                                && (word.starts_with(token.as_str()) || token.starts_with(word))
-                        }))
+                        && all_tokens.iter().any(|word| prefix_match(token, word)))
             })
             .count();
-        if matched == tokens.len() {
+        if matched == self.tokens.len() {
             PREFIX_COVERAGE_SCORE
         } else {
-            PARTIAL_COVERAGE_SCORE * matched as f64 / tokens.len() as f64
+            PARTIAL_COVERAGE_SCORE * matched as f64 / self.tokens.len() as f64
         }
     }
+}
+
+fn field_words(entity: &KnowledgeEntity) -> impl Iterator<Item = (bool, Vec<String>)> + '_ {
+    entity.fields.iter().flat_map(|field| {
+        let is_identity = matches!(field.name.as_str(), "name" | "title");
+        let mut values = Vec::new();
+        text_values(&field.value, &mut values);
+        values
+            .into_iter()
+            .map(move |value| (is_identity, words(value)))
+    })
+}
+
+fn prefix_match(token: &str, word: &str) -> bool {
+    word.graphemes(true).count() >= MIN_PREFIX_GRAPHEMES
+        && (word.starts_with(token) || token.starts_with(word))
 }
 
 /// Scores lexical evidence without embedding or memory history.

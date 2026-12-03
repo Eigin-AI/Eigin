@@ -1,5 +1,5 @@
 use super::super::{
-    streaming::{HttpFailurePolicy, InferenceStream, OpenFailureDelivery},
+    streaming::{HttpFailurePolicy, InferenceStream, OpenFailureDelivery, StreamPolicy},
     types::*,
 };
 use super::adapters::Adapter;
@@ -27,14 +27,16 @@ impl OpenAiCompatibleStream {
                 request,
                 input.model,
                 parser,
-                "inference.openai-compatible",
-                HttpFailurePolicy {
-                    completed_line_character_limit: None,
-                    body_limit: 2000,
-                    retain_partial_body: false,
-                    normalize: |status, body| InferenceError::Http { status, body },
+                StreamPolicy {
+                    category: "inference.openai-compatible",
+                    http_failure: HttpFailurePolicy {
+                        completed_line_character_limit: None,
+                        body_limit: 2000,
+                        retain_partial_body: false,
+                        normalize: |status, body| InferenceError::Http { status, body },
+                    },
+                    open_failure_delivery: OpenFailureDelivery::Once,
                 },
-                OpenFailureDelivery::Once,
             ),
         })
     }

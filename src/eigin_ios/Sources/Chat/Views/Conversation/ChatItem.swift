@@ -63,13 +63,7 @@ extension ChatItem {
             uniquingKeysWith: { a, _ in a }
         )
 
-        // Build a lookup of tool results from role:"tool" messages.
-        var toolResults: [String: String] = [:]
-        for message in messages where message.role == "tool" {
-            if let callID = message.toolCallID, let content = message.content {
-                toolResults[callID] = content
-            }
-        }
+        let toolResults = resultLookup(messages)
 
         func flushTools() {
             guard !pendingTools.isEmpty else { return }
@@ -81,68 +75,28 @@ extension ChatItem {
         for message in messages {
             switch message.role {
             case "assistant":
-                // Render text content before tool calls so prose appears above
-                // the tool group in the feed (matching the model's output order).
-                if let content = message.content,
-                   !content.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
-                {
+                if let prose = assistantProse(message) {
                     flushTools()
-                    items.append(.message(
-                        id: "msg-\(message.localID)",
-                        role: "assistant",
-                        content: content
-                    ))
+                    items.append(prose)
                 }
-                if let toolCalls = message.toolCalls, !toolCalls.isEmpty {
-                    // Only start a new group if there isn't one accumulating.
-                    // This merges consecutive tool-only rounds into one visual group,
-                    // so a multi-round tool chain without prose appears as a single block.
-                    if pendingGroupID == nil {
-                        pendingGroupID = "tools-\(toolCalls[0].id)"
-                    }
-                    for call in toolCalls {
-                        let status = liveStatusByID[call.id] ?? .completed
-                        pendingTools.append(ToolCallInfo(
+                if let calls = message.toolCalls, let first = calls.first {
+                    // Consecutive tool-only rounds share a group until prose arrives.
+                    pendingGroupID = pendingGroupID ?? "tools-\(first.id)"
+                    pendingTools.append(contentsOf: calls.map { call in
+                        ToolCallInfo(
                             id: call.id,
                             name: call.function.name,
-                            status: status,
+                            status: liveStatusByID[call.id] ?? .completed,
                             arguments: call.function.arguments,
                             result: toolResults[call.id]
-                        ))
-                    }
+                        )
+                    })
                 }
             case "tool":
                 continue
             default:
                 flushTools()
-                if message.isCompactionSummary {
-                    let summaryText: String? = if let content = message.content {
-                        content.replacingOccurrences(
-                            of: "Summary of earlier conversation:\n\n",
-                            with: ""
-                        )
-                    } else {
-                        nil
-                    }
-                    items.append(.compaction(
-                        id: "compaction-\(message.localID)",
-                        progress: nil,
-                        summary: summaryText
-                    ))
-                } else {
-                    // User (and other non-tool) messages. Content may be nil for image-only sends.
-                    let rawContent = message.content ?? ""
-                    let displayContent = ChatTags.stripAll(from: rawContent)
-                    let attachments = message.attachments ?? []
-                    if !displayContent.isEmpty || !attachments.isEmpty {
-                        items.append(.message(
-                            id: "msg-\(message.localID)",
-                            role: message.role,
-                            content: displayContent,
-                            attachments: attachments
-                        ))
-                    }
-                }
+                if let item = conversationItem(message) { items.append(item) }
             }
         }
 
@@ -169,5 +123,44 @@ extension ChatItem {
             items.append(.error(id: "error", error: chatError))
         }
         return items
+    }
+
+    private static func resultLookup(_ messages: [ChatMessage]) -> [String: String] {
+        var results: [String: String] = [:]
+        for message in messages where message.role == "tool" {
+            if let callID = message.toolCallID, let content = message.content {
+                results[callID] = content
+            }
+        }
+        return results
+    }
+
+    private static func assistantProse(_ message: ChatMessage) -> ChatItem? {
+        guard let content = message.content,
+              !content.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+        else { return nil }
+        return .message(id: "msg-\(message.localID)", role: "assistant", content: content)
+    }
+
+    private static func conversationItem(_ message: ChatMessage) -> ChatItem? {
+        if message.isCompactionSummary {
+            return .compaction(
+                id: "compaction-\(message.localID)",
+                progress: nil,
+                summary: message.content?.replacingOccurrences(
+                    of: "Summary of earlier conversation:\n\n",
+                    with: ""
+                )
+            )
+        }
+        let displayContent = ChatTags.stripAll(from: message.content ?? "")
+        let attachments = message.attachments ?? []
+        guard !displayContent.isEmpty || !attachments.isEmpty else { return nil }
+        return .message(
+            id: "msg-\(message.localID)",
+            role: message.role,
+            content: displayContent,
+            attachments: attachments
+        )
     }
 }

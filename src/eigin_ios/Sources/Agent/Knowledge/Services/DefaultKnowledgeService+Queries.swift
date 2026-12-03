@@ -7,10 +7,9 @@ extension DefaultKnowledgeService {
         spaceID: UUID?,
         agentID: UUID?
     ) throws -> FirmQueryResult {
-        stateLock.lock()
-        defer { stateLock.unlock() }
-        try ensureBuilt(spaceID: spaceID, agentID: agentID)
-        return try session.query(queryString: queryString)
+        try queryVisibleKnowledge(spaceID: spaceID, agentID: agentID) {
+            try session.query(queryString: queryString)
+        }
     }
 
     func getEntity(
@@ -19,29 +18,37 @@ extension DefaultKnowledgeService {
         spaceID: UUID?,
         agentID: UUID?
     ) throws -> FirmEntity? {
-        stateLock.lock()
-        defer { stateLock.unlock() }
-        try ensureBuilt(spaceID: spaceID, agentID: agentID)
-        return try session.getEntity(entityType: type, id: id)
+        try queryVisibleKnowledge(spaceID: spaceID, agentID: agentID) {
+            try session.getEntity(entityType: type, id: id)
+        }
+    }
+
+    @concurrent
+    func getEntity(
+        type: String,
+        id: String,
+        spaceID: UUID?,
+        agentID: UUID?
+    ) async throws -> FirmEntity? {
+        try withTransaction { try getEntity(type: type, id: id, spaceID: spaceID, agentID: agentID)
+        }
     }
 
     func listEntities(type: String, spaceID: UUID?, agentID: UUID?) throws -> [String] {
-        stateLock.lock()
-        defer { stateLock.unlock() }
-        try ensureBuilt(spaceID: spaceID, agentID: agentID)
-        let qualified = try session.listEntities(entityType: type)
-        // App callers use short IDs for entity and relationship lookups.
-        let prefix = type + "."
-        return qualified.map { id in
-            id.hasPrefix(prefix) ? String(id.dropFirst(prefix.count)) : id
+        try queryVisibleKnowledge(spaceID: spaceID, agentID: agentID) {
+            let qualified = try session.listEntities(entityType: type)
+            // App callers use short IDs for entity and relationship lookups.
+            let prefix = type + "."
+            return qualified.map { id in
+                id.hasPrefix(prefix) ? String(id.dropFirst(prefix.count)) : id
+            }
         }
     }
 
     func listSchemas(spaceID: UUID?, agentID: UUID?) throws -> [String] {
-        stateLock.lock()
-        defer { stateLock.unlock() }
-        try ensureBuilt(spaceID: spaceID, agentID: agentID)
-        return try session.listSchemas()
+        try queryVisibleKnowledge(spaceID: spaceID, agentID: agentID) {
+            try session.listSchemas()
+        }
     }
 
     func getRelated(
@@ -51,17 +58,32 @@ extension DefaultKnowledgeService {
         spaceID: UUID?,
         agentID: UUID?
     ) throws -> [FirmEntity] {
-        stateLock.lock()
-        defer { stateLock.unlock() }
-        try ensureBuilt(spaceID: spaceID, agentID: agentID)
-        return try session.getRelated(entityType: type, id: id, direction: direction)
+        try queryVisibleKnowledge(spaceID: spaceID, agentID: agentID) {
+            try session.getRelated(entityType: type, id: id, direction: direction)
+        }
+    }
+
+    @concurrent
+    func getRelated(
+        type: String,
+        id: String,
+        direction: FirmDirection,
+        spaceID: UUID?,
+        agentID: UUID?
+    ) async throws -> [FirmEntity] {
+        try withTransaction { try getRelated(
+            type: type,
+            id: id,
+            direction: direction,
+            spaceID: spaceID,
+            agentID: agentID
+        ) }
     }
 
     func getSource(path: String, spaceID: UUID?, agentID: UUID?) throws -> String? {
-        stateLock.lock()
-        defer { stateLock.unlock() }
-        try ensureBuilt(spaceID: spaceID, agentID: agentID)
-        return try session.sources().first { $0.path == path }?.content
+        try queryVisibleKnowledge(spaceID: spaceID, agentID: agentID) {
+            try session.sources().first { $0.path == path }?.content
+        }
     }
 
     func findEntitySource(
@@ -70,17 +92,41 @@ extension DefaultKnowledgeService {
         spaceID: UUID?,
         agentID: UUID?
     ) throws -> String? {
-        stateLock.lock()
-        defer { stateLock.unlock() }
-        try ensureBuilt(spaceID: spaceID, agentID: agentID)
-        return try session.findEntitySource(entityType: type, id: id)?.path
+        try queryVisibleKnowledge(spaceID: spaceID, agentID: agentID) {
+            try session.findEntitySource(entityType: type, id: id)?.path
+        }
+    }
+
+    @concurrent
+    func findEntitySource(
+        type: String,
+        id: String,
+        spaceID: UUID?,
+        agentID: UUID?
+    ) async throws -> String? {
+        try withTransaction { try findEntitySource(
+            type: type,
+            id: id,
+            spaceID: spaceID,
+            agentID: agentID
+        ) }
     }
 
     func getSchema(entityType: String, spaceID: UUID?, agentID: UUID?) throws -> FirmSchema? {
-        stateLock.lock()
-        defer { stateLock.unlock() }
-        try ensureBuilt(spaceID: spaceID, agentID: agentID)
-        return try session.getSchema(entityType: entityType)
+        try queryVisibleKnowledge(spaceID: spaceID, agentID: agentID) {
+            try session.getSchema(entityType: entityType)
+        }
+    }
+
+    private func queryVisibleKnowledge<Value>(
+        spaceID: UUID?,
+        agentID: UUID?,
+        _ query: () throws -> Value
+    ) throws -> Value {
+        try withTransaction {
+            try ensureBuilt(spaceID: spaceID, agentID: agentID)
+            return try query()
+        }
     }
 
     /// Entities of `type` visible in the scope, excluding soft-hidden

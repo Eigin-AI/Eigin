@@ -1,6 +1,12 @@
 import { createHash } from "node:crypto";
-import type { Pool } from "pg";
+import type { Pool, PoolClient } from "pg";
 import type { User } from "./auth.ts";
+import {
+  readSubmissionForm,
+  SubmissionFailure,
+  type Upload,
+} from "./submission-form.ts";
+export { SubmissionFailure } from "./submission-form.ts";
 
 export const digest = (text: string) =>
   createHash("sha256").update(text).digest("hex");
@@ -42,13 +48,6 @@ export type Revision = {
     mode: string;
   };
 };
-export class SubmissionFailure extends Error {
-  status: number;
-  constructor(message: string, status = 400) {
-    super(message);
-    this.status = status;
-  }
-}
 const revision = (row: Record<string, any>): Revision => ({
   id: row.id,
   markdown: row.markdown,
@@ -111,144 +110,20 @@ export async function submit(
   contract: Contract,
   form: FormData,
 ): Promise<Revision> {
-  const text = (name: string, max: number) => {
-    const raw = form.get(name);
-    if (
-      typeof raw !== "string" ||
-      !raw.trim() ||
-      raw.length > max ||
-      /[\x00-\x1f\x7f]/.test(raw)
-    )
-      throw new SubmissionFailure(`Check ${name}.`);
-    return raw.trim();
-  };
-  const email = text("email", 254);
-  const author = text("author", 200);
-  const authorEmail = text("authorEmail", 254);
-  if (![email, authorEmail].every((v) => /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(v)))
-    throw new SubmissionFailure(
-      "Enter valid contact and author email addresses.",
-    );
-  if (!["acceptedCla", "acceptedTerms"].every((k) => form.get(k) === "on"))
-    throw new SubmissionFailure("Accept the CLA and participation terms.");
-  if (
-    form.get("claVersion") !== contract.cla.version ||
-    form.get("termsVersion") !== contract.terms.version ||
-    form.get("claHash") !== contract.cla.sha256 ||
-    form.get("termsHash") !== contract.terms.sha256
-  )
-    throw new SubmissionFailure(
-      "The agreements changed. Reload and review the terms.",
-      409,
-    );
-  const expected = form.get("expectedRevision") || null;
-  if (
-    expected !== null &&
-    (typeof expected !== "string" || !/^\d+$/.test(expected))
-  )
-    throw new SubmissionFailure("Invalid revision.");
-  const file = form.get("file");
-  let upload: { markdown: string; filename: string } | null = null;
-  if (file instanceof File && file.name) {
-    if (
-      !file.name.toLowerCase().endsWith(".md") ||
-      file.name.length > 255 ||
-      file.size > 256 * 1024
-    )
-      throw new SubmissionFailure(
-        "Choose a Markdown (.md) file no larger than 256 KiB.",
-      );
-    let markdown: string;
-    try {
-      markdown = new TextDecoder("utf-8", { fatal: true }).decode(
-        await file.arrayBuffer(),
-      );
-    } catch {
-      throw new SubmissionFailure("Choose a valid UTF-8 Markdown file.");
-    }
-    if (!markdown.trim() || markdown.includes("\0"))
-      throw new SubmissionFailure(
-        "Choose a nonempty Markdown file without null characters.",
-      );
-    upload = {
-      markdown,
-      filename: file.name.replace(/[\\/\x00-\x1f\x7f]/g, "_"),
-    };
-  }
+  const { email, author, authorEmail, expected, upload } =
+    await readSubmissionForm(form, contract);
   const client = await pool.connect();
   try {
     await client.query("BEGIN");
-    const snapshot = JSON.stringify(contract);
-    const hash = digest(snapshot);
-    await client.query(
-      "INSERT INTO call_contracts VALUES ($1,$2,$3) ON CONFLICT DO NOTHING",
-      [contract.slug, hash, snapshot],
+    const entry = await lockSubmission(client, contract, user.id, expected);
+    await requireRevisionCapacity(client, entry.id);
+    const content = await resolveContent(
+      client,
+      upload,
+      entry.current_revision_id,
     );
-    const locked = await client.query(
-      "SELECT sha256 FROM call_contracts WHERE slug=$1 FOR UPDATE",
-      [contract.slug],
-    );
-    if (locked.rows[0].sha256 !== hash)
-      throw new SubmissionFailure(
-        "Call conditions have changed. Contact the administrator before submitting.",
-        409,
-      );
-    await client.query(
-      "INSERT INTO submissions (call_slug,user_id) VALUES ($1,$2) ON CONFLICT DO NOTHING",
-      [contract.slug, user.id],
-    );
-    const entry = (
-      await client.query(
-        "SELECT * FROM submissions WHERE call_slug=$1 AND user_id=$2 FOR UPDATE",
-        [contract.slug, user.id],
-      )
-    ).rows[0];
-    if (entry.current_revision_id !== expected)
-      throw new SubmissionFailure(
-        "A newer revision exists. Reload before replacing it.",
-        409,
-      );
-    const limit = 20;
-    const {
-      rows: [history],
-    } = await client.query(
-      "SELECT count(*)::int AS used FROM (SELECT 1 FROM submission_revisions WHERE submission_id=$1 LIMIT $2) recent",
-      [entry.id, limit],
-    );
-    if (history.used >= limit)
-      throw new SubmissionFailure(
-        `This call allows ${limit} saved versions. Your latest version is unchanged.`,
-        409,
-      );
-    const content =
-      upload ??
-      (entry.current_revision_id
-        ? (
-            await client.query(
-              "SELECT markdown,filename FROM submission_revisions WHERE id=$1",
-              [entry.current_revision_id],
-            )
-          ).rows[0]
-        : null);
-    if (!content) throw new SubmissionFailure("Choose a Markdown file.");
-    for (const agreement of [contract.cla, contract.terms]) {
-      if (digest(agreement.body) !== agreement.sha256)
-        throw new Error("Agreement snapshot mismatch");
-      await client.query(
-        "INSERT INTO agreement_snapshots VALUES ($1,$2,$3) ON CONFLICT DO NOTHING",
-        [agreement.sha256, agreement.version, agreement.body],
-      );
-    }
-    const received = (await client.query("SELECT clock_timestamp() AS now"))
-      .rows[0].now;
-    if (
-      received < new Date(contract.opensAt) ||
-      received >= new Date(contract.closesAt)
-    )
-      throw new SubmissionFailure(
-        "Submissions are closed. Your previous revision is unchanged.",
-        409,
-      );
+    await storeAgreements(client, contract);
+    const received = await checkSubmissionWindow(client, contract);
     const consent = {
       mode: contract.mode,
       gitlabId: user.gitlabId,
@@ -290,4 +165,105 @@ export async function submit(
   } finally {
     client.release();
   }
+}
+
+async function lockSubmission(
+  client: PoolClient,
+  contract: Contract,
+  userId: string,
+  expected: string | null,
+) {
+  const snapshot = JSON.stringify(contract);
+  const hash = digest(snapshot);
+  await client.query(
+    "INSERT INTO call_contracts VALUES ($1,$2,$3) ON CONFLICT DO NOTHING",
+    [contract.slug, hash, snapshot],
+  );
+  const locked = await client.query(
+    "SELECT sha256 FROM call_contracts WHERE slug=$1 FOR UPDATE",
+    [contract.slug],
+  );
+  if (locked.rows[0].sha256 !== hash)
+    throw new SubmissionFailure(
+      "Call conditions have changed. Contact the administrator before submitting.",
+      409,
+    );
+  await client.query(
+    "INSERT INTO submissions (call_slug,user_id) VALUES ($1,$2) ON CONFLICT DO NOTHING",
+    [contract.slug, userId],
+  );
+  const entry = (
+    await client.query(
+      "SELECT * FROM submissions WHERE call_slug=$1 AND user_id=$2 FOR UPDATE",
+      [contract.slug, userId],
+    )
+  ).rows[0];
+  if (entry.current_revision_id !== expected)
+    throw new SubmissionFailure(
+      "A newer revision exists. Reload before replacing it.",
+      409,
+    );
+  return entry;
+}
+
+async function requireRevisionCapacity(client: PoolClient, id: string) {
+  const limit = 20;
+  const {
+    rows: [history],
+  } = await client.query(
+    "SELECT count(*)::int AS used FROM (SELECT 1 FROM submission_revisions WHERE submission_id=$1 LIMIT $2) recent",
+    [id, limit],
+  );
+  if (history.used >= limit)
+    throw new SubmissionFailure(
+      `This call allows ${limit} saved versions. Your latest version is unchanged.`,
+      409,
+    );
+}
+
+async function resolveContent(
+  client: PoolClient,
+  upload: Upload | null,
+  revisionId: string | null,
+): Promise<Upload> {
+  const content =
+    upload ??
+    (revisionId
+      ? (
+          await client.query(
+            "SELECT markdown,filename FROM submission_revisions WHERE id=$1",
+            [revisionId],
+          )
+        ).rows[0]
+      : null);
+  if (!content) throw new SubmissionFailure("Choose a Markdown file.");
+  return content;
+}
+
+async function storeAgreements(client: PoolClient, contract: Contract) {
+  for (const agreement of [contract.cla, contract.terms]) {
+    if (digest(agreement.body) !== agreement.sha256)
+      throw new Error("Agreement snapshot mismatch");
+    await client.query(
+      "INSERT INTO agreement_snapshots VALUES ($1,$2,$3) ON CONFLICT DO NOTHING",
+      [agreement.sha256, agreement.version, agreement.body],
+    );
+  }
+}
+
+async function checkSubmissionWindow(
+  client: PoolClient,
+  contract: Contract,
+): Promise<Date> {
+  const received = (await client.query("SELECT clock_timestamp() AS now"))
+    .rows[0].now;
+  if (
+    received < new Date(contract.opensAt) ||
+    received >= new Date(contract.closesAt)
+  )
+    throw new SubmissionFailure(
+      "Submissions are closed. Your previous revision is unchanged.",
+      409,
+    );
+  return received;
 }

@@ -14,7 +14,7 @@ use super::{
 use crate::{
     clock,
     inference::{
-        AttemptAction as Action, AttemptObservation as Observation, InferenceAttempts,
+        AttemptAction as Action, AttemptMode, AttemptObservation as Observation, InferenceAttempts,
         InferenceError, InferenceEvent,
     },
 };
@@ -74,8 +74,7 @@ impl InferenceRequest {
         clock: Arc<dyn clock::ExecutionClock>,
     ) -> Result<Self, RequestError> {
         let policy = Arc::new(InferenceAttempts::with_clock(
-            options.local,
-            options.routed,
+            AttemptMode::new(options.local, options.routed),
             options.max_buffered_bytes,
             options.model.clone(),
             clock.clone(),
@@ -161,35 +160,40 @@ impl InferenceRequest {
                 let error = error.clone();
                 return error.map_or(Ok(None), Err);
             }
-            let policy = self.policy.clone();
-            let local = self.local;
-            let deadline = Box::pin(async move {
-                if local || !policy.wait_for_deadline().await {
-                    std::future::pending::<()>().await;
-                }
-            });
-            let wake = select(
-                select(self.tasks.next(), deadline),
-                self.cancellation.wait(),
-            )
-            .await;
-            match wake {
-                Either::Right(_) => continue,
-                Either::Left((Either::Right(_), _)) => {
-                    self.perform(self.policy.drain_deadline(), 0, None);
-                }
-                Either::Left((Either::Left((Some(Some(work)), _)), _)) => {
-                    self.perform(self.policy.drain_deadline(), 0, None);
-                    if self.finished.is_none() && !self.cancellation.is_cancelled() {
-                        self.completed(work);
-                    }
-                }
-                Either::Left((Either::Left((Some(None), _)), _)) => {}
-                Either::Left((Either::Left((None, _)), _)) => {
-                    return Err(InferenceError::Interrupted.into());
+            self.wait_for_work().await?;
+        }
+    }
+
+    async fn wait_for_work(&mut self) -> Result<(), RequestError> {
+        let policy = self.policy.clone();
+        let local = self.local;
+        let deadline = Box::pin(async move {
+            if local || !policy.wait_for_deadline().await {
+                std::future::pending::<()>().await;
+            }
+        });
+        let wake = select(
+            select(self.tasks.next(), deadline),
+            self.cancellation.wait(),
+        )
+        .await;
+        match wake {
+            Either::Right(_) => {}
+            Either::Left((Either::Right(_), _)) => {
+                self.perform(self.policy.drain_deadline(), 0, None);
+            }
+            Either::Left((Either::Left((Some(Some(work)), _)), _)) => {
+                self.perform(self.policy.drain_deadline(), 0, None);
+                if self.finished.is_none() && !self.cancellation.is_cancelled() {
+                    self.completed(work);
                 }
             }
+            Either::Left((Either::Left((Some(None), _)), _)) => {}
+            Either::Left((Either::Left((None, _)), _)) => {
+                return Err(InferenceError::Interrupted.into());
+            }
         }
+        Ok(())
     }
 
     fn spawn(&mut self, id: u64, future: impl std::future::Future<Output = Work> + Send + 'static) {
@@ -248,25 +252,7 @@ impl InferenceRequest {
                 }
             },
             Work::Read { id, result } => match result {
-                Ok(Some(event)) => {
-                    if self.local {
-                        self.output.push_back(event);
-                        self.read(id);
-                    } else {
-                        self.observe(
-                            Observation::Event {
-                                id,
-                                kind: events::classify(&event),
-                                bytes: events::buffered_bytes(&event),
-                            },
-                            id,
-                            Some(event),
-                        );
-                        if self.streams.contains_key(&id) && self.finished.is_none() {
-                            self.read(id);
-                        }
-                    }
-                }
+                Ok(Some(event)) => self.received(id, event),
                 ended => {
                     let error = match ended {
                         Err(error) => Some(error),
@@ -286,6 +272,26 @@ impl InferenceRequest {
                     }
                 }
             },
+        }
+    }
+
+    fn received(&mut self, id: u64, event: InferenceEvent) {
+        if self.local {
+            self.output.push_back(event);
+            self.read(id);
+        } else {
+            self.observe(
+                Observation::Event {
+                    id,
+                    kind: events::classify(&event),
+                    bytes: events::buffered_bytes(&event),
+                },
+                id,
+                Some(event),
+            );
+            if self.streams.contains_key(&id) && self.finished.is_none() {
+                self.read(id);
+            }
         }
     }
 

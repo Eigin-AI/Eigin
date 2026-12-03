@@ -491,52 +491,13 @@ final class LiveCallService: @unchecked Sendable {
     private func checkSilence() {
         guard phase == .listening else { return }
 
-        // Dictation is recovering from an audio route change (e.g. BT
-        // connect/disconnect). Reset the silence timer so we don't
-        // prematurely end the turn while it reconnects. Add a timeout
-        // so we don't get stuck in recovery forever.
         if dictation.isRecovering {
-            if recoveringStartedAt == nil {
-                recoveringStartedAt = .now
-            }
-            // Keep the turn alive while recovery is genuinely in progress.
-            lastTranscriptionUpdate = .now
-            // Only give up if recovery is wedged well past the retry ladder —
-            // surface it as an error rather than silently proceeding deaf.
-            if let started = recoveringStartedAt,
-               Date.now.timeIntervalSince(started) >= Self.recoveryTimeout
-            {
-                recoveringStartedAt = nil
-                AppLogger.error("Audio route recovery timed out", category: .livecall)
-                error = Localized.Voice.recoveryFailed
-                stop()
-            }
+            monitorRecovery()
             return
         }
         recoveringStartedAt = nil
-
         if case .error(let message) = dictation.state {
-            if dictationRetries < maxDictationRetries {
-                dictationRetries += 1
-                AppLogger.warning(
-                    "Dictation error, retry \(public: dictationRetries)/\(public: maxDictationRetries): \(private: message)",
-                    category: .livecall
-                )
-                dictation.stop()
-                let delay = min(2.0, 0.3 + Double(dictationRetries) * 0.3)
-                Task { @MainActor [weak self] in
-                    try? await Task.sleep(for: .seconds(delay))
-                    guard let self, phase == .listening else { return }
-                    dictation.start()
-                }
-            } else {
-                AppLogger.error(
-                    "Dictation failed after \(public: maxDictationRetries) retries: \(private: message)",
-                    category: .livecall
-                )
-                error = message
-                stop()
-            }
+            handleDictationError(message)
             return
         }
 
@@ -551,6 +512,48 @@ final class LiveCallService: @unchecked Sendable {
                   .silenceThreshold
         {
             startProcessingPhase()
+        }
+    }
+
+    private func monitorRecovery() {
+        if recoveringStartedAt == nil {
+            recoveringStartedAt = .now
+        }
+        // Keep the turn alive while recovery is genuinely in progress.
+        lastTranscriptionUpdate = .now
+        // Only give up if recovery is wedged well past the retry ladder —
+        // surface it as an error rather than silently proceeding deaf.
+        if let started = recoveringStartedAt,
+           Date.now.timeIntervalSince(started) >= Self.recoveryTimeout
+        {
+            recoveringStartedAt = nil
+            AppLogger.error("Audio route recovery timed out", category: .livecall)
+            error = Localized.Voice.recoveryFailed
+            stop()
+        }
+    }
+
+    private func handleDictationError(_ message: String) {
+        if dictationRetries < maxDictationRetries {
+            dictationRetries += 1
+            AppLogger.warning(
+                "Dictation error, retry \(public: dictationRetries)/\(public: maxDictationRetries): \(private: message)",
+                category: .livecall
+            )
+            dictation.stop()
+            let delay = min(2.0, 0.3 + Double(dictationRetries) * 0.3)
+            Task { @MainActor [weak self] in
+                try? await Task.sleep(for: .seconds(delay))
+                guard let self, phase == .listening else { return }
+                dictation.start()
+            }
+        } else {
+            AppLogger.error(
+                "Dictation failed after \(public: maxDictationRetries) retries: \(private: message)",
+                category: .livecall
+            )
+            error = message
+            stop()
         }
     }
 
@@ -638,54 +641,7 @@ final class LiveCallService: @unchecked Sendable {
         chatLoop = AgenticChatLoop(
             isBootstrap: false, throttler: PassthroughThrottler(), permissionPolicy: livePolicy
         )
-        chatLoop.onChatGrant = { [weak self] capabilities in
-            guard let self else { return }
-            if var p = permissionPolicy {
-                p.grantForChat(capabilities)
-                permissionPolicy = p
-            }
-            onChatGrant?(capabilities)
-        }
-        chatLoop.onContentDelta = { [weak self] delta in
-            guard let self, phase == .processing || phase == .speaking else { return }
-            // Keep voice in sync so mid-turn changes (via SetPresentationTool) take effect.
-            speech.voiceIdentifier = self.agent?.voiceIdentifier
-            speech.feedDelta(delta)
-        }
-        chatLoop.onSegmentEnd = { [weak self] in
-            guard let self, phase == .processing || phase == .speaking else { return }
-            // Speak the pre-tool prose now instead of waiting for the whole
-            // turn; open the stream again when the next round streams in.
-            speech.flushSegment()
-        }
-        chatLoop.beforeToolCall = { [weak self] toolName in
-            guard let self else { return }
-            // Let the agent finish saying what it's about to do before acting
-            // on it, so tool UI doesn't appear over unspoken speech. Bounded so
-            // a playback stall can't freeze the turn.
-            await speech.waitUntilPlaybackDrains(timeout: Self.preToolSpeechWait)
-            // The drain also resumes on cancel/reset during teardown — don't
-            // touch phase or sound after a hangup or interrupt.
-            guard !Task.isCancelled, phase == .processing || phase == .speaking
-            else { return }
-            speech.markAudioEnded()
-            // Thinking starts now for every tool. Prompted tools stay silent —
-            // the permission beep is the cue; the waiting sound joins once the
-            // request is granted (afterToolCall).
-            let willPrompt = permissionPolicy?.permissionLevel(for: toolName) == .ask
-            guard willPrompt == false else {
-                phase = .processing
-                return
-            }
-            startThinkingPhase()
-        }
-        chatLoop.afterToolCall = { [weak self] in
-            guard let self else { return }
-            // Back to thinking for the next round's model latency. The next
-            // block's onAudioStarted flips us back to speaking.
-            guard phase == .processing || phase == .speaking else { return }
-            startThinkingPhase()
-        }
+        configureTurnCallbacks()
 
         startTurn { [weak self] in
             guard let self else { return }
@@ -715,28 +671,12 @@ final class LiveCallService: @unchecked Sendable {
 
             let apiMessages = turn.apiMessages
 
-            // Rebuild tool registry mid-turn when skills are activated.
-            chatLoop.onToolsChanged = { [weak self] in
-                guard let self else {
-                    return (tools: turn.registry.definitions, executor: turn.registry)
-                }
-                await turn.skillSession.prepareActiveSkills(agent: agent)
-                let updatedSkills = turn.skillSession.activeSkills
-                let updatedRegistry = ToolRegistry.chat(
-                    compact: turn.compactToolRefresh,
-                    spaceID: spaceID, chatID: chatID,
-                    agentID: agent.id,
-                    permissionPolicy: policy,
-                    activeSkills: BundledSkill.alwaysActive
-                        + updatedSkills.filter { !$0.alwaysActive },
-                    skillSession: turn.skillSession,
-                    mcpSkills: turn.skillSession.mcpSkills(context: agent.modelContext),
-                    onConnectCapability: connectHandler,
-                    skillConnectionGate: skillConnectionGate,
-                    userMessageID: userMessage.localID
-                )
-                return (tools: updatedRegistry.definitions, executor: updatedRegistry)
-            }
+            installToolRefresh(
+                turn,
+                agent: agent,
+                policy: policy,
+                userMessageID: userMessage.localID
+            )
 
             do {
                 let produced = try await chatLoop.run(
@@ -774,6 +714,85 @@ final class LiveCallService: @unchecked Sendable {
                 chatLoop.settle()
                 endCallWithError(error)
             }
+        }
+    }
+
+    private func configureTurnCallbacks() {
+        chatLoop.onChatGrant = { [weak self] capabilities in
+            guard let self else { return }
+            if var p = permissionPolicy {
+                p.grantForChat(capabilities)
+                permissionPolicy = p
+            }
+            onChatGrant?(capabilities)
+        }
+        chatLoop.onContentDelta = { [weak self] delta in
+            guard let self, phase == .processing || phase == .speaking else { return }
+            // Keep voice in sync so mid-turn changes (via SetPresentationTool) take effect.
+            speech.voiceIdentifier = agent?.voiceIdentifier
+            speech.feedDelta(delta)
+        }
+        chatLoop.onSegmentEnd = { [weak self] in
+            guard let self, phase == .processing || phase == .speaking else { return }
+            // Speak the pre-tool prose now instead of waiting for the whole
+            // turn; open the stream again when the next round streams in.
+            speech.flushSegment()
+        }
+        chatLoop.beforeToolCall = { [weak self] toolName in
+            guard let self else { return }
+            // Let the agent finish speaking before the tool UI appears.
+            await speech.waitUntilPlaybackDrains(timeout: Self.preToolSpeechWait)
+            // The drain also resumes on cancel/reset during teardown — don't
+            // touch phase or sound after a hangup or interrupt.
+            guard !Task.isCancelled, phase == .processing || phase == .speaking
+            else { return }
+            speech.markAudioEnded()
+            // Thinking starts now for every tool. Prompted tools stay silent —
+            // the permission beep is the cue; the waiting sound joins once the
+            // request is granted (afterToolCall).
+            let willPrompt = permissionPolicy?.permissionLevel(for: toolName) == .ask
+            guard willPrompt == false else {
+                phase = .processing
+                return
+            }
+            startThinkingPhase()
+        }
+        chatLoop.afterToolCall = { [weak self] in
+            guard let self else { return }
+            // Back to thinking for the next round's model latency. The next
+            // block's onAudioStarted flips us back to speaking.
+            guard phase == .processing || phase == .speaking else { return }
+            startThinkingPhase()
+        }
+    }
+
+    private func installToolRefresh(
+        _ turn: MessagePipeline.TurnInputs,
+        agent: Agent,
+        policy: AgentPermissionPolicy,
+        userMessageID: String
+    ) {
+        // Rebuild tool registry mid-turn when skills are activated.
+        chatLoop.onToolsChanged = { [weak self] in
+            guard let self else {
+                return (tools: turn.registry.definitions, executor: turn.registry)
+            }
+            await turn.skillSession.prepareActiveSkills(agent: agent)
+            let updatedSkills = turn.skillSession.activeSkills
+            let updatedRegistry = ToolRegistry.chat(
+                compact: turn.compactToolRefresh,
+                spaceID: spaceID, chatID: chatID,
+                agentID: agent.id,
+                permissionPolicy: policy,
+                activeSkills: BundledSkill.alwaysActive
+                    + updatedSkills.filter { !$0.alwaysActive },
+                skillSession: turn.skillSession,
+                mcpSkills: turn.skillSession.mcpSkills(context: agent.modelContext),
+                onConnectCapability: connectHandler,
+                skillConnectionGate: skillConnectionGate,
+                userMessageID: userMessageID
+            )
+            return (tools: updatedRegistry.definitions, executor: updatedRegistry)
         }
     }
 

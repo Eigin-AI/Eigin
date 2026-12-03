@@ -1,5 +1,8 @@
 import type { Json } from "@lib";
 
+const sparseEvents: Json[] = [];
+sparseEvents[5] = { minutes: 45 };
+
 /** The shapes a tool call and an error arrive in, chosen to break things. */
 export const payloads: { id: string; label: string; about: string; value: Json }[] = [
   {
@@ -28,6 +31,12 @@ export const payloads: { id: string; label: string; about: string; value: Json }
         { title: "Sprint planning", startsAt: "14:00", minutes: 90, accepted: false },
       ],
     },
+  },
+  {
+    id: "sparse",
+    label: "Sparse list",
+    about: "A list with missing entries. The remaining records render as individual items.",
+    value: { events: sparseEvents },
   },
   {
     id: "nested",

@@ -2,6 +2,16 @@ import { expect, test } from "@playwright/test";
 
 /* Components behaviour, as rendered in the gallery. */
 
+test("a sparse data card list falls back to individual records", async ({ page }) => {
+  await page.goto("/#/components/data");
+  await page.getByRole("radio", { name: "Sparse list" }).click();
+  const events = page.getByRole("button", { name: /Events 1 item/ });
+  await events.click();
+  await expect(page.getByText("Item 6 · minutes", { exact: true })).toBeVisible();
+  await expect(page.getByRole("button", { name: /Show all/ })).toHaveCount(0);
+  await expect(page.getByRole("table")).toHaveCount(0);
+});
+
 test("long user messages collapse to four line boxes and expand fully", async ({ page }) => {
   await page.goto("/#/components/chat");
   const bubble = page.locator("button.bubble.long").first();
