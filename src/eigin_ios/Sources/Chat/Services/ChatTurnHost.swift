@@ -12,10 +12,16 @@ final class ChatTurnHost: EiginSDK.Experimental.Agent.TurnHost {
     let factory: InferenceRequestFactory
     var presentation: ChatTurnPresentationScope?
     private var tools: [ToolDefinition]?
+    private let toolExecution: NativeToolExecution
     private var executor: ToolExecutor
     private var toolError: (any Error)?
 
-    init(request: ChatTurnRequest, environment: ChatTurnEnvironment) {
+    init(
+        request: ChatTurnRequest,
+        environment: ChatTurnEnvironment,
+        toolExecution: NativeToolExecution
+    ) {
+        self.toolExecution = toolExecution
         self.request = request
         self.environment = environment
         tools = request.tools
@@ -23,19 +29,25 @@ final class ChatTurnHost: EiginSDK.Experimental.Agent.TurnHost {
         factory = InferenceRequestFactory(context: environment.routing, errors: errors)
     }
 
-    func makeTurn(presentation view: AgenticChatLoop, token: UUID) -> SDK.ChatTurn {
-        presentation = .init(view: view, token: token)
+    func makeTurn(presentation: ChatTurnPresentationScope? = nil) -> SDK.ChatTurn {
+        self.presentation = presentation
         let initial = request.messages.enumerated().map { index, message in
             var value = MessagePreparationSDKConversion.message(message)
             value.sourceIndex = UInt64(index)
             return value
         }
-        return SDK.ChatTurn(input: .init(
-            messages: initial, tools: definitions(), model: request.model,
-            initialInstruction: request.initialInstruction,
-            allowInterruptionRecovery: !ProviderPreset.isLocal(request.provider.baseURL),
-            propagateStreamCancellation: request.propagatesStreamCancellation
-        ), router: environment.routing.policy, host: self, presentation: self, observe: observe)
+        return SDK.ChatTurn(
+            input: .init(
+                messages: initial, tools: definitions(), model: request.model,
+                initialInstruction: request.initialInstruction,
+                allowInterruptionRecovery: !ProviderPreset.isLocal(request.provider.baseURL),
+                propagateStreamCancellation: request.propagatesStreamCancellation
+            ),
+            router: environment.routing.policy,
+            host: self,
+            presentation: presentation == nil ? nil : self,
+            observe: observe
+        )
     }
 
     func messages(_ output: [SDK.OutputEntry]) -> [ChatMessage] {
@@ -51,13 +63,10 @@ final class ChatTurnHost: EiginSDK.Experimental.Agent.TurnHost {
     func executeTool(_ call: EiginSDK.Experimental.Inference.ToolCall) async -> EiginSDK
         .Experimental.Inference.LocalToolResult
     {
-        guard let view = presentation?.active else {
-            return .init(toolCallId: call.id, content: "{}", isError: true)
-        }
-        let result = await view.executeToolCall(
+        let result = await toolExecution.execute(
             InferenceSDKConversion.call(call),
             agent: request.agent,
-            executor: executor
+            executor: executor, approval: presentation?.active?.requestPermission
         )
         return .init(
             toolCallId: result.toolCallID,
@@ -67,7 +76,8 @@ final class ChatTurnHost: EiginSDK.Experimental.Agent.TurnHost {
     }
 
     func refreshTools() async -> [EiginSDK.Experimental.Inference.ToolDefinition]? {
-        guard let view = presentation?.active else { return nil }
+        guard let view = presentation?.active
+        else { return presentation == nil ? definitions() : nil }
         if let refresh = view.onToolsChanged {
             let updated = await refresh()
             return update(tools: updated.tools, executor: updated.executor)
@@ -83,8 +93,9 @@ final class ChatTurnHost: EiginSDK.Experimental.Agent.TurnHost {
         .PreparedRequest
     {
         do {
-            guard let view = presentation?.active else { throw CancellationError() }
-            view.preparingRequest()
+            guard presentation == nil || presentation?.active != nil
+            else { throw CancellationError() }
+            presentation?.active?.preparingRequest()
             if let toolError { throw toolError }
             let originals = request.messages + mapping.messages(context.output)
             let assembled = SDK.requestMessages(context).map {

@@ -10,38 +10,6 @@ enum TurnCompletionError: Error {
     case missingReply
 }
 
-/// Status of a tool event shown in the chat feed.
-enum ToolEventStatus: Equatable {
-    case executing
-    case awaitingPermission
-    case completed
-    case denied
-    case error(String)
-}
-
-/// A permission request presented to the user in the chat feed.
-struct PermissionRequest: Identifiable, Equatable {
-    let id: String // tool call ID
-    let toolName: String
-    let toolDisplayName: String
-    let disclosure: ToolDisclosure?
-}
-
-/// The user's response to a permission request.
-enum PermissionResponse {
-    case allowOnce
-    case allowForChat
-    case deny
-}
-
-/// A tool event tracked during an agentic chat turn.
-struct ToolEvent: Identifiable, Equatable {
-    let id: String
-    let toolName: String
-    var status: ToolEventStatus
-    let arguments: String?
-}
-
 /// Phase of the chat execution loop.
 enum ChatPhase: Equatable {
     case idle
@@ -76,14 +44,22 @@ final class AgenticChatLoop {
         throttler.scrollTrigger
     }
 
-    private(set) var toolEvents: [ToolEvent] = []
-    private(set) var pendingPermission: PermissionRequest?
+    var toolEvents: [ToolEvent] {
+        toolExecution.toolEvents
+    }
+
+    var pendingPermission: PermissionRequest? {
+        toolExecution.pendingPermission
+    }
+
     private(set) var pendingBrowsing: BrowsingRequest?
     private(set) var pendingConnection: CapabilityRequest?
 
     /// True while an interactive tool is executing (e.g. presenting options to the user).
     /// When true the view layer re-enables the input bar and hides the stop button.
-    private(set) var isAwaitingUserInteraction = false
+    var isAwaitingUserInteraction: Bool {
+        toolExecution.isAwaitingUserInteraction
+    }
 
     let isBootstrap: Bool
     var propagatesStreamCancellation = false
@@ -103,13 +79,17 @@ final class AgenticChatLoop {
     /// restore its waiting feedback once tool work is over.
     var afterToolCall: (() -> Void)?
     /// Callback fired when the user grants "allow for chat" — caller persists the grants.
-    var onChatGrant: (([ToolCapability]) -> Void)?
+    var onChatGrant: (([ToolCapability]) -> Void)? {
+        didSet { toolExecution.onChatGrant = onChatGrant }
+    }
+
     private(set) var throttler: any StreamThrottling
-    var permissionPolicy: ToolPermissionPolicy
-    private var permissionWaits: [(
-        request: PermissionRequest,
-        continuation: CheckedContinuation<PermissionResponse, Never>
-    )] = []
+    private var toolExecution: NativeToolExecution
+    var permissionPolicy: ToolPermissionPolicy {
+        get { toolExecution.permissionPolicy }
+        set { toolExecution.permissionPolicy = newValue }
+    }
+
     private var browsingContinuation: CheckedContinuation<BrowsingResult, Never>?
     private var optionsContinuation: CheckedContinuation<OptionSelection, Never>?
     private var connectionContinuation: CheckedContinuation<CapabilityConnectResult, Never>?
@@ -166,7 +146,7 @@ final class AgenticChatLoop {
     ) {
         self.isBootstrap = isBootstrap
         self.throttler = throttler
-        self.permissionPolicy = permissionPolicy
+        toolExecution = NativeToolExecution(permissionPolicy: permissionPolicy)
     }
 
     // MARK: - API
@@ -228,9 +208,9 @@ final class AgenticChatLoop {
                 chatService: chatService,
                 executor: toolExecutor,
                 refreshCatalog: catalogRefresh(agent: agent)
-            )
+            ), toolExecution: toolExecution
         )
-        let operation = host.makeTurn(presentation: self, token: token)
+        let operation = host.makeTurn(presentation: .init(view: self, token: token))
         messageMapping = host.mapping
         activeOperation = operation
         do {
@@ -312,7 +292,7 @@ final class AgenticChatLoop {
     }
 
     func beforeTool(_ call: EiginSDK.Experimental.Inference.ToolCall) async {
-        seedToolEvent(id: call.id, toolName: call.name, arguments: call.arguments)
+        toolExecution.seedToolEvent(id: call.id, toolName: call.name, arguments: call.arguments)
         await beforeToolCall?(call.name)
     }
 
@@ -338,7 +318,7 @@ final class AgenticChatLoop {
         activeOperation?.cancel()
         activeOperation = nil
         contentBuffer = ""
-        toolEvents = []
+        renewToolExecution()
         operationID = UUID()
         messageMapping = TurnMessageMapping()
         producedMessages = []
@@ -353,7 +333,7 @@ final class AgenticChatLoop {
     /// Resets all state for a new turn.
     func reset() {
         throttler.reset()
-        toolEvents = []
+        renewToolExecution()
         chatPhase = .idle
         activeOperation?.cancel()
         activeOperation = nil
@@ -366,25 +346,15 @@ final class AgenticChatLoop {
         pendingBrowsing = nil
         pendingOptions = nil
         pendingConnection = nil
-        isAwaitingUserInteraction = false
         currentMessageID = ""
     }
 
-    /// Resolves only the displayed request; late and duplicate responses are ignored.
     func resolvePermission(_ response: PermissionResponse, requestID: String) {
-        guard let first = permissionWaits.first, first.request.id == requestID else { return }
-        permissionWaits.removeFirst()
-        pendingPermission = permissionWaits.first?.request
-        first.continuation.resume(returning: response)
+        toolExecution.resolvePermission(response, requestID: requestID)
     }
 
-    /// Queues a permission request until its own response arrives.
     func requestPermission(_ request: PermissionRequest) async -> PermissionResponse {
-        guard !shouldStop else { return .deny }
-        return await withCheckedContinuation { continuation in
-            permissionWaits.append((request, continuation))
-            pendingPermission = permissionWaits.first?.request
-        }
+        await toolExecution.requestPermission(request)
     }
 
     /// Presents a browsing request and suspends until the UI resolves it.
@@ -446,17 +416,12 @@ final class AgenticChatLoop {
     /// Stops the stream and returns a checkpoint of safe messages.
     /// Returns only messages that were safely committed before the stop point.
     func stop() -> [ChatMessage] {
-        guard chatPhase != .idle else { return [] }
+        guard chatPhase != .idle || toolExecution.activeCalls > 0 || pendingPermission != nil
+        else { return [] }
         shouldStop = true
         let checkpoint = activeOperation?.stop() ?? []
         throttler.abort()
-        // Cancel any pending permission prompt
-        let waits = permissionWaits
-        permissionWaits.removeAll()
-        pendingPermission = nil
-        for wait in waits {
-            wait.continuation.resume(returning: .deny)
-        }
+        toolExecution.stop()
         // Cancel any pending browsing request
         browsingContinuation?.resume(returning: .cancelled)
         browsingContinuation = nil
@@ -469,28 +434,15 @@ final class AgenticChatLoop {
         optionsContinuation?.resume(returning: .dismissed)
         optionsContinuation = nil
         pendingOptions = nil
-        isAwaitingUserInteraction = false
         return messageMapping.messages(checkpoint)
     }
 
     // MARK: - Private
 
-    private func updateToolEvent(id: String, status: ToolEventStatus) {
-        if let index = toolEvents.firstIndex(where: { $0.id == id }) {
-            toolEvents[index].status = status
-        }
-    }
-
-    /// Appends an `.executing` event, or resets an existing one (both callers
-    /// may seed before `executeToolCall`).
-    private func seedToolEvent(id: String, toolName: String, arguments: String?) {
-        if let index = toolEvents.firstIndex(where: { $0.id == id }) {
-            toolEvents[index].status = .executing
-        } else {
-            toolEvents.append(
-                ToolEvent(id: id, toolName: toolName, status: .executing, arguments: arguments)
-            )
-        }
+    private func renewToolExecution() {
+        toolExecution.stop()
+        toolExecution = NativeToolExecution(permissionPolicy: permissionPolicy)
+        toolExecution.onChatGrant = onChatGrant
     }
 
     private func waitForThrottlerDrain() async {
@@ -503,84 +455,18 @@ final class AgenticChatLoop {
         }
     }
 
-    /// Executes a single tool call: resolves permission (prompting the user when
-    /// the policy says `.ask` and prompting is allowed), runs the tool, and
-    /// updates the chat-feed ``ToolEvent``. SDK turns record accepted results.
-    /// Initial-call callers retain their separate initial-call persistence path.
+    /// Runs a host-supplied initial call under the chat’s current permission policy.
     func executeToolCall(
-        _ call: ToolCall, agent: Agent, executor: ToolExecutor
+        _ call: ToolCall,
+        agent: Agent,
+        executor: ToolExecutor
     ) async -> ToolResult {
-        let permission = permissionPolicy.permissionLevel(for: call.function.name)
-        let eventID = call.id
-        let toolName = call.function.name
-        seedToolEvent(
-            id: eventID,
-            toolName: toolName,
-            arguments: call.function.arguments
+        await toolExecution.execute(
+            call,
+            agent: agent,
+            executor: executor,
+            approval: toolExecution.requestPermission
         )
-
-        var requestedCapabilities: [ToolCapability] = []
-        let outcome = await EiginSDK.Experimental.Agent.runTool(
-            permission: ToolRunnerSDKConversion.permission(permission),
-            canPrompt: (permissionPolicy as? AgentPermissionPolicy)?.canPromptUser ?? true,
-            interactive: executor.executionMode(for: toolName) == .interactive,
-            prompt: {
-                requestedCapabilities = ToolRegistry.capabilities(for: toolName)
-                let request = PermissionRequest(
-                    id: call.id, toolName: toolName,
-                    toolDisplayName: ToolRegistry.displayName(for: toolName),
-                    disclosure: executor.disclosure(for: call)
-                )
-                updateToolEvent(id: eventID, status: .awaitingPermission)
-                return await ToolRunnerSDKConversion.grant(requestPermission(request))
-            },
-            granted: { forChat in
-                if forChat {
-                    onChatGrant?(requestedCapabilities)
-                    if var policy = permissionPolicy as? AgentPermissionPolicy {
-                        policy.grantForChat(requestedCapabilities)
-                        permissionPolicy = policy
-                    }
-                }
-                seedToolEvent(id: eventID, toolName: toolName, arguments: call.function.arguments)
-            },
-            interactionChanged: { awaiting in
-                guard awaiting || (!Task.isCancelled && !shouldStop) else { return }
-                isAwaitingUserInteraction = awaiting
-            },
-            execute: { await executor.execute(call, agent: agent) }
-        )
-        let result: ToolResult
-        switch outcome {
-        case .executed(let value): result = value
-        case .denied(let reason):
-            result = ToolResult(
-                toolCallID: eventID,
-                content: ToolHelpers.output(errors: [ToolRunnerSDKConversion.error(reason)]),
-                isError: true
-            )
-            updateToolEvent(id: eventID, status: .denied)
-        case .timedOut(let seconds):
-            result = ToolResult(
-                toolCallID: eventID,
-                content: ToolHelpers.output(errors: ["Tool timed out after \(seconds)s"]),
-                isError: true
-            )
-        }
-
-        guard !Task.isCancelled, !shouldStop else { return result }
-        AppLogger.debug(
-            "Tool \(public: toolName) result: isError=\(public: result.isError), content=\(private: result.content.prefix(100))",
-            category: .chat
-        )
-
-        if result.isError {
-            updateToolEvent(id: eventID, status: .error(result.content))
-        } else {
-            updateToolEvent(id: eventID, status: .completed)
-        }
-
-        return result
     }
 
     /// Captures completed work and partial prose for persistence after a failure.
