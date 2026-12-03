@@ -40,65 +40,13 @@ pub fn hydrate_hint_knowledge(
         .filter(|(_, memory)| memory.expired)
         .map(|(id, _)| id.clone())
         .collect();
-    let mut candidates = vec![];
-    for schema in snapshot.workspace.list_schemas() {
-        for id in snapshot.workspace.list_entities(schema.clone()) {
-            if let Some(entity) = snapshot.workspace.get_entity(
-                schema.clone(),
-                id.strip_prefix(&format!("{schema}."))
-                    .unwrap_or(&id)
-                    .to_owned(),
-            ) {
-                let memory = metadata
-                    .get(&canonical(&qualified_id(&entity)))
-                    .map(|memory| (*memory).clone());
-                candidates.push(KnowledgeSearchCandidate { entity, memory });
-            }
-        }
-    }
+    let candidates = collect_candidates(snapshot, &metadata);
     let query_tokens = mention_tokens(query);
-    let mut best = HashMap::new();
-    for candidate in &candidates {
-        let entity = &candidate.entity;
-        if !["actor", "thing", "fact"].contains(&entity.entity_type.as_str())
-            || candidate
-                .memory
-                .as_ref()
-                .is_some_and(|memory| memory.expired)
-        {
-            continue;
-        }
-        let mut surface = short_id(entity).to_owned();
-        for field in &entity.fields {
-            if ["name", "claim", "content"].contains(&field.name.as_str())
-                && let KnowledgeFieldValue::String { value } = &field.value
-            {
-                surface.push(' ');
-                surface.push_str(value);
-            }
-        }
-        let tokens = mention_tokens(&surface.replace(['_', '-'], " "));
-        if tokens.is_empty() {
-            continue;
-        }
-        let overlap = tokens.intersection(&query_tokens).count();
-        if overlap == 0 {
-            continue;
-        }
-        let score = overlap as f64 / tokens.len() as f64;
-        let id = qualified_id(entity);
-        best.insert(
-            canonical(&id),
-            KnowledgeSearchResult {
-                entity: entity.clone(),
-                qualified_id: id,
-                source_id: None,
-                chat_id: None,
-                score,
-                relevance: score,
-            },
-        );
-    }
+    let mut best: HashMap<_, _> = candidates
+        .iter()
+        .filter_map(|candidate| mention_result(candidate, &query_tokens))
+        .map(|result| (canonical(&result.qualified_id), result))
+        .collect();
     let search = knowledge_rank_results(
         knowledge_score_candidates(candidates, query_embedding, Some(query.into()), false, now),
         0.35,
@@ -117,6 +65,73 @@ pub fn hydrate_hint_knowledge(
         .into_iter()
         .map(|result| build_entry(&result.entity, result.score, &snapshot.workspace, &expired))
         .collect()
+}
+
+fn collect_candidates(
+    snapshot: &AuthorizedKnowledgeSnapshot,
+    metadata: &HashMap<String, &crate::knowledge::KnowledgeMemory>,
+) -> Vec<KnowledgeSearchCandidate> {
+    let workspace = &snapshot.workspace;
+    workspace
+        .list_schemas()
+        .into_iter()
+        .flat_map(|schema| {
+            let prefix = format!("{schema}.");
+            workspace
+                .list_entities(schema.clone())
+                .into_iter()
+                .filter_map(move |id| {
+                    let short = id.strip_prefix(&prefix).unwrap_or(&id);
+                    let entity = workspace.get_entity(schema.clone(), short.to_owned())?;
+                    let memory = metadata
+                        .get(&canonical(&qualified_id(&entity)))
+                        .map(|memory| (*memory).clone());
+                    Some(KnowledgeSearchCandidate { entity, memory })
+                })
+        })
+        .collect()
+}
+
+fn mention_result(
+    candidate: &KnowledgeSearchCandidate,
+    query: &HashSet<String>,
+) -> Option<KnowledgeSearchResult> {
+    let entity = &candidate.entity;
+    if !matches!(entity.entity_type.as_str(), "actor" | "thing" | "fact")
+        || candidate
+            .memory
+            .as_ref()
+            .is_some_and(|memory| memory.expired)
+    {
+        return None;
+    }
+    let tokens = mention_tokens(&mention_surface(entity).replace(['_', '-'], " "));
+    let overlap = tokens.intersection(query).count();
+    if overlap == 0 {
+        return None;
+    }
+    let score = overlap as f64 / tokens.len() as f64;
+    Some(KnowledgeSearchResult {
+        entity: entity.clone(),
+        qualified_id: qualified_id(entity),
+        source_id: None,
+        chat_id: None,
+        score,
+        relevance: score,
+    })
+}
+
+fn mention_surface(entity: &KnowledgeEntity) -> String {
+    let mut surface = short_id(entity).to_owned();
+    for field in &entity.fields {
+        if matches!(field.name.as_str(), "name" | "claim" | "content")
+            && let KnowledgeFieldValue::String { value } = &field.value
+        {
+            surface.push(' ');
+            surface.push_str(value);
+        }
+    }
+    surface
 }
 
 pub(in crate::system_hints) fn canonical(value: &str) -> String {
@@ -167,10 +182,11 @@ pub(in crate::system_hints) fn build_entry(
             } else {
                 qualified_id(&entity)
             };
-            if canonical(&related_id) != canonical(&id)
-                && !expired.contains(&canonical(&related_id))
-                && seen.insert(canonical(&related_id))
-            {
+            let key = canonical(&related_id);
+            if key == canonical(&id) || expired.contains(&key) {
+                continue;
+            }
+            if seen.insert(key) {
                 related.push(related_id);
             }
         }

@@ -21,38 +21,51 @@ def main():
     api = f"{os.environ['CI_API_V4_URL']}/projects/{os.environ['CI_PROJECT_ID']}/secure_files"
 
     def fetch(url, operation):
-        with tempfile.TemporaryDirectory() as directory:
-            response = Path(directory) / "response"
-            result = subprocess.run([
-                "curl", "--silent", "--show-error", "--proto", "=https",
-                "--header", header, "--output", str(response),
-                "--write-out", "%{http_code}", url,
-            ], capture_output=True, text=True)
-            context = f"Secure Files: {operation} using {credential}"
-            if result.returncode:
-                raise SystemExit(f"{context} failed (curl exit {result.returncode})")
-            status = result.stdout.strip()
-            if status != "200":
-                detail = ""
-                try:
-                    body = json.loads(response.read_bytes())
-                    if isinstance(body, dict):
-                        message = body.get("message") or body.get("error")
-                        if isinstance(message, str):
-                            for name in ("DOCS_GITLAB_TOKEN", "CI_JOB_TOKEN"):
-                                secret = os.environ.get(name)
-                                if secret:
-                                    message = message.replace(secret, "[redacted]")
-                            detail = f": {json.dumps(message[:500])}"
-                except (ValueError, OSError):
-                    pass
-                raise SystemExit(f"{context} failed (HTTP {status}){detail}")
-            return response.read_bytes()
+        return download(url, operation, header, credential)
 
     files = json.loads(fetch(f"{api}?per_page=100", "list files"))
     manifest = json.loads((root / "docs/fonts.json").read_text())
     destination = root / "design/assets/fonts/docs"
     destination.mkdir(parents=True, exist_ok=True)
+    stage_fonts(files, manifest, destination, api, fetch)
+
+
+def download(url, operation, header, credential):
+    with tempfile.TemporaryDirectory() as directory:
+        response = Path(directory) / "response"
+        result = subprocess.run([
+            "curl", "--silent", "--show-error", "--proto", "=https",
+            "--header", header, "--output", str(response),
+            "--write-out", "%{http_code}", url,
+        ], capture_output=True, text=True)
+        context = f"Secure Files: {operation} using {credential}"
+        if result.returncode:
+            raise SystemExit(f"{context} failed (curl exit {result.returncode})")
+        status = result.stdout.strip()
+        if status != "200":
+            detail = response_detail(response)
+            raise SystemExit(f"{context} failed (HTTP {status}){detail}")
+        return response.read_bytes()
+
+
+def response_detail(response):
+    try:
+        body = json.loads(response.read_bytes())
+    except (ValueError, OSError):
+        return ""
+    if not isinstance(body, dict):
+        return ""
+    message = body.get("message") or body.get("error")
+    if not isinstance(message, str):
+        return ""
+    for name in ("DOCS_GITLAB_TOKEN", "CI_JOB_TOKEN"):
+        secret = os.environ.get(name)
+        if secret:
+            message = message.replace(secret, "[redacted]")
+    return f": {json.dumps(message[:500])}"
+
+
+def stage_fonts(files, manifest, destination, api, fetch):
     with tempfile.TemporaryDirectory() as temporary:
         for name, checksum in manifest.items():
             if Path(name).name != name or name in (".", ".."):

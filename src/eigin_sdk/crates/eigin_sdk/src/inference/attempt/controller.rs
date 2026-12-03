@@ -12,12 +12,28 @@ struct Routing {
     winner: Option<String>,
 }
 
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(crate) enum AttemptMode {
+    Local,
+    Direct,
+    Routed,
+}
+
+impl AttemptMode {
+    pub(crate) fn new(local: bool, routed: bool) -> Self {
+        match (local, routed) {
+            (true, _) => Self::Local,
+            (false, true) => Self::Routed,
+            (false, false) => Self::Direct,
+        }
+    }
+}
+
 /// Transient policy for one request, independent of agent turn recovery.
 #[derive(uniffi::Object)]
 pub struct InferenceAttempts {
     clock: Arc<dyn clock::ExecutionClock>,
-    local: bool,
-    routed: bool,
+    mode: AttemptMode,
     limit: u64,
     starting: String,
     race: Mutex<Race>,
@@ -29,8 +45,7 @@ impl InferenceAttempts {
     #[uniffi::constructor]
     pub fn new(local: bool, routed: bool, max_buffered_bytes: u64, starting_model: String) -> Self {
         Self::with_clock(
-            local,
-            routed,
+            AttemptMode::new(local, routed),
             max_buffered_bytes,
             starting_model,
             Arc::new(clock::PlatformClock),
@@ -38,15 +53,15 @@ impl InferenceAttempts {
     }
     /// Local dispatch errors propagate from open rather than stream iteration.
     pub fn opens_directly(&self) -> bool {
-        self.local
+        self.mode == AttemptMode::Local
     }
     /// Advances one serialized observation. Apply its actions before submitting the next observation.
     pub fn step(&self, observation: AttemptObservation) -> Vec<AttemptAction> {
-        if self.local {
+        if self.mode == AttemptMode::Local {
             return vec![];
         }
         let observation = match observation {
-            AttemptObservation::Start { ceiling_ms, .. } if !self.routed => {
+            AttemptObservation::Start { ceiling_ms, .. } if self.mode != AttemptMode::Routed => {
                 AttemptObservation::Start {
                     ceiling_ms,
                     hedge_delay_ms: None,
@@ -64,7 +79,7 @@ impl InferenceAttempts {
         loop {
             let (deadline, change) = {
                 let mut race = self.race.lock().unwrap();
-                if self.local || race.finished_waiting() {
+                if self.mode == AttemptMode::Local || race.finished_waiting() {
                     return false;
                 }
                 let deadline = race.next_deadline();
@@ -92,25 +107,28 @@ impl InferenceAttempts {
         cancelled: bool,
     ) -> ReplacementWork {
         let mut r = self.routing.lock().unwrap();
-        let refresh = !cancelled && self.routed && missing_model && !r.refreshed;
+        let refresh =
+            !cancelled && (self.mode == AttemptMode::Routed) && missing_model && !r.refreshed;
         r.refreshed |= refresh;
         ReplacementWork {
             record_model: (!cancelled).then_some(failed_model),
             refresh,
-            rank: !cancelled && self.routed && r.switches < 2,
+            rank: !cancelled && (self.mode == AttemptMode::Routed) && r.switches < 2,
         }
     }
     /// Spends a switch on dispatch, even when the replacement fails to open.
     pub fn claim_switch(&self, chase: u64, from: String, to: String) -> bool {
         let mut r = self.routing.lock().unwrap();
         let mut race = self.race.lock().unwrap();
-        if race.can_replace(chase) && self.routed && from != to && r.switches < 2 {
-            race.arm_dispatch(self.clock.now());
-            r.switches += 1;
-            true
-        } else {
-            false
+        if self.mode != AttemptMode::Routed || from == to {
+            return false;
         }
+        if !race.can_replace(chase) || r.switches >= 2 {
+            return false;
+        }
+        race.arm_dispatch(self.clock.now());
+        r.switches += 1;
+        true
     }
     /// Retains retry selection separately from the model that produced useful output.
     pub fn replacement_opened(&self, model: String) {
@@ -154,16 +172,14 @@ impl InferenceAttempts {
 
 impl InferenceAttempts {
     pub(crate) fn with_clock(
-        local: bool,
-        routed: bool,
+        mode: AttemptMode,
         max_buffered_bytes: u64,
         starting_model: String,
         clock: Arc<dyn clock::ExecutionClock>,
     ) -> Self {
         Self {
             clock,
-            local,
-            routed: routed && !local,
+            mode,
             limit: max_buffered_bytes,
             starting: starting_model,
             race: Mutex::default(),

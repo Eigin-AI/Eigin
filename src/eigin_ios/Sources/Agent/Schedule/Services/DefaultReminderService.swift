@@ -44,7 +44,6 @@ final class DefaultReminderService: ReminderService, @unchecked Sendable {
         }
 
         let datesProvided = startDate != nil || endDate != nil
-        let defaultWindowDays = 28
 
         // When dates are provided we fetch all reminders so we can filter by
         // creationDate OR dueDate in memory.
@@ -58,18 +57,7 @@ final class DefaultReminderService: ReminderService, @unchecked Sendable {
             )
         }
 
-        let calendar = Calendar.current
-        let now = Date()
-        let windowStart: Date? = if !datesProvided {
-            calendar.date(byAdding: .day, value: -defaultWindowDays, to: now)
-        } else {
-            nil
-        }
-        let windowEnd: Date? = if !datesProvided {
-            calendar.date(byAdding: .day, value: defaultWindowDays, to: now)
-        } else {
-            nil
-        }
+        let filter = ReminderDateFilter(start: startDate, end: endDate)
 
         nonisolated(unsafe) let unsafeStore = store
         nonisolated(unsafe) let unsafePredicate = predicate
@@ -86,46 +74,10 @@ final class DefaultReminderService: ReminderService, @unchecked Sendable {
             }
             return ekReminders
                 .filter { includeCompleted || !$0.isCompleted }
-                .filter { reminder in
-                    if datesProvided {
-                        var fits = false
-                        if let dueDate = reminder.dueDateComponents?.date {
-                            let afterStart = startDate.map { dueDate >= $0 } ?? true
-                            let beforeEnd = endDate.map { dueDate <= $0 } ?? true
-                            if afterStart, beforeEnd { fits = true }
-                        }
-                        if !fits {
-                            if let creationDate = reminder.creationDate,
-                               let startDate, let endDate
-                            {
-                                if creationDate >= startDate, creationDate <= endDate {
-                                    fits = true
-                                }
-                            }
-                        }
-                        return fits
-                    } else {
-                        guard let windowStart, let windowEnd else { return true }
-                        let dueFits = reminder.dueDateComponents?.date
-                            .map { $0 >= windowStart && $0 <= windowEnd } ?? false
-                        let createdFits = reminder.creationDate
-                            .map { $0 >= windowStart && $0 <= windowEnd } ?? false
-                        return dueFits || createdFits
-                    }
+                .filter {
+                    filter.includes(due: $0.dueDateComponents?.date, created: $0.creationDate)
                 }
-                .map { reminder in
-                    ReminderItem(
-                        id: reminder.calendarItemIdentifier,
-                        title: reminder.title ?? "",
-                        isCompleted: reminder.isCompleted,
-                        dueDate: reminder.dueDateComponents?.date,
-                        creationDate: reminder.creationDate,
-                        listName: reminder.calendar.title,
-                        listID: reminder.calendar.calendarIdentifier,
-                        notes: reminder.notes,
-                        priority: reminder.priority
-                    )
-                }
+                .map(Self.reminderItem)
         }
 
         guard let reminders = result else {
@@ -133,6 +85,57 @@ final class DefaultReminderService: ReminderService, @unchecked Sendable {
         }
 
         return reminders
+    }
+
+    private nonisolated static func reminderItem(_ reminder: EKReminder) -> ReminderItem {
+        ReminderItem(
+            id: reminder.calendarItemIdentifier,
+            title: reminder.title ?? "",
+            isCompleted: reminder.isCompleted,
+            dueDate: reminder.dueDateComponents?.date,
+            creationDate: reminder.creationDate,
+            listName: reminder.calendar.title,
+            listID: reminder.calendar.calendarIdentifier,
+            notes: reminder.notes,
+            priority: reminder.priority
+        )
+    }
+
+    private enum ReminderDateFilter: Sendable {
+        case requested(start: Date?, end: Date?)
+        case fallback(start: Date, end: Date)
+        case unrestricted
+
+        init(start: Date?, end: Date?) {
+            if start != nil || end != nil {
+                self = .requested(start: start, end: end)
+                return
+            }
+            let calendar = Calendar.current
+            let now = Date()
+            if let lower = calendar.date(byAdding: .day, value: -28, to: now),
+               let upper = calendar.date(byAdding: .day, value: 28, to: now)
+            {
+                self = .fallback(start: lower, end: upper)
+            } else {
+                self = .unrestricted
+            }
+        }
+
+        func includes(due: Date?, created: Date?) -> Bool {
+            switch self {
+            case .requested(let start, let end):
+                if let due, start.map({ due >= $0 }) ?? true, end.map({ due <= $0 }) ?? true {
+                    return true
+                }
+                guard let created, let start, let end else { return false }
+                return created >= start && created <= end
+            case .fallback(let start, let end):
+                return [due, created].compactMap(\.self).contains { $0 >= start && $0 <= end }
+            case .unrestricted:
+                return true
+            }
+        }
     }
 
     func availableReminderLists() -> [ReminderListInfo] {

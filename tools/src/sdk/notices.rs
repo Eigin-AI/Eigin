@@ -28,6 +28,13 @@ struct Entry {
 /// Regenerate notices, or fail if any committed copy differs from resolved dependencies.
 pub fn generate(root: &str, check: bool) -> Result<()> {
     let root = Path::new(root);
+    let entries = collect_entries(root)?;
+    let (text, packages, shared_texts) = render_notices(&entries);
+    let json = render_catalog(root, packages, &shared_texts)?;
+    write_notices(root, check, &text, &json)
+}
+
+fn collect_entries(root: &Path) -> Result<BTreeMap<String, Entry>> {
     let mut entries = BTreeMap::new();
     for (manifest, targets) in [
         (
@@ -48,68 +55,88 @@ pub fn generate(root: &str, check: bool) -> Result<()> {
             ],
         ),
     ] {
-        let manifest = root.join(manifest);
-        let metadata: Value =
-            serde_json::from_str(&cargo(&manifest, &["metadata", "--format-version", "1"])?)?;
-        let mut selected = BTreeSet::new();
-        for target in targets {
-            let tree = cargo(
-                &manifest,
-                &[
-                    "tree",
-                    "-p",
-                    "eigin_sdk",
-                    "--target",
-                    target,
-                    "--edges",
-                    "normal,no-proc-macro",
-                    "--prefix",
-                    "none",
-                    "--format",
-                    "{p}",
-                ],
-            )?;
-            selected.extend(tree.lines().filter_map(|line| {
-                let mut parts = line.split_whitespace();
-                Some((
-                    parts.next()?.to_owned(),
-                    parts.next()?.trim_start_matches('v').to_owned(),
-                ))
-            }));
-        }
-        for package in metadata["packages"]
-            .as_array()
-            .context("Cargo packages missing")?
-        {
-            let name = string(package, "name")?;
-            let version = string(package, "version")?;
-            if !selected.remove(&(name.into(), version.into()))
-                || matches!(name, "eigin_sdk" | "eigin_prompt_template")
-            {
-                continue;
-            }
-            let directory = Path::new(string(package, "manifest_path")?)
-                .parent()
-                .unwrap();
-            let text = entry(
-                root,
-                "Cargo",
-                name,
-                version,
-                string(package, "license")?,
-                package["repository"].as_str().unwrap_or(""),
-                directory,
-            )?;
-            entries.insert(format!("Cargo {name} {version}"), text);
-        }
-        ensure!(
-            selected.is_empty(),
-            "Runtime packages missing from Cargo metadata: {selected:?}"
-        );
+        cargo_entries(root, &root.join(manifest), &targets, &mut entries)?;
     }
     let lock: Value = serde_json::from_str(&fs::read_to_string(root.join("package-lock.json"))?)?;
-    let mut visited = BTreeSet::new();
-    npm_entries(root, &lock, "src/eigin_sdk/web", &mut visited, &mut entries)?;
+    NpmNotices {
+        root,
+        lock: &lock,
+        visited: BTreeSet::new(),
+        entries: &mut entries,
+    }
+    .visit("src/eigin_sdk/web")?;
+    Ok(entries)
+}
+
+fn cargo_entries(
+    root: &Path,
+    manifest: &Path,
+    targets: &[&str],
+    entries: &mut BTreeMap<String, Entry>,
+) -> Result<()> {
+    let metadata: Value =
+        serde_json::from_str(&cargo(manifest, &["metadata", "--format-version", "1"])?)?;
+    let mut selected = BTreeSet::new();
+    for target in targets {
+        let tree = cargo(
+            manifest,
+            &[
+                "tree",
+                "-p",
+                "eigin_sdk",
+                "--target",
+                target,
+                "--edges",
+                "normal,no-proc-macro",
+                "--prefix",
+                "none",
+                "--format",
+                "{p}",
+            ],
+        )?;
+        selected.extend(tree.lines().filter_map(|line| {
+            let mut parts = line.split_whitespace();
+            Some((
+                parts.next()?.to_owned(),
+                parts.next()?.trim_start_matches('v').to_owned(),
+            ))
+        }));
+    }
+    for package in metadata["packages"]
+        .as_array()
+        .context("Cargo packages missing")?
+    {
+        let name = string(package, "name")?;
+        let version = string(package, "version")?;
+        if !selected.remove(&(name.into(), version.into()))
+            || matches!(name, "eigin_sdk" | "eigin_prompt_template")
+        {
+            continue;
+        }
+        let directory = Path::new(string(package, "manifest_path")?)
+            .parent()
+            .unwrap();
+        let text = entry(
+            root,
+            PackageInfo {
+                ecosystem: "Cargo",
+                name,
+                version,
+                license: string(package, "license")?,
+                repository: package["repository"].as_str().unwrap_or(""),
+            },
+            directory,
+        )?;
+        entries.insert(format!("Cargo {name} {version}"), text);
+    }
+    ensure!(
+        selected.is_empty(),
+        "Runtime packages missing from Cargo metadata: {selected:?}"
+    );
+    Ok(())
+}
+
+fn render_notices(entries: &BTreeMap<String, Entry>) -> (String, Vec<Value>, Vec<&str>) {
     let mut output = String::from(
         "Eigin SDK — third-party notices\n\nGenerated by `just sdk-notices`. Do not edit.\n\nIncludes the union of SDK runtime dependencies for Apple, WebAssembly, and\nCLI (macOS, Linux, Windows), plus browser runtime packages. Host application\ndependencies are separate. Build, test and procedural-macro dependencies\nare excluded. Versions are resolved from the SDK, CLI and npm lockfiles.\nSome dependencies apply only to particular platforms.\nPackage entries reference the full license texts collected below.\nIdentical texts are included once, with their copyright notices intact.\n\n",
     );
@@ -142,12 +169,17 @@ pub fn generate(root: &str, check: bool) -> Result<()> {
     }
     output.truncate(output.trim_end().len());
     output.push('\n');
+    (output, packages, shared_texts)
+}
+
+fn render_catalog(root: &Path, packages: Vec<Value>, shared_texts: &[&str]) -> Result<String> {
     let config: toml::Value = toml::from_str(&fs::read_to_string(root.join("config/app.toml"))?)?;
     let version = config["version"]["sdk"]
         .as_str()
         .context("Missing SDK version")?;
     let sdk_license = license_text(&root.join("LICENSE"))?;
     let sdk_license_id = shared_texts.len();
+    let mut shared_texts: Vec<_> = shared_texts.to_vec();
     shared_texts.push(&sdk_license);
     let catalog = serde_json::json!({
         "sdk": {"name": "Eigin SDK", "version": version, "license": "AGPL-3.0",
@@ -155,12 +187,15 @@ pub fn generate(root: &str, check: bool) -> Result<()> {
             "notice": "", "licenseIds": [sdk_license_id]},
         "packages": packages, "licenseTexts": shared_texts
     });
-    let json = serde_json::to_string_pretty(&catalog)? + "\n";
-    let outputs = OUTPUTS.iter().map(|path| (*path, &output)).chain([
-        ("src/eigin_sdk/NOTICES.json", &json),
+    Ok(serde_json::to_string_pretty(&catalog)? + "\n")
+}
+
+fn write_notices(root: &Path, check: bool, output: &str, json: &str) -> Result<()> {
+    let outputs = OUTPUTS.iter().map(|path| (*path, output)).chain([
+        ("src/eigin_sdk/NOTICES.json", json),
         (
             "src/eigin_sdk/apple/EiginSDK/Sources/EiginSDK/Resources/NOTICES.json",
-            &json,
+            json,
         ),
     ]);
     // Validate everything before writing any output.
@@ -203,20 +238,36 @@ fn string<'a>(value: &'a Value, key: &str) -> Result<&'a str> {
         .with_context(|| format!("Missing {key}: {value}"))
 }
 
-fn npm_entries(
-    root: &Path,
-    lock: &Value,
-    path: &str,
-    visited: &mut BTreeSet<String>,
-    entries: &mut BTreeMap<String, Entry>,
-) -> Result<()> {
-    if !visited.insert(path.into()) {
-        return Ok(());
+struct NpmNotices<'a> {
+    root: &'a Path,
+    lock: &'a Value,
+    visited: BTreeSet<String>,
+    entries: &'a mut BTreeMap<String, Entry>,
+}
+
+impl NpmNotices<'_> {
+    fn visit(&mut self, path: &str) -> Result<()> {
+        if !self.visited.insert(path.into()) {
+            return Ok(());
+        }
+        let package = &self.lock["packages"][path];
+        ensure!(package.is_object(), "Missing locked npm package {path}");
+        if path.contains("node_modules/") {
+            self.add_package(path, package)?;
+        }
+        for kind in ["dependencies", "optionalDependencies", "peerDependencies"] {
+            if let Some(dependencies) = package[kind].as_object() {
+                for name in dependencies.keys() {
+                    let resolved = resolve_npm_dependency(self.lock, path, name)?;
+                    self.visit(&resolved)?;
+                }
+            }
+        }
+        Ok(())
     }
-    let package = &lock["packages"][path];
-    ensure!(package.is_object(), "Missing locked npm package {path}");
-    if path.contains("node_modules/") {
-        let directory = root.join(path);
+
+    fn add_package(&mut self, path: &str, package: &Value) -> Result<()> {
+        let directory = self.root.join(path);
         let installed: Value = serde_json::from_str(
             &fs::read_to_string(directory.join("package.json"))
                 .context("Run npm ci before generating SDK notices")?,
@@ -228,59 +279,98 @@ fn npm_entries(
             .as_str()
             .or(installed["repository"].as_str())
             .unwrap_or("");
-        entries.insert(
+        self.entries.insert(
             format!("npm {name} {version}"),
             entry(
-                root,
-                "npm",
-                name,
-                version,
-                string(&installed, "license")?,
-                repository,
+                self.root,
+                PackageInfo {
+                    ecosystem: "npm",
+                    name,
+                    version,
+                    license: string(&installed, "license")?,
+                    repository,
+                },
                 &directory,
             )?,
         );
+        Ok(())
     }
-    for kind in ["dependencies", "optionalDependencies", "peerDependencies"] {
-        if let Some(dependencies) = package[kind].as_object() {
-            for name in dependencies.keys() {
-                let mut parent = Some(Path::new(path));
-                let mut resolved = None;
-                while let Some(base) = parent {
-                    let candidate = base
-                        .join("node_modules")
-                        .join(name)
-                        .to_string_lossy()
-                        .into_owned();
-                    if lock["packages"][&candidate].is_object() {
-                        resolved = Some(candidate);
-                        break;
-                    }
-                    parent = base.parent();
-                }
-                let resolved = resolved.with_context(|| {
-                    format!("Unresolved npm runtime dependency {name} from {path}")
-                })?;
-                npm_entries(root, lock, &resolved, visited, entries)?;
-            }
-        }
-    }
-    Ok(())
 }
 
-fn entry(
-    root: &Path,
-    ecosystem: &str,
-    name: &str,
-    version: &str,
-    license: &str,
-    repository: &str,
-    directory: &Path,
-) -> Result<Entry> {
+fn resolve_npm_dependency(lock: &Value, path: &str, name: &str) -> Result<String> {
+    let mut parent = Some(Path::new(path));
+    while let Some(base) = parent {
+        let candidate = base
+            .join("node_modules")
+            .join(name)
+            .to_string_lossy()
+            .into_owned();
+        if lock["packages"][&candidate].is_object() {
+            return Ok(candidate);
+        }
+        parent = base.parent();
+    }
+    bail!("Unresolved npm runtime dependency {name} from {path}")
+}
+
+struct PackageInfo<'a> {
+    ecosystem: &'a str,
+    name: &'a str,
+    version: &'a str,
+    license: &'a str,
+    repository: &'a str,
+}
+
+fn entry(root: &Path, package: PackageInfo<'_>, directory: &Path) -> Result<Entry> {
+    let PackageInfo {
+        ecosystem,
+        name,
+        version,
+        license,
+        repository,
+    } = package;
     let mut licenses = Vec::new();
     let mut text = format!(
         "================================================================\n{name} {version} ({ecosystem})\nLicense: {license}\nSource: {repository}\n\n"
     );
+    let mut files = notice_files(root, ecosystem, (name, version, license), directory)?;
+    let select_mit = select_mit_license(&mut files, name, version, license)?;
+    if select_mit {
+        text.push_str("Selected license: MIT\n\n");
+    }
+    let notice_start = text.len();
+    if !has_license_file(&files) {
+        let (source_notice, license) = missing_license_notice(root, name, version, license)?;
+        text.push_str(&source_notice);
+        licenses.push(license);
+    }
+    for path in files {
+        let label = path.file_name().unwrap().to_string_lossy().into_owned();
+        if is_license(&label) {
+            licenses.push((label, license_text(&path)?));
+        } else {
+            let body = fs::read_to_string(&path)?;
+            text.push_str(&format!("--- {label} ---\n{body}\n\n"));
+        }
+    }
+    Ok(Entry {
+        name: name.into(),
+        version: version.into(),
+        repository: repository.into(),
+        ecosystem: ecosystem.into(),
+        license: if select_mit { "MIT" } else { license }.into(),
+        attribution: text[notice_start..].to_owned(),
+        notice: text,
+        licenses,
+    })
+}
+
+fn notice_files(
+    root: &Path,
+    ecosystem: &str,
+    (name, version, license): (&str, &str, &str),
+    directory: &Path,
+) -> Result<Vec<PathBuf>> {
     let mut files: Vec<PathBuf> = fs::read_dir(directory)?
         .map(|entry| entry.map(|e| e.path()))
         .collect::<std::io::Result<_>>()?;
@@ -292,13 +382,15 @@ fn entry(
         files.push(root.join("LICENSES/gloo/LICENSE-MIT"));
     }
     // Firm's Git crates share the repository-root license file.
-    if ecosystem == "Cargo"
-        && matches!(name, "firm_core" | "firm_lang")
-        && version == "0.5.0"
-        && matches!(license, "MIT" | "AGPL-3.0")
-        && !files
-            .iter()
-            .any(|path| is_license(&path.file_name().unwrap().to_string_lossy()))
+    if matches!(
+        (ecosystem, name, version, license),
+        (
+            "Cargo",
+            "firm_core" | "firm_lang",
+            "0.5.0",
+            "MIT" | "AGPL-3.0"
+        )
+    ) && !has_license_file(&files)
     {
         files.push(
             directory
@@ -308,6 +400,21 @@ fn entry(
         );
     }
     files.sort();
+    Ok(files)
+}
+
+fn has_license_file(files: &[PathBuf]) -> bool {
+    files
+        .iter()
+        .any(|path| is_license(&path.file_name().unwrap().to_string_lossy()))
+}
+
+fn select_mit_license(
+    files: &mut Vec<PathBuf>,
+    name: &str,
+    version: &str,
+    license: &str,
+) -> Result<bool> {
     // Combined license files retain their full declared expression and text.
     let select_mit = matches!(license, "MIT OR Apache-2.0" | "Apache-2.0 OR MIT")
         && files.iter().any(|path| {
@@ -339,49 +446,37 @@ fn entry(
                 .to_ascii_uppercase();
             !matches!(name.as_str(), "LICENSE-APACHE" | "LICENSE-APACHE-2.0")
         });
-        text.push_str("Selected license: MIT\n\n");
     }
-    let notice_start = text.len();
-    let has_license = files
-        .iter()
-        .any(|path| is_license(&path.file_name().unwrap().to_string_lossy()));
-    if !has_license {
-        let source = match (name, version, license) {
-            ("uniffi" | "uniffi_core" | "uniffi_pipeline", "0.31.0", "MPL-2.0") => {
-                "https://github.com/mozilla/uniffi-rs/tree/v0.31.0"
-            }
-            ("uniffi-runtime-wasm" | "@ubjs/core" | "@ubjs/wasm", "0.31.0-6", "MPL-2.0") => {
-                "https://github.com/jhugman/uniffi-bindgen-react-native/tree/0.31.0-6"
-            }
-            _ => bail!(
-                "No license text for {name} {version}; add a reviewed, version-pinned source notice"
-            ),
-        };
-        text.push_str(&format!("Unmodified MPL-covered source is available at {source}.\n\nThis Source Code Form is subject to the terms of the Mozilla Public\nLicense, v. 2.0. If a copy of the MPL was not distributed with this\nfile, You can obtain one at http://mozilla.org/MPL/2.0/.\n\n"));
-        licenses.push((
+    Ok(select_mit)
+}
+
+fn missing_license_notice(
+    root: &Path,
+    name: &str,
+    version: &str,
+    license: &str,
+) -> Result<(String, (String, String))> {
+    let source = match (name, version, license) {
+        ("uniffi" | "uniffi_core" | "uniffi_pipeline", "0.31.0", "MPL-2.0") => {
+            "https://github.com/mozilla/uniffi-rs/tree/v0.31.0"
+        }
+        ("uniffi-runtime-wasm" | "@ubjs/core" | "@ubjs/wasm", "0.31.0-6", "MPL-2.0") => {
+            "https://github.com/jhugman/uniffi-bindgen-react-native/tree/0.31.0-6"
+        }
+        _ => bail!(
+            "No license text for {name} {version}; add a reviewed, version-pinned source notice"
+        ),
+    };
+    let notice = format!(
+        "Unmodified MPL-covered source is available at {source}.\n\nThis Source Code Form is subject to the terms of the Mozilla Public\nLicense, v. 2.0. If a copy of the MPL was not distributed with this\nfile, You can obtain one at http://mozilla.org/MPL/2.0/.\n\n"
+    );
+    Ok((
+        notice,
+        (
             "MPL-2.0".into(),
             license_text(&root.join("LICENSES/uniffi/MPL-2.0.txt"))?,
-        ));
-    }
-    for path in files {
-        let label = path.file_name().unwrap().to_string_lossy().into_owned();
-        if is_license(&label) {
-            licenses.push((label, license_text(&path)?));
-        } else {
-            let body = fs::read_to_string(&path)?;
-            text.push_str(&format!("--- {label} ---\n{body}\n\n"));
-        }
-    }
-    Ok(Entry {
-        name: name.into(),
-        version: version.into(),
-        repository: repository.into(),
-        ecosystem: ecosystem.into(),
-        license: if select_mit { "MIT" } else { license }.into(),
-        attribution: text[notice_start..].to_owned(),
-        notice: text,
-        licenses,
-    })
+        ),
+    ))
 }
 
 fn license_text(path: &Path) -> Result<String> {

@@ -30,13 +30,9 @@ struct ConsolidationCandidates {
         var lines = ["Here's what stood out in your knowledge this time:"]
 
         if !duplicateClusters.isEmpty {
-            lines.append("")
-            lines.append("Related entries worth a review:")
-            for (i, cluster) in duplicateClusters.enumerated() {
-                lines.append("\(i + 1).")
-                for item in cluster {
-                    lines.append("   - \(item.qualifiedID): \(item.summary)")
-                }
+            lines += ["", "Related entries worth a review:"]
+            lines += duplicateClusters.enumerated().flatMap { index, cluster in
+                ["\(index + 1)."] + cluster.map { "   - \($0.qualifiedID): \($0.summary)" }
             }
         }
 
@@ -97,51 +93,12 @@ enum MemoryConsolidation {
             spaceID: spaceID, agentID: agentID
         )) ?? []
 
-        // Eligible: live, not already contested, has an embedding, user-owned.
-        struct Row { let qid: String; let type: String; let source: FirmSource }
-        var rows: [Row] = []
-        for source in sources {
-            guard !source.expired, !source.contested, source.embedding != nil,
-                  !knowledgeService.isBundled(path: source.path),
-                  let qid = qualifiedID(fromPath: source.path),
-                  let parsed = parseQualifiedKnowledgeID(qid)
-            else { continue }
-            rows.append(Row(qid: qid, type: parsed.type, source: source))
-        }
+        let rows = eligibleRows(sources, knowledgeService: knowledgeService)
 
         let grouped = duplicateClusters(
             rows.map { ($0.qid, $0.type, $0.source.embedding ?? [], $0.source.lastReviewedAt) }
         )
-        // Exclude every grouped member from eviction, even ones trimmed from a
-        // capped cluster, so a duplicate isn't also offered up as stale.
-        let clustered = grouped.groupedIDs
-
-        func activation(_ source: FirmSource) -> Double {
-            MemoryRanking.activation(
-                accessCount: source.accessCount, lastAccessedAt: source.lastAccessedAt, now: now
-            )
-        }
-
-        // Eviction: stale + low-stakes, excluding anything already in a cluster.
-        // Least-recently-reviewed first (so we rotate), then most stale.
-        let evictions = rows
-            .filter { row in
-                guard !clustered.contains(row.qid) else { return false }
-                guard row.source.importance < evictionImportanceCeiling else { return false }
-                // Grace period: must be genuinely stale, not just quiet lately.
-                guard let last = row.source.lastAccessedAt,
-                      now.timeIntervalSince(last) >= evictionMinAgeDays * 86400
-                else { return false }
-                return activation(row.source) < evictionActivationFloor
-            }
-            .sorted { a, b in
-                let ra = a.source.lastReviewedAt ?? .distantPast
-                let rb = b.source.lastReviewedAt ?? .distantPast
-                if ra != rb { return ra < rb }
-                return activation(a.source) < activation(b.source)
-            }
-            .prefix(maxEvictions)
-            .map { ($0.qid, $0.type) }
+        let evictions = evictionCandidates(rows, excluding: grouped.groupedIDs, now: now)
 
         var result = ConsolidationCandidates()
         var reviewed: [String] = []
@@ -172,6 +129,63 @@ enum MemoryConsolidation {
         return result
     }
 
+    private struct Row {
+        let qid: String
+        let type: String
+        let source: FirmSource
+    }
+
+    @MainActor private static func eligibleRows(
+        _ sources: [FirmSource],
+        knowledgeService: any KnowledgeService
+    ) -> [Row] {
+        // Eligible: live, not already contested, has an embedding, user-owned.
+        var rows: [Row] = []
+        for source in sources {
+            guard !source.expired, !source.contested, source.embedding != nil,
+                  !knowledgeService.isBundled(path: source.path),
+                  let qid = qualifiedID(fromPath: source.path),
+                  let parsed = parseQualifiedKnowledgeID(qid)
+            else { continue }
+            rows.append(Row(qid: qid, type: parsed.type, source: source))
+        }
+
+        return rows
+    }
+
+    private static func evictionCandidates(
+        _ rows: [Row],
+        excluding clustered: Set<String>,
+        now: Date
+    ) -> [(String, String)] {
+        func activation(_ source: FirmSource) -> Double {
+            MemoryRanking.activation(
+                accessCount: source.accessCount, lastAccessedAt: source.lastAccessedAt, now: now
+            )
+        }
+
+        // Eviction: stale + low-stakes, excluding anything already in a cluster.
+        // Least-recently-reviewed first (so we rotate), then most stale.
+        return rows
+            .filter { row in
+                guard !clustered.contains(row.qid) else { return false }
+                guard row.source.importance < evictionImportanceCeiling else { return false }
+                // Grace period: must be genuinely stale, not just quiet lately.
+                guard let last = row.source.lastAccessedAt,
+                      now.timeIntervalSince(last) >= evictionMinAgeDays * 86400
+                else { return false }
+                return activation(row.source) < evictionActivationFloor
+            }
+            .sorted { a, b in
+                let ra = a.source.lastReviewedAt ?? .distantPast
+                let rb = b.source.lastReviewedAt ?? .distantPast
+                if ra != rb { return ra < rb }
+                return activation(a.source) < activation(b.source)
+            }
+            .prefix(maxEvictions)
+            .map { ($0.qid, $0.type) }
+    }
+
     // MARK: - Clustering
 
     /// Union-find grouping of memories whose embeddings are pairwise similar at
@@ -180,8 +194,10 @@ enum MemoryConsolidation {
     /// least-recently-reviewed first (so the pass rotates through the base),
     /// tie-broken by peak similarity then ID for determinism. Also returns the
     /// full set of grouped IDs. Display capping happens in ``candidates``.
+    typealias ClusterEntry = (qid: String, type: String, embedding: [Double], reviewedAt: Date?)
+
     static func duplicateClusters(
-        _ entries: [(qid: String, type: String, embedding: [Double], reviewedAt: Date?)]
+        _ entries: [ClusterEntry]
     ) -> (clusters: [[(String, String)]], groupedIDs: Set<String>) {
         var parent = Array(entries.indices)
         func find(_ x: Int) -> Int {
@@ -198,53 +214,21 @@ enum MemoryConsolidation {
             EmbeddingHelpers.cosineSimilarity(entries[a].embedding, entries[b].embedding)
         }
 
-        for i in entries.indices {
-            guard !entries[i].embedding.isEmpty else { continue }
-            for j in (i + 1) ..< entries.count {
-                guard !entries[j].embedding.isEmpty else { continue }
-                if cos(i, j) >= conflictThreshold { union(i, j) }
+        let embedded = entries.indices.filter { !entries[$0].embedding.isEmpty }
+        for (offset, i) in embedded.enumerated() {
+            for j in embedded.dropFirst(offset + 1) where cos(i, j) >= conflictThreshold {
+                union(i, j)
             }
         }
 
         var groups: [Int: [Int]] = [:]
-        for i in entries.indices where !entries[i].embedding.isEmpty {
+        for i in embedded {
             groups[find(i), default: []].append(i)
         }
 
-        var groupedIDs: Set<String> = []
-        var ranked: [(members: [Int], peak: Double, reviewed: Date)] = []
-        for members in groups.values where members.count >= 2 {
-            for m in members {
-                groupedIDs.insert(entries[m].qid)
-            }
-
-            // Peak pairwise similarity ranks confidence.
-            var peak = 0.0
-            for x in 0 ..< members.count {
-                for y in (x + 1) ..< members.count {
-                    peak = max(peak, cos(members[x], members[y]))
-                }
-            }
-
-            // Order members most-cohesive-first so display capping keeps the core.
-            let ordered: [Int] = members.count <= 2 ? members : members
-                .map { m -> (idx: Int, avg: Double) in
-                    let others = members.filter { $0 != m }
-                    let avg = others.reduce(0.0) { $0 + cos(m, $1) } / Double(others.count)
-                    return (m, avg)
-                }
-                .sorted { $0.avg != $1.avg
-                    ? $0.avg > $1.avg
-                    : entries[$0.idx].qid < entries[$1.idx].qid
-                }
-                .map(\.idx)
-
-            // A cluster is as "fresh" as its least-recently-reviewed member, so
-            // any never-reviewed member keeps the whole cluster in play.
-            let reviewed = members.map { entries[$0].reviewedAt ?? .distantPast }.min()
-                ?? .distantPast
-            ranked.append((ordered, peak, reviewed))
-        }
+        let clusters = groups.values.filter { $0.count >= 2 }
+        let groupedIDs = Set(clusters.joined().map { entries[$0].qid })
+        var ranked = clusters.map { rankCluster($0, entries: entries, cosine: cos) }
 
         // Least-recently-reviewed first (rotation); tie-break peak desc then
         // smallest ID so the ordering is stable run to run.
@@ -256,8 +240,41 @@ enum MemoryConsolidation {
             return lMin < rMin
         }
 
-        let clusters = ranked.map { $0.members.map { (entries[$0].qid, entries[$0].type) } }
-        return (clusters, groupedIDs)
+        let result = ranked.map { $0.members.map { (entries[$0].qid, entries[$0].type) } }
+        return (result, groupedIDs)
+    }
+
+    private static func rankCluster(
+        _ members: [Int],
+        entries: [ClusterEntry],
+        cosine: (Int, Int) -> Double
+    ) -> (members: [Int], peak: Double, reviewed: Date) {
+        // Peak pairwise similarity ranks confidence.
+        var peak = 0.0
+        for x in 0 ..< members.count {
+            for y in (x + 1) ..< members.count {
+                peak = max(peak, cosine(members[x], members[y]))
+            }
+        }
+
+        // Order members most-cohesive-first so display capping keeps the core.
+        let ordered: [Int] = members.count <= 2 ? members : members
+            .map { m -> (idx: Int, avg: Double) in
+                let others = members.filter { $0 != m }
+                let avg = others.reduce(0.0) { $0 + cosine(m, $1) } / Double(others.count)
+                return (m, avg)
+            }
+            .sorted { $0.avg != $1.avg
+                ? $0.avg > $1.avg
+                : entries[$0.idx].qid < entries[$1.idx].qid
+            }
+            .map(\.idx)
+
+        // A cluster is as "fresh" as its least-recently-reviewed member, so
+        // any never-reviewed member keeps the whole cluster in play.
+        let reviewed = members.map { entries[$0].reviewedAt ?? .distantPast }.min()
+            ?? .distantPast
+        return (ordered, peak, reviewed)
     }
 
     // MARK: - Helpers

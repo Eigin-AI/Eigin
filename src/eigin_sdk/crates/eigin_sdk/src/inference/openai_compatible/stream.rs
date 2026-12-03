@@ -7,7 +7,7 @@ mod wire;
 
 use super::{adapters::Adapter, reasoning::ReasoningCapture, types::*};
 use std::collections::{BTreeMap, HashMap};
-use wire::{CompletionChunk, project_content};
+use wire::{CompletionChoice, CompletionChunk, project_content};
 
 pub(super) struct StreamParser {
     output: ParsedEvents,
@@ -74,51 +74,42 @@ impl StreamParser {
     }
 
     fn chunk(&mut self, payload: &[u8]) -> Result<(), InferenceError> {
-        let decoded = serde_json::from_slice::<CompletionChunk>(payload);
-        if let Ok(value) = serde_json::from_slice::<Value>(payload)
-            && let (Some(message), Some(_)) = (
-                value["error"]["message"].as_str(),
-                value["error"]["type"].as_str(),
-            )
-        {
-            return Err(InferenceError::Http {
-                status: 0,
-                body: Some(message.into()),
-            });
+        if let Some(error) = provider_error(payload) {
+            return Err(error);
         }
-        let chunk = match decoded {
+        let chunk = match serde_json::from_slice::<CompletionChunk>(payload) {
             Ok(chunk) => chunk,
-            Err(error) => {
-                if let Some(reasoning) = &mut self.reasoning {
-                    reasoning.invalidate();
-                }
-                return if self.text_only {
-                    Err(error.into())
-                } else {
-                    Ok(())
-                };
-            }
+            Err(error) => return self.invalid_chunk(error.into()),
         };
         let Some(choice) = chunk.choices.first() else {
             return Ok(());
         };
         let visible = match project_content(choice.delta.content.as_ref()) {
             Ok(visible) => visible,
-            Err(error) => {
-                if let Some(reasoning) = &mut self.reasoning {
-                    reasoning.invalidate();
-                }
-                return if self.text_only { Err(error) } else { Ok(()) };
-            }
+            Err(error) => return self.invalid_chunk(error),
         };
-        if self.text_only {
-            if let Some(text) = visible {
-                self.output
-                    .events
-                    .push_back(InferenceEvent::ContentDelta { text });
-            }
-            return Ok(());
+        if !self.text_only {
+            self.capture_delta(choice);
         }
+        if let Some(text) = visible {
+            self.output
+                .events
+                .push_back(InferenceEvent::ContentDelta { text });
+        }
+        if !self.text_only {
+            self.capture_tools_and_finish(choice);
+        }
+        Ok(())
+    }
+
+    fn invalid_chunk(&mut self, error: InferenceError) -> Result<(), InferenceError> {
+        if let Some(reasoning) = &mut self.reasoning {
+            reasoning.invalidate();
+        }
+        if self.text_only { Err(error) } else { Ok(()) }
+    }
+
+    fn capture_delta(&mut self, choice: &CompletionChoice) {
         if let Some(refusal) = &choice.delta.refusal
             && !refusal.is_empty()
         {
@@ -130,11 +121,9 @@ impl StreamParser {
         if let (Some(reasoning), Some(content)) = (&mut self.reasoning, &choice.delta.content) {
             reasoning.append(content);
         }
-        if let Some(text) = visible {
-            self.output
-                .events
-                .push_back(InferenceEvent::ContentDelta { text });
-        }
+    }
+
+    fn capture_tools_and_finish(&mut self, choice: &CompletionChoice) {
         if let Some(calls) = &choice.delta.tool_calls {
             for delta in calls {
                 self.tool(delta);
@@ -143,7 +132,6 @@ impl StreamParser {
         if let Some(reason) = &choice.finish_reason {
             self.finish_reason = Some(reason.clone());
         }
-        Ok(())
     }
 
     pub fn eof(&mut self) {
@@ -185,4 +173,14 @@ impl EventParser for StreamParser {
     fn eof(&mut self) {
         self.eof();
     }
+}
+
+fn provider_error(payload: &[u8]) -> Option<InferenceError> {
+    let value = serde_json::from_slice::<Value>(payload).ok()?;
+    value["error"]["type"].as_str()?;
+    let message = value["error"]["message"].as_str()?;
+    Some(InferenceError::Http {
+        status: 0,
+        body: Some(message.into()),
+    })
 }

@@ -113,14 +113,12 @@ export class Selection {
     return this.transaction(user, async (client) => {
       await this.resolve(client, slug, pair);
       await lockSession(client, user, sessionToken);
-      return writeDraft(
-        client,
-        slug,
+      return writeDraft(client, slug, {
         pair,
-        validated,
-        expectedVersion,
-        user.gitlabId,
-      );
+        copy: validated,
+        expected: expectedVersion,
+        gitlabId: user.gitlabId,
+      });
     });
   }
 
@@ -210,34 +208,16 @@ export class Selection {
         chosen,
         saved.draft_version,
       );
-      const inserted = await client.query(
-        `INSERT INTO call_selections
-        (call_slug,contract_sha256,selected_submission_id,selected_revision_id,runner_up_submission_id,runner_up_revision_id,
-         selected_amount_minor,runner_up_amount_minor,currency,mode,confirmed_by_user_id,confirmed_by_gitlab_id,results_copy,results_version)
-        SELECT $1,$2,$3,$4,$5,$6,$7,$8,$9,$16,$10,$11,$14,$15
-        WHERE EXISTS (SELECT 1 FROM selection_confirmations WHERE token_hash=$12 AND expires_at>clock_timestamp())
-        AND EXISTS (SELECT 1 FROM sessions WHERE token_hash=$13 AND expires_at>clock_timestamp())
-        AND EXISTS (SELECT 1 FROM call_contracts WHERE slug=$1 AND (snapshot->>'closesAt')::timestamptz<=clock_timestamp())`,
-        [
-          slug,
-          contract.hash,
-          saved.selected_submission_id,
-          saved.selected_revision_id,
-          saved.runner_up_submission_id,
-          saved.runner_up_revision_id,
-          contract.selectedAmount,
-          contract.runnerUpAmount,
-          contract.currency,
-          user.id,
-          user.gitlabId,
-          digest(token),
-          sessionHash,
-          JSON.stringify(draft.copy),
-          draft.version,
-          contract.mode,
-        ],
-      );
-      if (!inserted.rowCount) throw invalidConfirmation();
+      await recordDecision(client, {
+        slug,
+        contract,
+        chosen,
+        user,
+        token,
+        sessionHash,
+        copy: draft.copy,
+        version: draft.version,
+      });
       await client.query(
         "DELETE FROM selection_confirmations WHERE call_slug=$1",
         [slug],
@@ -340,4 +320,49 @@ export class Selection {
       sha256: result.rows[0].sha256 as string,
     };
   }
+}
+
+async function recordDecision(
+  client: PoolClient,
+  decision: {
+    slug: string;
+    contract: Awaited<ReturnType<typeof lockedContract>>;
+    chosen: Pair;
+    user: User;
+    token: string;
+    sessionHash: string;
+    copy: ResultsCopy;
+    version: string;
+  },
+) {
+  const { slug, contract, chosen, user, token, sessionHash, copy, version } =
+    decision;
+  const inserted = await client.query(
+    `INSERT INTO call_selections
+        (call_slug,contract_sha256,selected_submission_id,selected_revision_id,runner_up_submission_id,runner_up_revision_id,
+         selected_amount_minor,runner_up_amount_minor,currency,mode,confirmed_by_user_id,confirmed_by_gitlab_id,results_copy,results_version)
+        SELECT $1,$2,$3,$4,$5,$6,$7,$8,$9,$16,$10,$11,$14,$15
+        WHERE EXISTS (SELECT 1 FROM selection_confirmations WHERE token_hash=$12 AND expires_at>clock_timestamp())
+        AND EXISTS (SELECT 1 FROM sessions WHERE token_hash=$13 AND expires_at>clock_timestamp())
+        AND EXISTS (SELECT 1 FROM call_contracts WHERE slug=$1 AND (snapshot->>'closesAt')::timestamptz<=clock_timestamp())`,
+    [
+      slug,
+      contract.hash,
+      chosen.selected.submissionId,
+      chosen.selected.revisionId,
+      chosen.runnerUp.submissionId,
+      chosen.runnerUp.revisionId,
+      contract.selectedAmount,
+      contract.runnerUpAmount,
+      contract.currency,
+      user.id,
+      user.gitlabId,
+      digest(token),
+      sessionHash,
+      JSON.stringify(copy),
+      version,
+      contract.mode,
+    ],
+  );
+  if (!inserted.rowCount) throw invalidConfirmation();
 }

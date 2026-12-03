@@ -25,56 +25,36 @@ final class PartialEmphasisRewriter: MarkupRewriter {
     }
 
     private func rewriteIfNeeded(inlineContainer: InlineContainer) -> Markup? {
-        guard inlineContainer.hasChildren else {
-            return nil
+        guard inlineContainer.hasChildren else { return nil }
+        guard let text = inlineContainer.lastChild as? Text, text.isIdentical(to: targetNode) else {
+            return rewriteEmphasisToStrongIfNeeded(inlineContainer: inlineContainer)
         }
-
-        if let lastChild = inlineContainer.lastChild, lastChild.isIdentical(to: targetNode),
-           let text = inlineContainer.lastChild as? Text
-        {
-            if let range = text.matchesPartialStrong() {
-                let nonMatchingPart = String(text
-                    .string[text.string.startIndex ..< range.lowerBound])
-                let matchingPart = String(text.string[range.lowerBound ..< range.upperBound]
-                    .dropFirst(2))
-
-                let textNode = Text(nonMatchingPart)
-                let strongNode = Strong([Text(matchingPart)])
-
-                let targetRange = inlineContainer.lastChildRange
-                let replacementNodes: [InlineMarkup] = nonMatchingPart.isEmpty ? [strongNode] : [
-                    textNode,
-                    strongNode,
-                ]
-                var mutableContainer = inlineContainer
-                mutableContainer.replaceChildrenInRange(targetRange, with: replacementNodes)
-                return mutableContainer
-            } else if let range = text.matchesPartialItalic() {
-                let nonMatchingPart = String(text
-                    .string[text.string.startIndex ..< range.lowerBound])
-                let matchingPart = String(text.string[range.lowerBound ..< range.upperBound]
-                    .dropFirst(1))
-
-                let textNode = Text(nonMatchingPart)
-                let emphasisNode = Emphasis([Text(matchingPart)])
-                let targetRange = inlineContainer.lastChildRange
-                let replacementNodes: [InlineMarkup] = nonMatchingPart.isEmpty ? [emphasisNode] : [
-                    textNode,
-                    emphasisNode,
-                ]
-                var mutableContainer = inlineContainer
-                mutableContainer.replaceChildrenInRange(targetRange, with: replacementNodes)
-                return mutableContainer
-            } else {
-                return nil
+        let replacement: [InlineMarkup]
+        if let range = text.matchesPartialStrong() {
+            replacement = replacingSuffix(of: text.string, at: range, delimiterLength: 2) {
+                Strong([Text($0)])
             }
-        } else if let container =
-            rewriteEmphasisToStrongIfNeeded(inlineContainer: inlineContainer)
-        {
-            return container
+        } else if let range = text.matchesPartialItalic() {
+            replacement = replacingSuffix(of: text.string, at: range, delimiterLength: 1) {
+                Emphasis([Text($0)])
+            }
         } else {
             return nil
         }
+        var container = inlineContainer
+        container.replaceChildrenInRange(inlineContainer.lastChildRange, with: replacement)
+        return container
+    }
+
+    private func replacingSuffix(
+        of text: String,
+        at range: Range<String.Index>,
+        delimiterLength: Int,
+        with makeMarkup: (String) -> InlineMarkup
+    ) -> [InlineMarkup] {
+        let prefix = String(text[..<range.lowerBound])
+        let suffix = makeMarkup(String(text[range].dropFirst(delimiterLength)))
+        return prefix.isEmpty ? [suffix] : [Text(prefix), suffix]
     }
 
     /// Handles the corner case as below to speculatively rewrite emphasis to strong
@@ -106,48 +86,34 @@ final class PartialEmphasisRewriter: MarkupRewriter {
             return nil
         }
 
-        if (precedingText.plainText.hasSuffix("*") && !precedingText.plainText.hasSuffix("**")) ||
-            (precedingText.plainText.hasSuffix("_") && !precedingText.plainText.hasSuffix("__"))
-        {
-            var mutableContainer = inlineContainer
-            let newPrecedingText = Markdown.Text(String(precedingText.plainText.dropLast()))
-            let newTrailingStrongText = Markdown.Strong([emphasizedText])
-            let startIndex = inlineContainer.childCount - 2
-            let endIndex = inlineContainer.childCount
-            let newChildren: [InlineMarkup] = newPrecedingText.string
-                .isEmpty ? [newTrailingStrongText] : [
-                    newPrecedingText,
-                    newTrailingStrongText,
-                ]
-            mutableContainer.replaceChildrenInRange(startIndex ..< endIndex, with: newChildren)
-            return mutableContainer
-        } else {
+        let text = precedingText.plainText
+        guard ["*", "_"].contains(where: { text.hasSuffix($0) && !text.hasSuffix($0 + $0) }) else {
             return nil
         }
+        var mutableContainer = inlineContainer
+        let prefix = Markdown.Text(String(text.dropLast()))
+        let trailing = Markdown.Strong([emphasizedText])
+        let range = (inlineContainer.childCount - 2) ..< inlineContainer.childCount
+        let replacement: [InlineMarkup] = prefix.string.isEmpty ? [trailing] : [prefix, trailing]
+        mutableContainer.replaceChildrenInRange(range, with: replacement)
+        return mutableContainer
     }
 }
 
 extension Text {
     func matchesPartialStrong() -> Range<String.Index>? {
-        guard let regex = PartialEmphasisRewriter.partialStrong else {
-            return nil
-        }
-        let ranges = string.ranges(of: regex)
-        guard ranges.count == 1, let range = ranges.first,
-              range.upperBound == self.string.endIndex
-        else {
-            return nil
-        }
-        return range
+        suffixMatch(for: PartialEmphasisRewriter.partialStrong)
     }
 
     func matchesPartialItalic() -> Range<String.Index>? {
-        guard let regex = PartialEmphasisRewriter.partialItalic else {
-            return nil
-        }
+        suffixMatch(for: PartialEmphasisRewriter.partialItalic)
+    }
+
+    private func suffixMatch(for regex: Regex<AnyRegexOutput>?) -> Range<String.Index>? {
+        guard let regex else { return nil }
         let ranges = string.ranges(of: regex)
         guard ranges.count == 1, let range = ranges.first,
-              range.upperBound == self.string.endIndex
+              range.upperBound == string.endIndex
         else {
             return nil
         }

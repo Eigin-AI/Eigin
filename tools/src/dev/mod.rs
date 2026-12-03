@@ -87,15 +87,11 @@ fn classify(args: &[String], accepts: Accepts) -> Result<Slots> {
     for arg in args.iter().filter(|a| !a.is_empty()) {
         match arg.as_str() {
             "staging" | "production" => {
-                if slots.env.is_some() {
-                    bail!("Repeated environment: {arg}");
-                }
+                ensure_unset(&slots.env, "environment", arg)?;
                 slots.env = Some(parse_env(arg)?);
             }
             _ if accepts.since && Since::looks_like(arg) => {
-                if slots.since.is_some() {
-                    bail!("Repeated window: {arg}");
-                }
+                ensure_unset(&slots.since, "window", arg)?;
                 slots.since = Some(arg.clone());
             }
             _ if accepts.name && slots.name.is_none() => slots.name = Some(arg.clone()),
@@ -106,6 +102,13 @@ fn classify(args: &[String], accepts: Accepts) -> Result<Slots> {
         }
     }
     Ok(slots)
+}
+
+fn ensure_unset<T>(slot: &Option<T>, kind: &str, arg: &str) -> Result<()> {
+    if slot.is_some() {
+        bail!("Repeated {kind}: {arg}");
+    }
+    Ok(())
 }
 
 fn parse_env(value: &str) -> Result<Env> {
@@ -197,24 +200,7 @@ pub fn stop(args: StopArgs) -> Result<()> {
 pub fn logs(args: LogsArgs) -> Result<()> {
     let root = crate::config::repo_root()?;
     if args.target == "web" {
-        let selectors: Vec<_> = args
-            .args
-            .iter()
-            .filter(|a| !Since::looks_like(a))
-            .cloned()
-            .collect();
-        let windows: Vec<_> = args.args.iter().filter(|a| Since::looks_like(a)).collect();
-        if windows.len() > 1 {
-            bail!("Repeated log window");
-        }
-        let target = web::parse(&selectors)?;
-        let since = args
-            .since
-            .filter(|s| !s.is_empty())
-            .or_else(|| windows.first().map(|s| (*s).clone()))
-            .map(|s| Since::parse(&s))
-            .transpose()?;
-        return web::show_logs(since, args.follow, &root, target);
+        return web_logs(args, &root);
     }
     let (mode, rest) = split_mode(&args.args);
     let slots = classify(
@@ -253,6 +239,27 @@ pub fn logs(args: LogsArgs) -> Result<()> {
         }
         other => bail!("Unknown logs target: {other} (use relay | ios | web | cli)"),
     }
+}
+
+fn web_logs(args: LogsArgs, root: &str) -> Result<()> {
+    let selectors: Vec<_> = args
+        .args
+        .iter()
+        .filter(|a| !Since::looks_like(a))
+        .cloned()
+        .collect();
+    let windows: Vec<_> = args.args.iter().filter(|a| Since::looks_like(a)).collect();
+    if windows.len() > 1 {
+        bail!("Repeated log window");
+    }
+    let target = web::parse(&selectors)?;
+    let since = args
+        .since
+        .filter(|s| !s.is_empty())
+        .or_else(|| windows.first().map(|s| (*s).clone()))
+        .map(|s| Since::parse(&s))
+        .transpose()?;
+    web::show_logs(since, args.follow, root, target)
 }
 
 #[cfg(test)]

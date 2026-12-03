@@ -109,128 +109,117 @@ impl std::fmt::Display for AppError {
 
 impl std::error::Error for AppError {}
 
+impl AppError {
+    fn response_parts(self) -> (StatusCode, String, ErrorLog) {
+        match self {
+            Self::Unauthorized => public_error(
+                StatusCode::UNAUTHORIZED,
+                "invalid or missing API key",
+                "authentication_error",
+                "unauthorized",
+                Severity::Debug,
+            ),
+            Self::BadRequest(message) => public_error(
+                StatusCode::BAD_REQUEST,
+                message.clone(),
+                "invalid_request_error",
+                message,
+                Severity::Info,
+            ),
+            // Verification details stay private; Warn keeps repeated failures visible.
+            Self::UnprocessableEntity(detail) => public_error(
+                StatusCode::UNPROCESSABLE_ENTITY,
+                "request could not be processed",
+                "invalid_request_error",
+                detail,
+                Severity::Warn,
+            ),
+            Self::InsufficientCredits => public_error(
+                StatusCode::PAYMENT_REQUIRED,
+                "insufficient credits",
+                "insufficient_credits",
+                "insufficient credits",
+                Severity::Debug,
+            ),
+            Self::RateLimited => public_error(
+                StatusCode::TOO_MANY_REQUESTS,
+                "rate limited — try again shortly",
+                "rate_limit_error",
+                "rate limited",
+                Severity::Debug,
+            ),
+            Self::PoolExhausted => public_error(
+                StatusCode::TOO_MANY_REQUESTS,
+                "monthly search quota exhausted",
+                "rate_limit_error",
+                "pool exhausted",
+                Severity::Debug,
+            ),
+            Self::AssetNotFound => public_error(
+                StatusCode::NOT_FOUND,
+                "unknown asset",
+                "asset_not_found",
+                "asset not configured",
+                Severity::Debug,
+            ),
+            Self::SandboxBudgetExhausted => public_error(
+                StatusCode::TOO_MANY_REQUESTS,
+                "sandbox credit budget exhausted, try again later",
+                "sandbox_budget_exhausted",
+                "sandbox budget exhausted",
+                Severity::Warn,
+            ),
+            Self::ServiceUnavailable(detail) => public_error(
+                StatusCode::SERVICE_UNAVAILABLE,
+                "service temporarily unavailable",
+                "service_unavailable",
+                detail,
+                Severity::Error,
+            ),
+            Self::UpstreamStatus(status) => upstream_error(format!("upstream status: {status}")),
+            Self::Upstream(detail) => upstream_error(detail),
+            Self::Internal(detail) => public_error(
+                StatusCode::INTERNAL_SERVER_ERROR,
+                "internal server error",
+                "internal_error",
+                detail,
+                Severity::Error,
+            ),
+        }
+    }
+}
+
+fn upstream_error(detail: String) -> (StatusCode, String, ErrorLog) {
+    public_error(
+        StatusCode::BAD_GATEWAY,
+        "upstream service error",
+        "upstream_error",
+        detail,
+        Severity::Warn,
+    )
+}
+
+fn public_error(
+    status: StatusCode,
+    message: impl Into<String>,
+    error_type: &'static str,
+    detail: impl Into<String>,
+    severity: Severity,
+) -> (StatusCode, String, ErrorLog) {
+    (
+        status,
+        message.into(),
+        ErrorLog {
+            severity,
+            error_type,
+            detail: detail.into(),
+        },
+    )
+}
+
 impl IntoResponse for AppError {
     fn into_response(self) -> Response {
-        // Each variant yields its status, the client-facing message, and an ErrorLog.
-        // Client errors send their message and log detail at Debug or Warn — Debug for
-        // expected traffic (auth failures, rate limits), Warn for the classes whose
-        // production presence is the signal (redeem route: unknown product ID, sandbox
-        // budget). UnprocessableEntity and all server faults (5xx) instead send a fixed
-        // message while keeping the internal detail for logs only (CASA 6.2.1): its
-        // detail carries verification-library internals that must not reach the client.
-        let (status, message, log) = match self {
-            Self::Unauthorized => (
-                StatusCode::UNAUTHORIZED,
-                "invalid or missing API key".to_string(),
-                ErrorLog {
-                    severity: Severity::Debug,
-                    error_type: "authentication_error",
-                    detail: "unauthorized".into(),
-                },
-            ),
-            Self::BadRequest(msg) => (
-                StatusCode::BAD_REQUEST,
-                msg.clone(),
-                ErrorLog {
-                    severity: Severity::Info,
-                    error_type: "invalid_request_error",
-                    detail: msg,
-                },
-            ),
-            Self::UnprocessableEntity(detail) => (
-                StatusCode::UNPROCESSABLE_ENTITY,
-                "request could not be processed".to_string(),
-                ErrorLog {
-                    // Warn (not Debug) so verification failures stay visible in prod logs —
-                    // repeated failures on the redeem route signal forged-proof probing.
-                    severity: Severity::Warn,
-                    error_type: "invalid_request_error",
-                    detail,
-                },
-            ),
-            Self::InsufficientCredits => (
-                StatusCode::PAYMENT_REQUIRED,
-                "insufficient credits".to_string(),
-                ErrorLog {
-                    severity: Severity::Debug,
-                    error_type: "insufficient_credits",
-                    detail: "insufficient credits".into(),
-                },
-            ),
-            Self::RateLimited => (
-                StatusCode::TOO_MANY_REQUESTS,
-                "rate limited — try again shortly".to_string(),
-                ErrorLog {
-                    severity: Severity::Debug,
-                    error_type: "rate_limit_error",
-                    detail: "rate limited".into(),
-                },
-            ),
-            Self::PoolExhausted => (
-                StatusCode::TOO_MANY_REQUESTS,
-                "monthly search quota exhausted".to_string(),
-                ErrorLog {
-                    severity: Severity::Debug,
-                    error_type: "rate_limit_error",
-                    detail: "pool exhausted".into(),
-                },
-            ),
-            Self::AssetNotFound => (
-                StatusCode::NOT_FOUND,
-                "unknown asset".to_string(),
-                ErrorLog {
-                    severity: Severity::Debug,
-                    error_type: "asset_not_found",
-                    detail: "asset not configured".into(),
-                },
-            ),
-            Self::SandboxBudgetExhausted => (
-                StatusCode::TOO_MANY_REQUESTS,
-                "sandbox credit budget exhausted, try again later".to_string(),
-                ErrorLog {
-                    severity: Severity::Warn,
-                    error_type: "sandbox_budget_exhausted",
-                    detail: "sandbox budget exhausted".into(),
-                },
-            ),
-            Self::ServiceUnavailable(detail) => (
-                StatusCode::SERVICE_UNAVAILABLE,
-                "service temporarily unavailable".to_string(),
-                ErrorLog {
-                    severity: Severity::Error,
-                    error_type: "service_unavailable",
-                    detail,
-                },
-            ),
-            Self::UpstreamStatus(status) => (
-                StatusCode::BAD_GATEWAY,
-                "upstream service error".to_string(),
-                ErrorLog {
-                    severity: Severity::Warn,
-                    error_type: "upstream_error",
-                    detail: format!("upstream status: {status}"),
-                },
-            ),
-            Self::Upstream(detail) => (
-                StatusCode::BAD_GATEWAY,
-                "upstream service error".to_string(),
-                ErrorLog {
-                    severity: Severity::Warn,
-                    error_type: "upstream_error",
-                    detail,
-                },
-            ),
-            Self::Internal(detail) => (
-                StatusCode::INTERNAL_SERVER_ERROR,
-                "internal server error".to_string(),
-                ErrorLog {
-                    severity: Severity::Error,
-                    error_type: "internal_error",
-                    detail,
-                },
-            ),
-        };
-
+        let (status, message, log) = self.response_parts();
         // Use OpenAI-compatible error format so existing inference clients handle errors correctly.
         let body = axum::Json(json!({
             "error": {
@@ -378,36 +367,31 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn internal_returns_opaque_500() {
-        let response =
-            AppError::Internal("database error: connection refused".into()).into_response();
-        assert_eq!(response.status(), StatusCode::INTERNAL_SERVER_ERROR);
-        assert_eq!(log_detail(&response), "database error: connection refused");
-        let json = extract_json(response).await;
-        assert_eq!(json["error"]["message"], "internal server error");
-        assert_eq!(json["error"]["type"], "internal_error");
-        assert!(
-            !json["error"]["message"]
-                .as_str()
-                .unwrap()
-                .contains("database")
-        );
-    }
-
-    #[tokio::test]
-    async fn service_unavailable_returns_opaque_503() {
-        let response =
-            AppError::ServiceUnavailable("provider example not configured".into()).into_response();
-        assert_eq!(response.status(), StatusCode::SERVICE_UNAVAILABLE);
-        assert_eq!(log_detail(&response), "provider example not configured");
-        let json = extract_json(response).await;
-        assert_eq!(json["error"]["message"], "service temporarily unavailable");
-        assert_eq!(json["error"]["type"], "service_unavailable");
-        assert!(
-            !json["error"]["message"]
-                .as_str()
-                .unwrap()
-                .contains("provider")
-        );
+    async fn server_failures_keep_internal_details_out_of_client_responses() {
+        let cases = [
+            (
+                AppError::Internal("database error: connection refused".into()),
+                StatusCode::INTERNAL_SERVER_ERROR,
+                "internal_error",
+                "internal server error",
+                "database error: connection refused",
+            ),
+            (
+                AppError::ServiceUnavailable("provider example not configured".into()),
+                StatusCode::SERVICE_UNAVAILABLE,
+                "service_unavailable",
+                "service temporarily unavailable",
+                "provider example not configured",
+            ),
+        ];
+        for (error, status, error_type, message, detail) in cases {
+            let response = error.into_response();
+            assert_eq!(response.status(), status);
+            assert_eq!(log_detail(&response), detail);
+            let json = extract_json(response).await;
+            assert_eq!(json["error"]["message"], message);
+            assert_eq!(json["error"]["type"], error_type);
+            assert!(!json.to_string().contains(detail));
+        }
     }
 }

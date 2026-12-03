@@ -110,21 +110,14 @@ struct MCPToolProxy: Tool {
             return JSONSchema(type: "object")
         }
 
-        var properties: [String: JSONSchema.Property] = [:]
-        var required: [String] = []
-
-        if case .object(let props) = obj["properties"] {
-            for (key, value) in props {
-                properties[key] = convertProperty(value)
-            }
+        let properties: [String: JSONSchema.Property] = if case .object(let props) =
+            obj["properties"]
+        {
+            props.mapValues(convertProperty)
+        } else {
+            [:]
         }
-
-        if case .array(let req) = obj["required"] {
-            required = req.compactMap { value -> String? in
-                if case .string(let s) = value { return s }
-                return nil
-            }
-        }
+        let required = schemaStrings(obj["required"]) ?? []
 
         return JSONSchema(
             type: "object",
@@ -139,44 +132,35 @@ struct MCPToolProxy: Tool {
             return JSONSchema.Property(type: "string", description: "No description provided.")
         }
 
-        let type: String = if case .string(let t) = obj["type"] {
-            t
-        } else {
-            "string"
-        }
-
-        let description: String = if case .string(let d) = obj["description"], !d.isEmpty {
-            d
-        } else {
-            "No description provided."
-        }
-
-        var enumValues: [String]?
-        if case .array(let arr) = obj["enum"] {
-            enumValues = arr.compactMap { value -> String? in
-                if case .string(let s) = value { return s }
-                return nil
-            }
-        }
-
-        // GPT requires `items` on array-typed properties.
-        var items: JSONSchema.Property.Items?
-        if type == "array" {
-            if case .object(let itemsObj) = obj["items"],
-               case .string(let itemType) = itemsObj["type"]
-            {
-                items = JSONSchema.Property.Items(type: itemType)
-            } else {
-                items = JSONSchema.Property.Items(type: "string")
-            }
-        }
+        let type = schemaString(obj["type"]) ?? "string"
+        let description = schemaString(obj["description"]).flatMap { $0.isEmpty ? nil : $0 }
+        let enumValues = schemaStrings(obj["enum"])
+        let items = type == "array" ? arrayItems(obj["items"]) : nil
 
         return JSONSchema.Property(
             type: type,
-            description: description,
+            description: description ?? "No description provided.",
             enum: enumValues,
             items: items
         )
+    }
+
+    private func schemaString(_ value: Value?) -> String? {
+        if case .string(let text) = value { return text }
+        return nil
+    }
+
+    private func schemaStrings(_ value: Value?) -> [String]? {
+        guard case .array(let array) = value else { return nil }
+        return array.compactMap(schemaString)
+    }
+
+    private func arrayItems(_ value: Value?) -> JSONSchema.Property.Items {
+        // GPT requires `items` on array-typed properties.
+        guard case .object(let object) = value else {
+            return JSONSchema.Property.Items(type: "string")
+        }
+        return JSONSchema.Property.Items(type: schemaString(object["type"]) ?? "string")
     }
 
     // MARK: - Arguments

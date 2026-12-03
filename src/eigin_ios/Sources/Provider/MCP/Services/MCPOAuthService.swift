@@ -36,6 +36,35 @@ final class DefaultMCPOAuthService: MCPOAuthService, @unchecked Sendable {
     // MARK: - Discovery
 
     func discoverOAuth(for serverURL: URL) async throws -> OAuthConfiguration? {
+        guard let challenge = try await authChallenge(for: serverURL) else { return nil }
+        let metadataURL = resourceMetadataURL(for: serverURL, challenge: challenge)
+        let resource = try await fetchResourceMetadata(from: metadataURL)
+        let resourceURL = try validatedResourceURL(resource.resource, fallback: serverURL)
+        let issuer = try authorizationServer(for: resource)
+        let authServerMeta = try await discoverAuthorizationServer(issuer)
+        guard let authEndpoint = URL(string: authServerMeta.authorizationEndpoint),
+              let tokenEndpoint = URL(string: authServerMeta.tokenEndpoint)
+        else {
+            throw MCPOAuthError.metadataDiscoveryFailed("Invalid authorization/token endpoint URLs")
+        }
+
+        let callback = MCPOAuthCallback.forEndpoint(serverURL)
+        let registration = try await registrationIfSupported(
+            authServerMeta,
+            redirectURI: callback.redirectURI
+        )
+        return OAuthConfiguration(
+            resourceURL: resourceURL,
+            authorizationEndpoint: authEndpoint,
+            tokenEndpoint: tokenEndpoint,
+            clientID: registration?.clientId,
+            clientSecret: registration?.clientSecret,
+            scopes: authServerMeta.scopesSupported,
+            callback: callback
+        )
+    }
+
+    private func authChallenge(for serverURL: URL) async throws -> String? {
         // Probe the server with a POST to see if it requires auth
         var probeRequest = URLRequest(url: serverURL)
         probeRequest.httpMethod = "POST"
@@ -44,34 +73,25 @@ final class DefaultMCPOAuthService: MCPOAuthService, @unchecked Sendable {
         probeRequest.httpBody = Data(#"{"jsonrpc":"2.0","method":"initialize","id":1}"#.utf8)
 
         let (_, probeResponse) = try await urlSession.data(for: probeRequest)
-        guard let httpResponse = probeResponse as? HTTPURLResponse else {
-            return nil
-        }
+        guard let response = probeResponse as? HTTPURLResponse,
+              response.statusCode == 401 else { return nil }
+        return response.value(forHTTPHeaderField: "WWW-Authenticate") ?? ""
+    }
 
-        // If not 401, server is open
-        guard httpResponse.statusCode == 401 else {
-            return nil
-        }
-
-        // Parse WWW-Authenticate header for resource_metadata URL
-        let wwwAuth = httpResponse.value(forHTTPHeaderField: "WWW-Authenticate") ?? ""
-        let resourceMetadataURL: URL = if let extracted = extractBearerParam(
-            from: wwwAuth,
-            name: "resource_metadata"
-        ),
-            let url = URL(string: extracted)
+    private func resourceMetadataURL(for serverURL: URL, challenge: String) -> URL {
+        if let value = extractBearerParam(from: challenge, name: "resource_metadata"),
+           let url = URL(string: value)
         {
-            url
-        } else {
-            // Fallback: construct well-known URL from server origin
-            protectedResourceMetadataURL(for: serverURL)
+            return url
         }
+        return protectedResourceMetadataURL(for: serverURL)
+    }
 
+    private func fetchResourceMetadata(from url: URL) async throws -> ProtectedResourceMetadata {
         // Fetch Protected Resource Metadata
-        let (resourceData, resourceResponse) = try await urlSession.data(from: resourceMetadataURL)
-        let resourceMeta: ProtectedResourceMetadata
+        let (resourceData, resourceResponse) = try await urlSession.data(from: url)
         do {
-            resourceMeta = try JSONDecoder().decode(
+            return try JSONDecoder().decode(
                 ProtectedResourceMetadata.self,
                 from: resourceData
             )
@@ -85,23 +105,23 @@ final class DefaultMCPOAuthService: MCPOAuthService, @unchecked Sendable {
                 )
             )
         }
+    }
 
-        // Resource identifiers must retain the exact spelling advertised by the server.
-        let resourceURL: URL
-        if let resource = resourceMeta.resource {
-            guard let url = URL(string: resource),
-                  let scheme = url.scheme?.lowercased(),
-                  ["https", "http"].contains(scheme),
-                  let host = url.host, !host.isEmpty,
-                  url.fragment == nil
-            else {
-                throw MCPOAuthError.metadataDiscoveryFailed("Invalid OAuth resource URL")
-            }
-            resourceURL = url
-        } else {
-            resourceURL = serverURL
+    private func validatedResourceURL(_ resource: String?, fallback: URL) throws -> URL {
+        // Preserve the resource identifier spelling advertised by the server.
+        guard let resource else { return fallback }
+        guard let url = URL(string: resource),
+              let scheme = url.scheme?.lowercased(),
+              ["https", "http"].contains(scheme),
+              let host = url.host, !host.isEmpty,
+              url.fragment == nil
+        else {
+            throw MCPOAuthError.metadataDiscoveryFailed("Invalid OAuth resource URL")
         }
+        return url
+    }
 
+    private func authorizationServer(for resourceMeta: ProtectedResourceMetadata) throws -> URL {
         guard let authServers = resourceMeta.authorizationServers, !authServers.isEmpty else {
             throw MCPOAuthError.noAuthorizationServers
         }
@@ -110,10 +130,15 @@ final class DefaultMCPOAuthService: MCPOAuthService, @unchecked Sendable {
             throw MCPOAuthError.metadataDiscoveryFailed("Invalid authorization server URL")
         }
 
+        return authServerBase
+    }
+
+    private func discoverAuthorizationServer(_ issuer: URL) async throws
+        -> AuthorizationServerMetadata
+    {
         // Fetch Authorization Server Metadata (RFC 8414), fallback to OpenID Configuration
-        let authServerMeta: AuthorizationServerMetadata
         do {
-            authServerMeta = try await fetchAuthServerMetadata(issuer: authServerBase)
+            return try await fetchAuthServerMetadata(issuer: issuer)
         } catch let error as MCPOAuthError {
             throw error
         } catch {
@@ -121,40 +146,19 @@ final class DefaultMCPOAuthService: MCPOAuthService, @unchecked Sendable {
                 "Authorization server metadata fetch failed: \(error.localizedDescription)"
             )
         }
+    }
 
-        guard let authEndpoint = URL(string: authServerMeta.authorizationEndpoint),
-              let tokenEndpoint = URL(string: authServerMeta.tokenEndpoint)
-        else {
-            throw MCPOAuthError.metadataDiscoveryFailed("Invalid authorization/token endpoint URLs")
-        }
-
-        // Dynamic Client Registration if supported. Register with the same
-        // scopes the authorization step will request, so the server can't
-        // shrink them at registration time.
-        let callback = MCPOAuthCallback.forEndpoint(serverURL)
-        var clientID: String?
-        var clientSecret: String?
-
-        if let registrationEndpoint = authServerMeta.registrationEndpoint,
-           let registrationURL = URL(string: registrationEndpoint)
-        {
-            let registration = try await registerClient(
-                at: registrationURL,
-                scopes: authServerMeta.scopesSupported,
-                redirectURI: callback.redirectURI
-            )
-            clientID = registration.clientId
-            clientSecret = registration.clientSecret
-        }
-
-        return OAuthConfiguration(
-            resourceURL: resourceURL,
-            authorizationEndpoint: authEndpoint,
-            tokenEndpoint: tokenEndpoint,
-            clientID: clientID,
-            clientSecret: clientSecret,
-            scopes: authServerMeta.scopesSupported,
-            callback: callback
+    private func registrationIfSupported(
+        _ metadata: AuthorizationServerMetadata,
+        redirectURI: String
+    ) async throws -> ClientRegistrationResponse? {
+        guard let endpoint = metadata.registrationEndpoint,
+              let url = URL(string: endpoint) else { return nil }
+        // Request the same scopes as the authorization step.
+        return try await registerClient(
+            at: url,
+            scopes: metadata.scopesSupported,
+            redirectURI: redirectURI
         )
     }
 

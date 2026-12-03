@@ -117,6 +117,16 @@ extension DefaultKnowledgeService {
         clearVisibleSourcesCache()
     }
 
+    @concurrent
+    func deleteEntity(type: String, id: String, spaceID: UUID?, agentID: UUID?) async throws {
+        try withTransaction { try deleteEntity(
+            type: type,
+            id: id,
+            spaceID: spaceID,
+            agentID: agentID
+        ) }
+    }
+
     /// Resolve the shadow-winner ``FirmSource`` for `(type, id)` in the scope.
     ///
     /// Matches by normalized entity key, so callers may pass either the raw or

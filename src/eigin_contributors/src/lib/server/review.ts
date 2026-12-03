@@ -6,14 +6,12 @@ import type { User } from "./auth.ts";
 /** Invalid configuration grants nobody access; usernames are never accepted. */
 export function reviewerIds(value: string | undefined): Set<string> {
   const ids = value?.split(",").map((id) => id.trim()) ?? [];
-  if (
-    !ids.length ||
-    ids.some(
-      (id) => !/^[1-9]\d*$/.test(id) || !Number.isSafeInteger(Number(id)),
-    )
-  )
-    return new Set();
+  if (!ids.every(validReviewerId)) return new Set();
   return new Set(ids);
+}
+
+function validReviewerId(id: string) {
+  return /^[1-9]\d*$/.test(id) && Number.isSafeInteger(Number(id));
 }
 
 /** Match the authenticated provider identity, independently of GitLab admin status. */
@@ -67,6 +65,38 @@ const entry = (row: Record<string, string>): Entry => ({
 const currentJoin =
   "FROM submissions s JOIN submission_revisions r ON r.id=s.current_revision_id WHERE s.call_slug=$1";
 
+function callStatus(
+  opensAt: string,
+  closesAt: string,
+  now: number,
+): ReviewCall["status"] {
+  if (now >= Date.parse(closesAt)) return "closed";
+  if (now < Date.parse(opensAt)) return "upcoming";
+  return "open";
+}
+
+function reviewCall(
+  slug: string,
+  content: ReviewCallMetadata | undefined,
+  saved:
+    { opens_at?: string; closes_at?: string; submissions?: number } | undefined,
+  now: number,
+): ReviewCall {
+  const opensAt = saved?.opens_at ?? content!.opensAt;
+  const closesAt = saved?.closes_at ?? content!.closesAt;
+  return {
+    slug,
+    title: content?.title ?? slug,
+    opensAt,
+    closesAt,
+    timeZone: content?.timeZone ?? "UTC",
+    briefHref: content?.briefHref ?? null,
+    contentAvailable: !!content,
+    submissions: saved?.submissions ?? 0,
+    status: callStatus(opensAt, closesAt, now),
+  };
+}
+
 /** Read-only reviewer operations. Every operation checks the authenticated identity. */
 export class Review {
   private pool: Pool;
@@ -100,30 +130,20 @@ export class Review {
         .filter((call) => !options.slug || call.slug === options.slug)
         .map((call) => [call.slug, call]),
     );
-    const stored = new Map(result.rows.map((row) => [row.slug as string, row]));
+    const stored = new Map(
+      result.rows.map((row) => [
+        row.slug,
+        {
+          opens_at: row.opens_at,
+          closes_at: row.closes_at,
+          submissions: row.submissions,
+        },
+      ]),
+    );
     const now = options.now ?? Date.now();
     const calls = [...new Set([...metadata.keys(), ...stored.keys()])].map(
       (slug) => {
-        const content = metadata.get(slug);
-        const saved = stored.get(slug);
-        const opensAt = saved?.opens_at ?? content!.opensAt;
-        const closesAt = saved?.closes_at ?? content!.closesAt;
-        return {
-          slug,
-          title: content?.title ?? slug,
-          opensAt,
-          closesAt,
-          timeZone: content?.timeZone ?? "UTC",
-          briefHref: content?.briefHref ?? null,
-          contentAvailable: !!content,
-          submissions: saved?.submissions ?? 0,
-          status:
-            now >= Date.parse(closesAt)
-              ? "closed"
-              : now < Date.parse(opensAt)
-                ? "upcoming"
-                : "open",
-        } satisfies ReviewCall;
+        return reviewCall(slug, metadata.get(slug), stored.get(slug), now);
       },
     );
     const rank = { open: 0, upcoming: 1, closed: 2 };
@@ -138,8 +158,8 @@ export class Review {
   /** A bounded index without submission bodies or contact information. */
   async list(user: User | null, slug: string, page = 1) {
     this.authorize(user);
-    if (!Number.isInteger(page) || page < 1 || page > 10000)
-      throw new ReviewDenied("Not found");
+    const validPage = Number.isInteger(page) && page >= 1 && page <= 10000;
+    if (!validPage) throw new ReviewDenied("Not found");
     const result = await this.pool.query(
       `SELECT s.id,r.id AS revision_id,r.author_name,r.filename,left(r.markdown,2048) AS title_source ${currentJoin} ORDER BY s.id DESC LIMIT $2 OFFSET $3`,
       [slug, reviewPageSize + 1, (page - 1) * reviewPageSize],

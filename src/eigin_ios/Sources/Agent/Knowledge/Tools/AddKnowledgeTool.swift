@@ -35,19 +35,7 @@ struct AddKnowledgeTool: Tool {
             return ToolDefinition(
                 name: name,
                 description: "Add knowledge. Types: actor, thing, fact, output, note.",
-                parameters: JSONSchema(
-                    type: "object",
-                    properties: [
-                        "type": .init(
-                            type: "string",
-                            description: "Knowledge type.",
-                            enum: ["actor", "thing", "fact", "output", "note"]
-                        ),
-                        "id": .init(type: "string", description: "Entry ID (snake_case)."),
-                        "data": .init(type: "object", description: "Data name-value pairs."),
-                    ],
-                    required: ["type", "id", "data"]
-                )
+                parameters: Self.compactParameters
             )
         }
         return ToolDefinition(
@@ -59,96 +47,72 @@ struct AddKnowledgeTool: Tool {
             note (lightweight highlights — only requires content). \
             If you get a schema error, the error message shows the expected fields.
             """,
-            parameters: JSONSchema(
-                type: "object",
-                properties: [
-                    "type": .init(
-                        type: "string",
-                        description: "Knowledge type.",
-                        enum: ["actor", "thing", "fact", "output", "note"]
-                    ),
-                    "id": .init(
-                        type: "string",
-                        description: "Entry ID (snake_case). Must be unique within its type."
-                    ),
-                    "data": .init(
-                        type: "object",
-                        description: """
-                        Field name-value pairs. \
-                        Use plain strings for text, enum, and reference values. \
-                        References are strings like "actor.alice" or "thing.eigin". \
-                        Lists are arrays of strings. \
-                        For notes, only "content" is required.
-                        """
-                    ),
-                    "tags": .init(
-                        type: "array",
-                        description:
-                        "Optional tags for searchability (e.g. [\"work\", \"preference\"]).",
-                        items: .init(type: "string")
-                    ),
-                    "importance": .init(
-                        type: "number",
-                        description: """
-                        Optional 0–1 importance (default 0.5). Raise above 0.5 for \
-                        rare-but-critical facts (e.g. an allergy) so they surface \
-                        even when seldom used; lower for low-stakes trivia.
-                        """
-                    ),
-                ],
-                required: ["type", "id", "data"]
-            )
+            parameters: Self.fullParameters
         )
     }
+
+    private static let compactParameters = JSONSchema(
+        type: "object",
+        properties: [
+            "type": .init(
+                type: "string",
+                description: "Knowledge type.",
+                enum: ["actor", "thing", "fact", "output", "note"]
+            ),
+            "id": .init(type: "string", description: "Entry ID (snake_case)."),
+            "data": .init(type: "object", description: "Data name-value pairs."),
+        ],
+        required: ["type", "id", "data"]
+    )
+
+    private static let fullParameters = JSONSchema(
+        type: "object",
+        properties: [
+            "type": .init(
+                type: "string",
+                description: "Knowledge type.",
+                enum: ["actor", "thing", "fact", "output", "note"]
+            ),
+            "id": .init(
+                type: "string",
+                description: "Entry ID (snake_case). Must be unique within its type."
+            ),
+            "data": .init(
+                type: "object",
+                description: """
+                Field name-value pairs. \
+                Use plain strings for text, enum, and reference values. \
+                References are strings like "actor.alice" or "thing.eigin". \
+                Lists are arrays of strings. \
+                For notes, only "content" is required.
+                """
+            ),
+            "tags": .init(
+                type: "array",
+                description:
+                "Optional tags for searchability (e.g. [\"work\", \"preference\"]).",
+                items: .init(type: "string")
+            ),
+            "importance": .init(
+                type: "number",
+                description: """
+                Optional 0–1 importance (default 0.5). Raise above 0.5 for \
+                rare-but-critical facts (e.g. an allergy) so they surface \
+                even when seldom used; lower for low-stakes trivia.
+                """
+            ),
+        ],
+        required: ["type", "id", "data"]
+    )
 
     @MainActor func execute(_ toolCall: ToolCall, agent: Agent) async -> ToolResult {
         let callID = toolCall.id
 
-        guard let args = ToolHelpers.parseArguments(toolCall.function.arguments) else {
-            return ToolResult(
-                toolCallID: callID, content: ToolHelpers.output(errors: ["Invalid JSON arguments"]),
-                isError: true
-            )
-        }
-        guard let entityType = args["type"] as? String else {
-            return ToolResult(
-                toolCallID: callID,
-                content: ToolHelpers.output(errors: ["Missing 'type' parameter"]), isError: true
-            )
-        }
-        guard var entityID = args["id"] as? String else {
-            return ToolResult(
-                toolCallID: callID, content: ToolHelpers.output(errors: ["Missing 'id' parameter"]),
-                isError: true
-            )
-        }
-        // Strip type prefix if the LLM included it (e.g. "actor.daniel" → "daniel").
-        if entityID.hasPrefix("\(entityType).") {
-            entityID = String(entityID.dropFirst(entityType.count + 1))
-        }
-        if args["data"] == nil {
-            return ToolResult(
-                toolCallID: callID,
-                content: ToolHelpers.output(
-                    errors: [
-                        "Missing 'data' parameter. You must provide a 'data' object containing the entry's properties. Received: \(toolCall.function.arguments)",
-                    ]
-                ),
-                isError: true
-            )
-        }
-        guard let dataDict = args["data"] as? [String: Any] else {
-            let actual = args["data"] ?? "nil"
-            return ToolResult(
-                toolCallID: callID,
-                content: ToolHelpers.output(
-                    errors: [
-                        "'data' must be an object, not \(type(of: actual)). Received: \(toolCall.function.arguments)",
-                    ]
-                ),
-                isError: true
-            )
-        }
+        let input: AddInput
+        do { input = try parseInput(toolCall.function.arguments) }
+        catch { return invalidResult(callID, error.localizedDescription) }
+        let entityType = input.type
+        let entityID = input.id
 
         // Check for duplicate entity.
         if await (try? knowledgeService.getEntity(
@@ -162,91 +126,27 @@ struct AddKnowledgeTool: Tool {
             )
         }
 
-        let schema = Self.schemaFields[entityType] ?? [:]
-        var fields = dataDict.compactMap { key, value -> FirmField? in
-            let fieldType = schema[key]
-            guard let fieldValue = convertToFirmFieldValue(value, fieldType: fieldType) else {
-                return nil
-            }
-            return FirmField(name: key, value: fieldValue)
-        }
-
-        // Auto-add tags if provided.
-        if let tags = args["tags"] as? [String], !tags.isEmpty {
-            let tagValues = tags.map { FirmFieldValue.string(value: $0) }
-            fields.append(FirmField(name: "tags", value: .list(items: tagValues)))
-        }
-
-        // Auto-add created_at timestamp.
-        let now = LocalDateFormatter.iso8601String(from: Date())
-        fields.append(FirmField(name: "created_at", value: .dateTime(value: now)))
-
-        // Auto-link if no relationships provided.
-        let relationshipFields: Set = [
-            "relates_to",
-            "belongs_to",
-            "uses",
-            "describes",
-            "supersedes",
-        ]
-        let hasRelationships = fields.contains { relationshipFields.contains($0.name) }
-
-        var autoLinkedIDs: [String] = []
-        if !hasRelationships {
-            let entity = FirmEntity(
-                id: "\(entityType).\(entityID)", entityType: entityType, fields: fields
-            )
-            autoLinkedIDs = await KnowledgeAutoLinker.autoLinks(
-                for: entity, knowledgeService: knowledgeService,
-                spaceID: spaceID, agentID: agentID
-            )
-            if !autoLinkedIDs.isEmpty {
-                let refs = autoLinkedIDs.map { FirmFieldValue.entityReference(entityId: $0) }
-                fields.append(FirmField(name: "relates_to", value: .list(items: refs)))
-            }
-        }
-
-        let entity = FirmEntity(
+        let fields = makeFields(input.data, type: entityType, tags: input.tags)
+        let draft = FirmEntity(
             id: "\(entityType).\(entityID)",
             entityType: entityType,
             fields: fields
         )
+        let (entity, autoLinkedIDs) = await withAutomaticLinks(draft)
 
         do {
             try await knowledgeService.addEntity(
                 entity, spaceID: spaceID, agentID: agentID, chatID: chatID
             )
 
-            var result: [String: Any] = [
-                // Echo the Firm-normalized ID — the same ID get_knowledge and
-                // list_knowledge report — so callers don't have to reconcile
-                // two spellings of the same entry.
-                "id": "\(entityType).\(FirmIDNormalization.normalize(entityID))",
-                "status": "created",
-            ]
+            await applyRequestedImportance(input)
 
-            if let importance = (args["importance"] as? NSNumber)?.doubleValue {
-                try? await knowledgeService.setImportance(
-                    type: entityType, id: entityID, importance: importance,
-                    spaceID: spaceID, agentID: agentID
-                )
-                result["importance"] = importance
-            }
-
-            if !autoLinkedIDs.isEmpty {
-                result["auto_linked"] = autoLinkedIDs
-            }
-
-            // Gentle, non-blocking nudge if this looks like a duplicate or
-            // contradiction of something already known.
-            let similar = await KnowledgeConflictHint.similarExisting(
-                to: entity, knowledgeService: knowledgeService,
-                spaceID: spaceID, agentID: agentID
+            let result = await createdResult(
+                entity,
+                originalID: entityID,
+                autoLinkedIDs: autoLinkedIDs,
+                importance: input.importance
             )
-            if !similar.isEmpty {
-                result["similar_existing"] = similar
-                result["reconcile_hint"] = KnowledgeConflictHint.message
-            }
 
             return ToolResult(
                 toolCallID: callID,
@@ -268,6 +168,155 @@ struct AddKnowledgeTool: Tool {
         }
     }
 
+    private struct AddInput {
+        let type: String
+        let id: String
+        let data: [String: Any]
+        let tags: [String]?
+        let importance: Double?
+    }
+
+    private struct InvalidInput: LocalizedError {
+        let message: String
+        var errorDescription: String? {
+            message
+        }
+    }
+
+    private func parseInput(_ raw: String) throws -> AddInput {
+        guard let args = ToolHelpers.parseArguments(raw)
+        else { throw InvalidInput(message: "Invalid JSON arguments") }
+        guard let type = args["type"] as? String
+        else { throw InvalidInput(message: "Missing 'type' parameter") }
+        guard let id = args["id"] as? String
+        else { throw InvalidInput(message: "Missing 'id' parameter") }
+        guard let value = args["data"] else {
+            throw InvalidInput(
+                message: "Missing 'data' parameter. You must provide a 'data' object containing the entry's properties. Received: \(raw)"
+            )
+        }
+        guard let data = value as? [String: Any] else {
+            throw InvalidInput(
+                message: "'data' must be an object, not \(Swift.type(of: value)). Received: \(raw)"
+            )
+        }
+        let prefix = type + "."
+        return AddInput(
+            type: type,
+            id: id.hasPrefix(prefix) ? String(id.dropFirst(type.count + 1)) : id,
+            data: data,
+            tags: args["tags"] as? [String],
+            importance: (args["importance"] as? NSNumber)?.doubleValue
+        )
+    }
+
+    private func invalidResult(_ callID: String, _ message: String) -> ToolResult {
+        ToolResult(
+            toolCallID: callID,
+            content: ToolHelpers.output(errors: [message]),
+            isError: true
+        )
+    }
+
+    private func makeFields(
+        _ dataDict: [String: Any],
+        type entityType: String,
+        tags: [String]?
+    ) -> [FirmField] {
+        let schema = Self.schemaFields[entityType] ?? [:]
+        var fields = dataDict.compactMap { key, value -> FirmField? in
+            let fieldType = schema[key]
+            guard let fieldValue = convertToFirmFieldValue(value, fieldType: fieldType) else {
+                return nil
+            }
+            return FirmField(name: key, value: fieldValue)
+        }
+
+        // Auto-add tags if provided.
+        if let tags, !tags.isEmpty {
+            let tagValues = tags.map { FirmFieldValue.string(value: $0) }
+            fields.append(FirmField(name: "tags", value: .list(items: tagValues)))
+        }
+
+        // Auto-add created_at timestamp.
+        let now = LocalDateFormatter.iso8601String(from: Date())
+        fields.append(FirmField(name: "created_at", value: .dateTime(value: now)))
+
+        return fields
+    }
+
+    @MainActor private func withAutomaticLinks(_ draft: FirmEntity) async
+        -> (FirmEntity, [String])
+    {
+        let relationshipFields: Set = [
+            "relates_to",
+            "belongs_to",
+            "uses",
+            "describes",
+            "supersedes",
+        ]
+        guard !draft.fields.contains(where: { relationshipFields.contains($0.name) })
+        else { return (
+            draft,
+            []
+        ) }
+        let ids = await KnowledgeAutoLinker.autoLinks(
+            for: draft,
+            knowledgeService: knowledgeService,
+            spaceID: spaceID,
+            agentID: agentID
+        )
+        guard !ids.isEmpty else { return (draft, []) }
+        let refs = ids.map { FirmFieldValue.entityReference(entityId: $0) }
+        let fields = draft.fields + [FirmField(name: "relates_to", value: .list(items: refs))]
+        return (FirmEntity(id: draft.id, entityType: draft.entityType, fields: fields), ids)
+    }
+
+    @MainActor private func applyRequestedImportance(_ input: AddInput) async {
+        guard let importance = input.importance else { return }
+        try? await knowledgeService.setImportance(
+            type: input.type, id: input.id, importance: importance,
+            spaceID: spaceID, agentID: agentID
+        )
+    }
+
+    @MainActor private func createdResult(
+        _ entity: FirmEntity,
+        originalID entityID: String,
+        autoLinkedIDs: [String],
+        importance: Double?
+    ) async -> [String: Any] {
+        let entityType = entity.entityType
+        var result: [String: Any] = [
+            // Echo the Firm-normalized ID — the same ID get_knowledge and
+            // list_knowledge report — so callers don't have to reconcile
+            // two spellings of the same entry.
+            "id": "\(entityType).\(FirmIDNormalization.normalize(entityID))",
+            "status": "created",
+        ]
+
+        if let importance {
+            result["importance"] = importance
+        }
+
+        if !autoLinkedIDs.isEmpty {
+            result["auto_linked"] = autoLinkedIDs
+        }
+
+        // Gentle, non-blocking nudge if this looks like a duplicate or
+        // contradiction of something already known.
+        let similar = await KnowledgeConflictHint.similarExisting(
+            to: entity, knowledgeService: knowledgeService,
+            spaceID: spaceID, agentID: agentID
+        )
+        if !similar.isEmpty {
+            result["similar_existing"] = similar
+            result["reconcile_hint"] = KnowledgeConflictHint.message
+        }
+
+        return result
+    }
+
     // MARK: - Value conversion
 
     private func convertToFirmFieldValue(_ value: Any, fieldType: String?) -> FirmFieldValue? {
@@ -275,22 +324,24 @@ struct AddKnowledgeTool: Tool {
             let items = arr.compactMap { convertListItem($0) }
             return .list(items: items)
         }
-        if let s = value as? String {
-            let sanitized = s.replacingOccurrences(of: "\"", with: "'")
-            switch fieldType {
-            case "enum": return .enum(value: sanitized)
-            case "datetime":
-                if let date = LocalDateFormatter.parse(s) {
-                    return .dateTime(value: LocalDateFormatter.iso8601String(from: date))
-                }
-                return .dateTime(value: s)
-            default: return .string(value: sanitized)
-            }
-        }
+        if let text = value as? String { return convertString(text, fieldType: fieldType) }
         if let n = value as? Int { return .integer(value: Int64(n)) }
         if let n = value as? Double { return .float(value: n) }
         if let b = value as? Bool { return .boolean(value: b) }
         return nil
+    }
+
+    private func convertString(_ text: String, fieldType: String?) -> FirmFieldValue {
+        let sanitized = text.replacingOccurrences(of: "\"", with: "'")
+        switch fieldType {
+        case "enum": return .enum(value: sanitized)
+        case "datetime":
+            if let date = LocalDateFormatter.parse(text) {
+                return .dateTime(value: LocalDateFormatter.iso8601String(from: date))
+            }
+            return .dateTime(value: text)
+        default: return .string(value: sanitized)
+        }
     }
 
     private func convertListItem(_ value: Any) -> FirmFieldValue? {

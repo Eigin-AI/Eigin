@@ -52,61 +52,73 @@ fn is_ident(s: &str) -> bool {
     chars.all(|c| c.is_ascii_alphanumeric() || c == '_')
 }
 
+enum Delimiter {
+    Variable,
+    Tag,
+    Comment,
+}
+
+impl Delimiter {
+    fn bounds(&self) -> (&'static str, &'static str) {
+        match self {
+            Self::Variable => ("{{", "}}"),
+            Self::Tag => ("{%", "%}"),
+            Self::Comment => ("{#", "#}"),
+        }
+    }
+}
+
 fn tokenize(src: &str) -> Result<Vec<Token>> {
     let mut tokens = Vec::new();
-    let mut i = 0;
-    let mut text_start = 0;
-
-    while i < src.len() {
-        let tail = &src[i..];
-        let delim = if tail.starts_with("{{") {
-            Some(("{{", "}}"))
-        } else if tail.starts_with("{%") {
-            Some(("{%", "%}"))
-        } else if tail.starts_with("{#") {
-            Some(("{#", "#}"))
-        } else {
-            None
-        };
-
-        let Some((open, close)) = delim else {
-            // Advance one UTF-8 character.
-            i += tail.chars().next().unwrap().len_utf8();
-            continue;
-        };
-
-        if i > text_start {
-            tokens.push(Token::Text(src[text_start..i].to_string()));
-        }
-
-        let rest = &src[i + open.len()..];
+    let mut cursor = 0;
+    while let Some((offset, delimiter)) = next_delimiter(&src[cursor..]) {
+        let (open, close) = delimiter.bounds();
+        let start = cursor + offset;
+        push_text(&mut tokens, &src[cursor..start]);
+        let rest = &src[start + open.len()..];
         let end = rest
             .find(close)
-            .ok_or_else(|| format!("byte {i}: unclosed `{open}` tag"))?;
+            .ok_or_else(|| format!("byte {start}: unclosed `{open}` tag"))?;
         let inner = rest[..end].trim();
-
-        match open {
-            "{{" => {
-                if !is_ident(inner) {
-                    bail!(
-                        "byte {i}: unsupported expression `{{{{ {inner} }}}}` — only bare variables are allowed (no filters, attributes, or operators)"
-                    );
-                }
-                tokens.push(Token::Var(inner.to_string()));
+        match delimiter {
+            Delimiter::Variable => tokens.push(parse_variable(inner, start)?),
+            Delimiter::Tag => {
+                parse_tag(inner, &mut tokens).map_err(|error| format!("byte {start}: {error}"))?
             }
-            "{%" => parse_tag(inner, &mut tokens).map_err(|error| format!("byte {i}: {error}"))?,
-            _ => {} // `{# comment #}` — drop.
+            Delimiter::Comment => {}
         }
-
-        i += open.len() + end + close.len();
-        text_start = i;
+        cursor = start + open.len() + end + close.len();
     }
-
-    if text_start < src.len() {
-        tokens.push(Token::Text(src[text_start..].to_string()));
-    }
-
+    push_text(&mut tokens, &src[cursor..]);
     Ok(tokens)
+}
+
+fn next_delimiter(tail: &str) -> Option<(usize, Delimiter)> {
+    let bytes = tail.as_bytes();
+    bytes
+        .windows(2)
+        .enumerate()
+        .find_map(|(offset, pair)| match pair {
+            b"{{" => Some((offset, Delimiter::Variable)),
+            b"{%" => Some((offset, Delimiter::Tag)),
+            b"{#" => Some((offset, Delimiter::Comment)),
+            _ => None,
+        })
+}
+
+fn push_text(tokens: &mut Vec<Token>, text: &str) {
+    if !text.is_empty() {
+        tokens.push(Token::Text(text.to_string()));
+    }
+}
+
+fn parse_variable(inner: &str, position: usize) -> Result<Token> {
+    if !is_ident(inner) {
+        bail!(
+            "byte {position}: unsupported expression `{{{{ {inner} }}}}` — only bare variables are allowed (no filters, attributes, or operators)"
+        );
+    }
+    Ok(Token::Var(inner.to_string()))
 }
 
 fn parse_tag(inner: &str, tokens: &mut Vec<Token>) -> Result<()> {
@@ -146,12 +158,13 @@ fn parse_tag(inner: &str, tokens: &mut Vec<Token>) -> Result<()> {
 
 fn parse_string_literal(arg: &str) -> Result<String> {
     let arg = arg.trim();
-    let quoted = (arg.starts_with('"') && arg.ends_with('"'))
-        || (arg.starts_with('\'') && arg.ends_with('\''));
-    if quoted && arg.len() >= 2 && !arg[1..arg.len() - 1].contains(arg.chars().next().unwrap()) {
-        Ok(arg[1..arg.len() - 1].to_string())
-    } else {
-        bail!("include target must be a quoted path, got `{arg}`")
+    let inner = ['"', '\''].into_iter().find_map(|quote| {
+        let inner = arg.strip_prefix(quote)?.strip_suffix(quote)?;
+        (!inner.contains(quote)).then_some(inner)
+    });
+    match inner {
+        Some(inner) => Ok(inner.to_string()),
+        None => bail!("include target must be a quoted path, got `{arg}`"),
     }
 }
 
@@ -253,6 +266,14 @@ mod tests {
         );
     }
 
+    fn conditional(name: &str, then: Vec<Segment>, els: Vec<Segment>) -> Segment {
+        Segment::If {
+            cond: name.into(),
+            then,
+            els,
+        }
+    }
+
     #[test]
     fn if_else_block() {
         let segs = parse("a{% if x %}b{% else %}c{% endif %}d").unwrap();
@@ -260,11 +281,11 @@ mod tests {
             segs,
             vec![
                 Segment::Text("a".into()),
-                Segment::If {
-                    cond: "x".into(),
-                    then: vec![Segment::Text("b".into())],
-                    els: vec![Segment::Text("c".into())],
-                },
+                conditional(
+                    "x",
+                    vec![Segment::Text("b".into())],
+                    vec![Segment::Text("c".into())]
+                ),
                 Segment::Text("d".into()),
             ]
         );
@@ -275,15 +296,11 @@ mod tests {
         let segs = parse("{% if a %}{% if b %}x{% endif %}{% endif %}").unwrap();
         assert_eq!(
             segs,
-            vec![Segment::If {
-                cond: "a".into(),
-                then: vec![Segment::If {
-                    cond: "b".into(),
-                    then: vec![Segment::Text("x".into())],
-                    els: vec![],
-                }],
-                els: vec![],
-            }]
+            vec![conditional(
+                "a",
+                vec![conditional("b", vec![Segment::Text("x".into())], vec![])],
+                vec![]
+            )]
         );
     }
 
@@ -323,6 +340,9 @@ mod tests {
 
     #[test]
     fn rejects_unclosed_delimiter() {
-        assert!(parse("{{ name ").is_err());
+        assert_eq!(
+            parse("é {x {{ name ").unwrap_err(),
+            "byte 6: unclosed `{{` tag"
+        );
     }
 }

@@ -113,23 +113,20 @@ struct KnowledgePresentation {
 /// Localized display names for canonical types and relationship predicates.
 enum KnowledgeLabels {
     static func typeName(_ type: String) -> String {
-        switch type {
-        case "actor": Localized.Facts.Kind.actor
-        case "thing": Localized.Facts.Kind.thing
-        case "fact": Localized.Facts.Kind.fact
-        case "output": Localized.Facts.Kind.output
-        case "note": Localized.Facts.Kind.note
-        default: type.capitalized
-        }
+        label(for: type, plural: false)
     }
 
     static func categoryName(_ type: String) -> String {
+        label(for: type, plural: true)
+    }
+
+    private static func label(for type: String, plural: Bool) -> String {
         switch type {
-        case "actor": Localized.Facts.Kind.actors
-        case "thing": Localized.Facts.Kind.things
-        case "fact": Localized.Facts.Kind.facts
-        case "output": Localized.Facts.Kind.outputs
-        case "note": Localized.Facts.Kind.notes
+        case "actor": plural ? Localized.Facts.Kind.actors : Localized.Facts.Kind.actor
+        case "thing": plural ? Localized.Facts.Kind.things : Localized.Facts.Kind.thing
+        case "fact": plural ? Localized.Facts.Kind.facts : Localized.Facts.Kind.fact
+        case "output": plural ? Localized.Facts.Kind.outputs : Localized.Facts.Kind.output
+        case "note": plural ? Localized.Facts.Kind.notes : Localized.Facts.Kind.note
         default: type.capitalized
         }
     }

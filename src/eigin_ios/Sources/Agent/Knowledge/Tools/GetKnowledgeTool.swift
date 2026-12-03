@@ -156,29 +156,14 @@ struct GetKnowledgeTool: Tool {
                 relatedLimit: relatedLimit
             )
 
-            // Look up the FirmSource for chatID and context expansion.
-            if exposesSourceChat, let source = try await knowledgeService.getFirmSource(
+            let source = try await sourceContext(
                 type: entityType,
                 id: entityID,
-                spaceID: spaceID,
-                agentID: agentID
-            ) {
-                if let chatID = source.chatID {
-                    result["chat_id"] = chatID.uuidString
-                }
-
-                if includeContext, let chatID = source.chatID, let context = agent.modelContext {
-                    let surroundingContext = fetchSurroundingContext(
-                        chatID: chatID,
-                        anchor: source.createdAt,
-                        agentID: agent.id,
-                        budget: contextCharacters,
-                        context: context
-                    )
-                    if let surroundingContext {
-                        result["surrounding_context"] = surroundingContext
-                    }
-                }
+                agent: agent,
+                budget: includeContext ? contextCharacters : nil
+            )
+            for (key, value) in source {
+                result[key] = value
             }
 
             return ToolResult(
@@ -197,11 +182,38 @@ struct GetKnowledgeTool: Tool {
 
     // MARK: - Chat context expansion
 
+    @MainActor private func sourceContext(
+        type: String,
+        id: String,
+        agent: Agent,
+        budget: Int?
+    ) async throws -> [String: String] {
+        guard exposesSourceChat,
+              let source = try await knowledgeService.getFirmSource(
+                  type: type,
+                  id: id,
+                  spaceID: spaceID,
+                  agentID: agentID
+              ),
+              let chatID = source.chatID
+        else { return [:] }
+        var result = ["chat_id": chatID.uuidString]
+        if let budget {
+            result["surrounding_context"] = fetchSurroundingContext(
+                chatID: chatID,
+                anchor: source.createdAt,
+                agent: agent,
+                budget: budget
+            )
+        }
+        return result
+    }
+
     /// Fetch messages surrounding the entry's creation timestamp, within a character budget.
     @MainActor private func fetchSurroundingContext(
-        chatID: UUID, anchor: Date, agentID: UUID,
-        budget: Int, context: ModelContext
+        chatID: UUID, anchor: Date, agent: Agent, budget: Int
     ) -> String? {
+        guard let context = agent.modelContext else { return nil }
         // Verify the chat exists and belongs to this agent.
         var chatDescriptor = FetchDescriptor<Chat>(
             predicate: #Predicate { $0.id == chatID }
@@ -209,7 +221,7 @@ struct GetKnowledgeTool: Tool {
         chatDescriptor.fetchLimit = 1
 
         guard let chat = (try? context.fetch(chatDescriptor))?.first,
-              chat.agentID == agentID
+              chat.agentID == agent.id
         else {
             return nil
         }
@@ -236,29 +248,26 @@ struct GetKnowledgeTool: Tool {
 
         let halfBudget = budget / 2
 
-        // Walk backward from anchor.
-        var beforeLines: [String] = []
-        var beforeChars = 0
-        for i in stride(from: anchorIndex - 1, through: 0, by: -1) {
-            let line = formatContextMessage(messages[i])
-            if beforeChars + line.count > halfBudget { break }
-            beforeLines.insert(line, at: 0)
-            beforeChars += line.count
-        }
-
-        // Walk forward from anchor (inclusive).
-        var afterLines: [String] = []
-        var afterChars = 0
-        for i in anchorIndex ..< messages.count {
-            let line = formatContextMessage(messages[i])
-            if afterChars + line.count > halfBudget { break }
-            afterLines.append(line)
-            afterChars += line.count
-        }
-
-        let allLines = beforeLines + afterLines
+        let before = contextLines(messages[..<anchorIndex].reversed(), budget: halfBudget)
+        let after = contextLines(messages[anchorIndex...], budget: halfBudget)
+        let allLines = Array(before.reversed()) + after
         guard !allLines.isEmpty else { return nil }
         return allLines.joined(separator: "\n\n")
+    }
+
+    @MainActor private func contextLines(
+        _ messages: some Sequence<Message>,
+        budget: Int
+    ) -> [String] {
+        var lines: [String] = []
+        var used = 0
+        for message in messages {
+            let line = formatContextMessage(message)
+            if used + line.count > budget { break }
+            lines.append(line)
+            used += line.count
+        }
+        return lines
     }
 
     private func formatContextMessage(_ message: Message) -> String {

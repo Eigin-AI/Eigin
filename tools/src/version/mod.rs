@@ -68,31 +68,41 @@ struct Change {
 fn manifests(root: &Path, versions: &Versions) -> Result<Vec<Change>> {
     let mut changes = Vec::new();
     for &(path, sdk) in CARGO_TARGETS {
-        let before = read(root, path)?;
-        let mut doc = before
-            .parse::<toml_edit::DocumentMut>()
-            .with_context(|| format!("Parsing {path}"))?;
-        let expected = if sdk {
+        let version = if sdk {
             &versions.sdk
         } else {
             &versions.product
         };
-        let value = doc["package"]["version"]
-            .as_value_mut()
-            .context(format!("Missing package.version in {path}"))?;
-        ensure!(
-            value.as_str().is_some(),
-            "Expected string package.version in {path}"
-        );
-        let decor = value.decor().clone();
-        *value = toml_edit::Value::from(expected.as_str());
-        *value.decor_mut() = decor;
-        changes.push(Change {
-            path: path.into(),
-            before,
-            after: doc.to_string(),
-        });
+        changes.push(cargo_manifest(root, path, version)?);
     }
+    changes.push(npm_manifest(root, &versions.sdk)?);
+    changes.push(ios_manifest(root, &versions.product)?);
+    Ok(changes)
+}
+
+fn cargo_manifest(root: &Path, path: &str, version: &str) -> Result<Change> {
+    let before = read(root, path)?;
+    let mut doc = before
+        .parse::<toml_edit::DocumentMut>()
+        .with_context(|| format!("Parsing {path}"))?;
+    let value = doc["package"]["version"]
+        .as_value_mut()
+        .context(format!("Missing package.version in {path}"))?;
+    ensure!(
+        value.as_str().is_some(),
+        "Expected string package.version in {path}"
+    );
+    let decor = value.decor().clone();
+    *value = toml_edit::Value::from(version);
+    *value.decor_mut() = decor;
+    Ok(Change {
+        path: path.into(),
+        before,
+        after: doc.to_string(),
+    })
+}
+
+fn npm_manifest(root: &Path, version: &str) -> Result<Change> {
     let before = read(root, NPM)?;
     let mut json: serde_json::Value =
         serde_json::from_str(&before).with_context(|| format!("Parsing {NPM}"))?;
@@ -103,21 +113,24 @@ fn manifests(root: &Path, versions: &Versions) -> Result<Vec<Change>> {
         pattern.find_iter(&before).count() == 1,
         "Expected one top-level version line in {NPM}"
     );
-    json["version"] = versions.sdk.clone().into();
+    json["version"] = version.into();
     let after = pattern
         .replace(&before, |caps: &regex::Captures| {
-            format!("{}\"{}\"", &caps[1], versions.sdk)
+            format!("{}\"{}\"", &caps[1], version)
         })
         .into_owned();
     ensure!(
         serde_json::from_str::<serde_json::Value>(&after)? == json,
         "Unexpected npm manifest edit"
     );
-    changes.push(Change {
+    Ok(Change {
         path: NPM.into(),
         before,
         after,
-    });
+    })
+}
+
+fn ios_manifest(root: &Path, version: &str) -> Result<Change> {
     let before = read(root, IOS)?;
     let declarations = Regex::new(r"(?m)^[ \t]*MARKETING_VERSION:")?;
     let pattern = Regex::new(
@@ -139,38 +152,43 @@ fn manifests(root: &Path, versions: &Versions) -> Result<Vec<Change>> {
             } else {
                 ""
             };
-            format!("{}{quote}{}{quote}{}", &caps[1], versions.product, &caps[3])
+            format!("{}{quote}{}{quote}{}", &caps[1], version, &caps[3])
         })
         .into_owned();
-    changes.push(Change {
+    Ok(Change {
         path: IOS.into(),
         before,
         after,
-    });
-    Ok(changes)
+    })
 }
 
 fn check(root: &Path, versions: &Versions) -> Result<()> {
-    let mut drift = Vec::new();
-    for change in manifests(root, versions)? {
-        if change.before != change.after {
-            for (actual, expected) in change.before.lines().zip(change.after.lines()) {
-                if actual != expected {
-                    drift.push(format!(
-                        "{}: actual `{}`; expected `{}` (run just version sync)",
-                        change.path,
-                        actual.trim(),
-                        expected.trim()
-                    ));
-                }
-            }
-        }
-    }
+    let mut drift: Vec<_> = manifests(root, versions)?
+        .iter()
+        .flat_map(manifest_drift)
+        .collect();
     drift.extend(locks::inspect(root, versions)?);
     if !drift.is_empty() {
         bail!("Version drift:\n{}", drift.join("\n"));
     }
     Ok(())
+}
+
+fn manifest_drift(change: &Change) -> impl Iterator<Item = String> + '_ {
+    change
+        .before
+        .lines()
+        .zip(change.after.lines())
+        .filter_map(|(actual, expected)| {
+            (actual != expected).then(|| {
+                format!(
+                    "{}: actual `{}`; expected `{}` (run just version sync)",
+                    change.path,
+                    actual.trim(),
+                    expected.trim()
+                )
+            })
+        })
 }
 
 fn sync(root: &Path, versions: &Versions) -> Result<()> {
@@ -179,11 +197,7 @@ fn sync(root: &Path, versions: &Versions) -> Result<()> {
     // Validate the complete input before any writes.
     locks::inspect(root, versions)?;
     let result = (|| {
-        for change in &changes {
-            if change.before != change.after {
-                fs::write(root.join(&change.path), &change.after)?;
-            }
-        }
+        write_changed_manifests(root, &changes)?;
         locks::refresh(root, versions, &locks)?;
         check(root, versions)
     })();
@@ -197,6 +211,16 @@ fn sync(root: &Path, versions: &Versions) -> Result<()> {
         bail!(
             "Version sync failed; managed manifests and locks restored. Fix the reported error and rerun just version sync: {error:#}"
         );
+    }
+    Ok(())
+}
+
+fn write_changed_manifests(root: &Path, changes: &[Change]) -> Result<()> {
+    for change in changes
+        .iter()
+        .filter(|change| change.before != change.after)
+    {
+        fs::write(root.join(&change.path), &change.after)?;
     }
     Ok(())
 }

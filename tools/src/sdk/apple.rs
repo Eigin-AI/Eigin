@@ -22,6 +22,24 @@ pub(super) fn generate(root: &str) -> Result<()> {
     }
     let sdk = format!("{root}/src/eigin_sdk");
     let package = format!("{sdk}/apple/EiginSDK");
+    let headers = generate_bindings(root, &sdk, &package)?;
+
+    let groups: &[(&str, &[&str])] = &[
+        ("ios", &["aarch64-apple-ios"]),
+        ("simulator", &["aarch64-apple-ios-sim", "x86_64-apple-ios"]),
+        ("macos", &["aarch64-apple-darwin", "x86_64-apple-darwin"]),
+    ];
+    let mut libraries = Vec::new();
+    for (group, targets) in groups {
+        let output = build_group(root, &sdk, group, targets)?;
+        libraries.push(package_framework(&sdk, &headers, group, &output)?);
+    }
+    let temporary = assemble_framework(&sdk, &package, &libraries)?;
+    normalize_manifest(&temporary)?;
+    install_framework(&package, &temporary)
+}
+
+fn generate_bindings(root: &str, sdk: &str, package: &str) -> Result<String> {
     let generated = format!("{package}/Sources/EiginSDKBindings");
     run(cargo(root).args(["build", "-p", "eigin_sdk", "--release", "--locked"]))?;
     // Generate to a temporary directory so removed API files cannot survive regeneration.
@@ -65,64 +83,65 @@ pub(super) fn generate(root: &str) -> Result<()> {
         format!("{headers}/module.modulemap"),
     )?;
 
-    let groups: &[(&str, &[&str])] = &[
-        ("ios", &["aarch64-apple-ios"]),
-        ("simulator", &["aarch64-apple-ios-sim", "x86_64-apple-ios"]),
-        ("macos", &["aarch64-apple-darwin", "x86_64-apple-darwin"]),
-    ];
-    let mut libraries = Vec::new();
-    for (group, targets) in groups {
-        let mut paths = Vec::new();
-        for target in *targets {
-            run(Command::new("rustup")
-                .args(["target", "add", target])
-                .current_dir(&sdk))?;
-            run(cargo(root).args([
-                "build",
-                "--locked",
-                "--release",
-                "-p",
-                "eigin_sdk",
-                "--target",
-                target,
-            ]))?;
-            paths.push(format!("{sdk}/target/{target}/release/libeigin_sdk.dylib"));
-        }
-        let output = format!("{sdk}/target/libeigin_sdk-{group}.dylib");
-        run(Command::new("lipo")
-            .arg("-create")
-            .args(&paths)
-            .args(["-output", &output]))?;
-        // Dynamic linkage isolates the SDK runtime from Firm's existing Rust static library.
-        let framework = format!("{sdk}/target/{group}/eigin_sdkFFI.framework");
-        if Path::new(&framework).exists() {
-            fs::remove_dir_all(&framework)?;
-        }
-        fs::create_dir_all(format!("{framework}/Headers"))?;
-        fs::create_dir_all(format!("{framework}/Modules"))?;
-        fs::copy(&output, format!("{framework}/eigin_sdkFFI"))?;
-        run(Command::new("install_name_tool").args([
-            "-id",
-            "@rpath/eigin_sdkFFI.framework/eigin_sdkFFI",
-            &format!("{framework}/eigin_sdkFFI"),
+    Ok(headers)
+}
+
+fn build_group(root: &str, sdk: &str, group: &str, targets: &[&str]) -> Result<String> {
+    let mut paths = Vec::new();
+    for target in targets {
+        run(Command::new("rustup")
+            .args(["target", "add", target])
+            .current_dir(sdk))?;
+        run(cargo(root).args([
+            "build",
+            "--locked",
+            "--release",
+            "-p",
+            "eigin_sdk",
+            "--target",
+            target,
         ]))?;
-        fs::copy(
-            format!("{headers}/eigin_sdkFFI.h"),
-            format!("{framework}/Headers/eigin_sdkFFI.h"),
-        )?;
-        fs::write(
-            format!("{framework}/Modules/module.modulemap"),
-            "framework module eigin_sdkFFI {\n  umbrella header \"eigin_sdkFFI.h\"\n  export *\n  module * { export * }\n}\n",
-        )?;
-        let (platform, minimum) = match *group {
-            "ios" => ("iPhoneOS", "26.0"),
-            "simulator" => ("iPhoneSimulator", "26.0"),
-            _ => ("MacOSX", "15.0"),
-        };
-        fs::write(
-            format!("{framework}/Info.plist"),
-            format!(
-                r#"<?xml version="1.0" encoding="UTF-8"?>
+        paths.push(format!("{sdk}/target/{target}/release/libeigin_sdk.dylib"));
+    }
+    let output = format!("{sdk}/target/libeigin_sdk-{group}.dylib");
+    run(Command::new("lipo")
+        .arg("-create")
+        .args(&paths)
+        .args(["-output", &output]))?;
+    Ok(output)
+}
+
+fn package_framework(sdk: &str, headers: &str, group: &str, output: &str) -> Result<String> {
+    // Dynamic linkage isolates the SDK runtime from Firm's existing Rust static library.
+    let framework = format!("{sdk}/target/{group}/eigin_sdkFFI.framework");
+    if Path::new(&framework).exists() {
+        fs::remove_dir_all(&framework)?;
+    }
+    fs::create_dir_all(format!("{framework}/Headers"))?;
+    fs::create_dir_all(format!("{framework}/Modules"))?;
+    fs::copy(output, format!("{framework}/eigin_sdkFFI"))?;
+    run(Command::new("install_name_tool").args([
+        "-id",
+        "@rpath/eigin_sdkFFI.framework/eigin_sdkFFI",
+        &format!("{framework}/eigin_sdkFFI"),
+    ]))?;
+    fs::copy(
+        format!("{headers}/eigin_sdkFFI.h"),
+        format!("{framework}/Headers/eigin_sdkFFI.h"),
+    )?;
+    fs::write(
+        format!("{framework}/Modules/module.modulemap"),
+        "framework module eigin_sdkFFI {\n  umbrella header \"eigin_sdkFFI.h\"\n  export *\n  module * { export * }\n}\n",
+    )?;
+    let (platform, minimum) = match group {
+        "ios" => ("iPhoneOS", "26.0"),
+        "simulator" => ("iPhoneSimulator", "26.0"),
+        _ => ("MacOSX", "15.0"),
+    };
+    fs::write(
+        format!("{framework}/Info.plist"),
+        format!(
+            r#"<?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0"><dict>
 <key>CFBundleExecutable</key><string>eigin_sdkFFI</string>
@@ -135,22 +154,23 @@ pub(super) fn generate(root: &str) -> Result<()> {
 <key>MinimumOSVersion</key><string>{minimum}</string>
 </dict></plist>
 "#
-            ),
-        )?;
-        // Editing the install name invalidates the linker signature on Apple Silicon.
-        run(Command::new("codesign").args([
-            "--force",
-            "--sign",
-            "-",
-            &format!("{framework}/eigin_sdkFFI"),
-        ]))?;
-        libraries.push(framework);
-    }
-    let artifact = format!("{package}/Artifacts/EiginSDKBindings.xcframework");
+        ),
+    )?;
+    // Editing the install name invalidates the linker signature on Apple Silicon.
+    run(Command::new("codesign").args([
+        "--force",
+        "--sign",
+        "-",
+        &format!("{framework}/eigin_sdkFFI"),
+    ]))?;
+    Ok(framework)
+}
+
+fn assemble_framework(sdk: &str, package: &str, libraries: &[String]) -> Result<String> {
     fs::create_dir_all(format!("{package}/Artifacts"))?;
     let mut command = Command::new("xcodebuild");
     command.arg("-create-xcframework");
-    for library in &libraries {
+    for library in libraries {
         command.args(["-framework", library]);
     }
     let temporary = format!("{sdk}/target/EiginSDKBindings.xcframework");
@@ -159,6 +179,10 @@ pub(super) fn generate(root: &str) -> Result<()> {
     }
     command.args(["-output", &temporary]);
     run(&mut command)?;
+    Ok(temporary)
+}
+
+fn normalize_manifest(temporary: &str) -> Result<()> {
     // Xcode emits platform entries in nondeterministic order.
     let manifest = format!("{temporary}/Info.plist");
     let output = Command::new("plutil")
@@ -184,9 +208,14 @@ pub(super) fn generate(root: &str) -> Result<()> {
     }
     fs::write(&manifest, serde_json::to_vec(&value)?)?;
     run(Command::new("plutil").args(["-convert", "xml1", &manifest]))?;
+    Ok(())
+}
+
+fn install_framework(package: &str, temporary: &str) -> Result<()> {
+    let artifact = format!("{package}/Artifacts/EiginSDKBindings.xcframework");
     // Leave an unchanged package artifact in place so SwiftPM can reuse its build.
     let equal = Command::new("diff")
-        .args(["-qr", &artifact, &temporary])
+        .args(["-qr", &artifact, temporary])
         .stdout(std::process::Stdio::null())
         .stderr(std::process::Stdio::null())
         .status()
@@ -203,7 +232,7 @@ pub(super) fn generate(root: &str) -> Result<()> {
         if had_previous {
             fs::rename(&artifact, &previous)?;
         }
-        if let Err(error) = fs::rename(&temporary, &artifact) {
+        if let Err(error) = fs::rename(temporary, &artifact) {
             if had_previous {
                 fs::rename(&previous, &artifact)?;
             }

@@ -33,153 +33,139 @@ struct BlockSplitter {
     /// Runs the pass over `text` and returns the resolved blocks.
     mutating func scan(_ text: String) -> [ContentBlock] {
         let lines = text.components(separatedBy: "\n")
-        /// The line after the current one, for constructs whose opener needs a
-        /// look ahead (a table needs its separator row).
-        func nextLine() -> String? {
-            i + 1 < lines.count ? lines[i + 1] : nil
-        }
-        var i = 0
-
-        while i < lines.count {
-            let line = lines[i]
-            // A partial reserved opener must not flash as prose during streaming.
-            if isStreaming, i == lines.count - 1, !code.inFence,
-               !math.inBlock, "```eigin".hasPrefix(line.trimmingCharacters(in: .whitespaces)),
-               !line.trimmingCharacters(in: .whitespaces).isEmpty
-            {
+        var index = 0
+        while index < lines.count {
+            let line = lines[index]
+            let trimmed = line.trimmingCharacters(in: .whitespaces)
+            if index == lines.count - 1, holdsPartialOpener(trimmed) {
                 flushParagraph()
                 break
             }
-
-            if code.inFence {
-                if code.closes(with: line) {
-                    flushCode()
-                } else {
-                    code.claim(line)
-                }
-                i += 1
+            switch consumeOpenConstruct(line, trimmed: trimmed) {
+            case .retry:
                 continue
+            case .consumed:
+                break
+            case .ready:
+                if image.held != nil { flushImage() }
+                let nextLine = index + 1 < lines.count ? lines[index + 1] : nil
+                consumeNewLine(line, trimmed: trimmed, nextLine: nextLine)
             }
-
-            if math.inBlock {
-                if math.closes(with: line) {
-                    flushMath()
-                } else {
-                    math.claim(line)
-                }
-                i += 1
-                continue
-            }
-
-            if table.inTable {
-                if table.continues(with: line) {
-                    table.claim(line)
-                    i += 1
-                } else {
-                    flushTable()
-                }
-                continue
-            }
-
-            if list.inList {
-                let trimmed = line.trimmingCharacters(in: .whitespaces)
-
-                // Code fenced in a list item gets its own card, so end the list
-                // and open the fence.
-                if trimmed.hasPrefix("```") {
-                    flushList()
-                    openCodeFence(line, trimmed)
-                    i += 1
-                    continue
-                }
-
-                // A rule right after a list ends it. Caught here so it renders
-                // as our divider.
-                if isHorizontalRule(trimmed) {
-                    flushList()
-                    flushDivider()
-                    i += 1
-                    continue
-                }
-
-                // A heading right after a list ends it and gets its own block.
-                if let heading = Self.atxHeading(trimmed) {
-                    flushList()
-                    append(.heading(level: heading.level), text: heading.content)
-                    i += 1
-                    continue
-                }
-
-                if trimmed.isEmpty {
-                    // A blank line ends the list block cleanly; the next
-                    // non-empty line starts a fresh paragraph naturally.
-                    flushList()
-                } else if list.continues(with: line, trimmed: trimmed) {
-                    list.claim(line)
-                } else {
-                    // Unindented, non-list content ends the list and begins a
-                    // paragraph.
-                    flushList()
-                    toParagraph(line)
-                }
-                i += 1
-                continue
-            }
-
-            // A held image line is now complete: it either closed into an image
-            // card or it wasn't an image. Either way, this line is processed on
-            // its own afterwards.
-            if image.held != nil {
-                flushImage()
-            }
-
-            let trimmed = line.trimmingCharacters(in: .whitespaces)
-
-            if trimmed.hasPrefix("```") {
-                flushParagraph()
-                openCodeFence(line, trimmed)
-            } else if trimmed == "$$" {
-                flushParagraph()
-                math.open()
-            } else if let heading = Self.atxHeading(trimmed) {
-                // Headings are Eigin's own block, so they can be styled and
-                // uppercased.
-                flushParagraph()
-                append(.heading(level: heading.level), text: heading.content)
-            } else if table.canOpen(line, becauseNextLineIs: nextLine()) {
-                flushParagraph()
-                table.open(claiming: line)
-            } else if trimmed.hasPrefix("- ") || trimmed.hasPrefix("* ") ||
-                trimmed.range(of: #"^\d+\.\s"#, options: .regularExpression) != nil
-            {
-                flushParagraph()
-                list.open(claiming: line)
-            } else if isHorizontalRule(trimmed) {
-                // Headings are ATX-only (`#`), so a rule-shaped line is always
-                // a divider.
-                flushParagraph()
-                flushDivider()
-            } else if ImagePatterns.opens(trimmed) {
-                flushParagraph()
-                if let parsed = ImagePatterns.match(trimmed) {
-                    emitImage(parsed)
-                } else {
-                    // Opens like an image but isn't complete: hold it until the
-                    // stream closes the pattern, like a code fence holds until
-                    // its closing fence.
-                    image.hold(line)
-                }
-            } else if trimmed.isEmpty {
-                collectBlankLine()
-            } else {
-                toParagraph(line)
-            }
-
-            i += 1
+            index += 1
         }
-
         flushAtEnd()
         return blocks
+    }
+
+    private func holdsPartialOpener(_ trimmed: String) -> Bool {
+        isStreaming && !code.inFence && !math.inBlock && !trimmed.isEmpty && "```eigin"
+            .hasPrefix(trimmed)
+    }
+
+    private enum LineDisposition {
+        case consumed
+        case ready
+        case retry
+    }
+
+    private mutating func consumeOpenConstruct(_ line: String, trimmed: String) -> LineDisposition {
+        if code.inFence {
+            consumeCodeLine(line)
+            return .consumed
+        }
+        if math.inBlock {
+            consumeMathLine(line)
+            return .consumed
+        }
+        if table.inTable {
+            return consumeTableLine(line)
+        }
+        if list.inList {
+            consumeListLine(line, trimmed: trimmed)
+            return .consumed
+        }
+        return .ready
+    }
+
+    private mutating func consumeCodeLine(_ line: String) {
+        if code.closes(with: line) { flushCode() } else { code.claim(line) }
+    }
+
+    private mutating func consumeMathLine(_ line: String) {
+        if math.closes(with: line) { flushMath() } else { math.claim(line) }
+    }
+
+    private mutating func consumeTableLine(_ line: String) -> LineDisposition {
+        guard table.continues(with: line) else {
+            flushTable()
+            return .retry
+        }
+        table.claim(line)
+        return .consumed
+    }
+
+    private mutating func consumeListLine(_ line: String, trimmed: String) {
+        if trimmed.hasPrefix("```") {
+            flushList()
+            openCodeFence(line, trimmed)
+        } else if isHorizontalRule(trimmed) {
+            flushList()
+            flushDivider()
+        } else if let heading = Self.atxHeading(trimmed) {
+            flushList()
+            append(.heading(level: heading.level), text: heading.content)
+        } else if trimmed.isEmpty {
+            flushList()
+        } else if list.continues(with: line, trimmed: trimmed) {
+            list.claim(line)
+        } else {
+            flushList()
+            toParagraph(line)
+        }
+    }
+
+    private mutating func consumeNewLine(_ line: String, trimmed: String, nextLine: String?) {
+        if trimmed.hasPrefix("```") {
+            flushParagraph()
+            openCodeFence(line, trimmed)
+        } else if trimmed == "$$" {
+            flushParagraph()
+            math.open()
+        } else if let heading = Self.atxHeading(trimmed) {
+            flushParagraph()
+            append(.heading(level: heading.level), text: heading.content)
+        } else if table.canOpen(line, becauseNextLineIs: nextLine) {
+            flushParagraph()
+            table.open(claiming: line)
+        } else {
+            consumeProseLine(line, trimmed: trimmed)
+        }
+    }
+
+    private mutating func consumeProseLine(_ line: String, trimmed: String) {
+        if opensList(trimmed) {
+            flushParagraph()
+            list.open(claiming: line)
+        } else if isHorizontalRule(trimmed) {
+            flushParagraph()
+            flushDivider()
+        } else if ImagePatterns.opens(trimmed) {
+            flushParagraph()
+            if let parsed = ImagePatterns.match(trimmed) {
+                emitImage(parsed)
+            } else {
+                image.hold(line)
+            }
+        } else if trimmed.isEmpty {
+            collectBlankLine()
+        } else {
+            toParagraph(line)
+        }
+    }
+
+    private func opensList(_ trimmed: String) -> Bool {
+        trimmed.hasPrefix("- ") || trimmed.hasPrefix("* ") ||
+            trimmed.range(of: #"^\d+\.\s"#, options: .regularExpression) != nil
     }
 
     // MARK: - Paragraph buffer and emitters
@@ -272,13 +258,17 @@ struct BlockSplitter {
         } else if list.inList {
             flushList()
         } else if image.held != nil {
-            if isStreaming {
-                image.release()
-            } else {
-                flushImage()
-                flushParagraph()
-            }
-        } else if !paragraph.isEmpty {
+            flushTrailingImage()
+        } else {
+            flushParagraph()
+        }
+    }
+
+    private mutating func flushTrailingImage() {
+        if isStreaming {
+            image.release()
+        } else {
+            flushImage()
             flushParagraph()
         }
     }

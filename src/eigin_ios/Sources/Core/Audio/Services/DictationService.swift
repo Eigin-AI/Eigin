@@ -389,50 +389,15 @@ final class DefaultDictationService: NSObject, DictationService, @unchecked Send
 
         await MainActor.run { UIApplication.shared.isIdleTimerDisabled = true }
 
-        // --- Phase B — analyzer, in parallel with capture ---
+        await startAnalyzer(rawStream: rawStream, engine: engine, generation: gen)
+    }
 
-        // Pick transcriber — prefer SpeechTranscriber on capable devices
-        // with the locale's model already installed. Fall back to
-        // DictationTranscriber rather than blocking on a download.
-        // Use supportedLocale(equivalentTo:) to get the canonical locale
-        // the framework recognizes (e.g. "da" → "da-DK"), and use THAT
-        // for the installed check and transcriber init.
-        let resolvedSpeechLocale: Locale? = await {
-            guard SpeechTranscriber.isAvailable else { return nil }
-            guard let canonical = await SpeechTranscriber.supportedLocale(
-                equivalentTo: self.locale
-            ) else { return nil }
-            let installed = await SpeechTranscriber.installedLocales
-            guard installed.contains(where: {
-                $0.identifier(.bcp47) == canonical.identifier(.bcp47)
-            }) else {
-                // Kick off background download so it's ready next session.
-                let transcriber = SpeechTranscriber(
-                    locale: canonical,
-                    transcriptionOptions: [],
-                    reportingOptions: [.volatileResults, .fastResults],
-                    attributeOptions: []
-                )
-                Task.detached(priority: .utility) {
-                    do {
-                        if let request = try await AssetInventory.assetInstallationRequest(
-                            supporting: [transcriber]
-                        ) {
-                            try await request.downloadAndInstall()
-                            AppLogger
-                                .info(
-                                    "SpeechTranscriber model for \(public: canonical.identifier(.bcp47)) installed"
-                                )
-                        }
-                    } catch {
-                        // Model may not be available yet — that's fine.
-                    }
-                }
-                return nil
-            }
-            return canonical
-        }()
-
+    private func startAnalyzer(
+        rawStream: sending AsyncStream<AVAudioPCMBuffer>,
+        engine: AVAudioEngine,
+        generation gen: Int
+    ) async {
+        let resolvedSpeechLocale = await installedSpeechLocale()
         let speechTranscriber: SpeechTranscriber?
         let dictTranscriber: DictationTranscriber?
 
@@ -551,8 +516,8 @@ final class DefaultDictationService: NSObject, DictationService, @unchecked Send
             engine.inputNode.removeTap(onBus: 0)
             analyzer = nil
             inputContinuation = nil
-            self.rawContinuation?.finish()
-            self.rawContinuation = nil
+            rawContinuation?.finish()
+            rawContinuation = nil
             resultTask?.cancel()
             resultTask = nil
             analyzerTask?.cancel()
@@ -570,6 +535,42 @@ final class DefaultDictationService: NSObject, DictationService, @unchecked Send
                 startObservingAudioNotifications()
             }
         }
+    }
+
+    private func installedSpeechLocale() async -> Locale? {
+        guard SpeechTranscriber.isAvailable else { return nil }
+        guard let canonical = await SpeechTranscriber.supportedLocale(
+            equivalentTo: locale
+        ) else { return nil }
+        let installed = await SpeechTranscriber.installedLocales
+        guard installed.contains(where: {
+            $0.identifier(.bcp47) == canonical.identifier(.bcp47)
+        }) else {
+            // Kick off background download so it's ready next session.
+            let transcriber = SpeechTranscriber(
+                locale: canonical,
+                transcriptionOptions: [],
+                reportingOptions: [.volatileResults, .fastResults],
+                attributeOptions: []
+            )
+            Task.detached(priority: .utility) {
+                do {
+                    if let request = try await AssetInventory.assetInstallationRequest(
+                        supporting: [transcriber]
+                    ) {
+                        try await request.downloadAndInstall()
+                        AppLogger
+                            .info(
+                                "SpeechTranscriber model for \(public: canonical.identifier(.bcp47)) installed"
+                            )
+                    }
+                } catch {
+                    // Model may not be available yet — that's fine.
+                }
+            }
+            return nil
+        }
+        return canonical
     }
 
     /// Installs the input tap and starts the engine so buffers flow into
@@ -594,18 +595,18 @@ final class DefaultDictationService: NSObject, DictationService, @unchecked Send
     /// retry budget is exhausted.
     private func retryCapture(generation gen: Int, attempt: Int, message: String) async {
         let maxRetries = 8
-        if attempt < maxRetries {
-            let delay = min(1.0, 0.3 + Double(attempt) * 0.2)
-            try? await Task.sleep(for: .milliseconds(Int(delay * 1000)))
-            guard gen == generation else { return }
-            await beginRecording(generation: gen, attempt: attempt + 1)
-        } else {
+        guard attempt < maxRetries else {
             await MainActor.run { [weak self] in
                 guard let self else { return }
                 guard gen == generation else { return }
                 state = .error(message)
             }
+            return
         }
+        let delay = min(1.0, 0.3 + Double(attempt) * 0.2)
+        try? await Task.sleep(for: .milliseconds(Int(delay * 1000)))
+        guard gen == generation else { return }
+        await beginRecording(generation: gen, attempt: attempt + 1)
     }
 
     /// Tears down a failed analyzer setup, including the capture that has

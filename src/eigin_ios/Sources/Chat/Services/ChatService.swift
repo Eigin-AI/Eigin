@@ -236,26 +236,17 @@ struct DefaultChatService: ChatService {
 // MARK: - Retry
 
 private func isRetryable(_ error: Error) -> Bool {
-    if let clientError = error as? OpenAICompatibleClientError {
-        switch clientError {
-        case .httpError(let code, _):
-            return code == 429 || (500 ... 599).contains(code)
-        case .invalidURL, .invalidResponse:
-            return false
-        }
-    }
-    if let responsesError = error as? ResponsesAPIError {
+    switch error {
+    case let clientError as OpenAICompatibleClientError:
+        guard case .httpError(let code, _) = clientError else { return false }
+        return code == 429 || (500 ... 599).contains(code)
+    case let responsesError as ResponsesAPIError:
         return responsesError.isRetryable
+    case let urlError as URLError:
+        return [.timedOut, .networkConnectionLost].contains(urlError.code)
+    default:
+        return false
     }
-    if let urlError = error as? URLError {
-        switch urlError.code {
-        case .timedOut, .networkConnectionLost:
-            return true
-        default:
-            return false
-        }
-    }
-    return false
 }
 
 /// Retries the connection phase of a stream factory on transient errors.

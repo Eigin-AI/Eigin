@@ -97,31 +97,6 @@ fn render_tokens_ts(tokens: &Value) -> Result<String> {
 /// component sizing and the grid. Values are px unless the token is a
 /// unitless ratio or column count.
 fn render_scale_entries(tokens: &Value) -> Result<String> {
-    use std::fmt::Write;
-
-    fn push_group(
-        out: &mut String,
-        name: &str,
-        rows: &[(String, f64, &'static str, Option<String>)],
-    ) {
-        let _ = writeln!(out, "  {{");
-        let _ = writeln!(out, "    name: \"{name}\",");
-        let _ = writeln!(out, "    tokens: [");
-        for (token, value, unit, description) in rows {
-            let doc = match description {
-                Some(text) => format!(", description: {}", serde_json::to_string(text).unwrap()),
-                None => String::new(),
-            };
-            let _ = writeln!(
-                out,
-                "      {{ name: \"{token}\", value: {}, unit: \"{unit}\"{doc} }},",
-                fmt_num(*value)
-            );
-        }
-        let _ = writeln!(out, "    ],");
-        let _ = writeln!(out, "  }},");
-    }
-
     let mut out = String::new();
 
     let motion = crate::design::tokens::parse_motion(tokens)?;
@@ -139,6 +114,46 @@ fn render_scale_entries(tokens: &Value) -> Result<String> {
         .collect();
     push_group(&mut out, "spacing", &rows);
 
+    push_group(&mut out, "radius", &radius_rows(tokens)?);
+
+    let stroke = parse_stroke_weight(tokens)?;
+    let rows: Vec<_> = stroke
+        .entries
+        .iter()
+        .map(|e| (e.name.clone(), e.pts, "px", e.description.clone()))
+        .collect();
+    push_group(&mut out, "strokeWeight", &rows);
+
+    push_group(&mut out, "sizing", &sizing_rows(tokens)?);
+
+    push_group(&mut out, "grid", &grid_rows(tokens)?);
+
+    Ok(out)
+}
+
+type ScaleRow = (String, f64, &'static str, Option<String>);
+
+fn push_group(out: &mut String, name: &str, rows: &[ScaleRow]) {
+    use std::fmt::Write;
+    let _ = writeln!(out, "  {{");
+    let _ = writeln!(out, "    name: \"{name}\",");
+    let _ = writeln!(out, "    tokens: [");
+    for (token, value, unit, description) in rows {
+        let doc = match description {
+            Some(text) => format!(", description: {}", serde_json::to_string(text).unwrap()),
+            None => String::new(),
+        };
+        let _ = writeln!(
+            out,
+            "      {{ name: \"{token}\", value: {}, unit: \"{unit}\"{doc} }},",
+            fmt_num(*value)
+        );
+    }
+    let _ = writeln!(out, "    ],");
+    let _ = writeln!(out, "  }},");
+}
+
+fn radius_rows(tokens: &Value) -> Result<Vec<ScaleRow>> {
     let radius_group = tokens
         .get("radius")
         .context("tokens.json: missing 'radius' group")?;
@@ -162,21 +177,11 @@ fn render_scale_entries(tokens: &Value) -> Result<String> {
         };
         rows.push((name.clone(), value, "px", None));
     }
-    push_group(&mut out, "radius", &rows);
+    Ok(rows)
+}
 
-    let stroke = parse_stroke_weight(tokens)?;
-    let rows: Vec<_> = stroke
-        .entries
-        .iter()
-        .map(|e| (e.name.clone(), e.pts, "px", e.description.clone()))
-        .collect();
-    push_group(&mut out, "strokeWeight", &rows);
-
-    fn walk(
-        entries: &[SizingEntry],
-        path: &mut Vec<String>,
-        rows: &mut Vec<(String, f64, &'static str, Option<String>)>,
-    ) {
+fn sizing_rows(tokens: &Value) -> Result<Vec<ScaleRow>> {
+    fn walk(entries: &[SizingEntry], path: &mut Vec<String>, rows: &mut Vec<ScaleRow>) {
         for entry in entries {
             match entry {
                 SizingEntry::Leaf {
@@ -204,8 +209,10 @@ fn render_scale_entries(tokens: &Value) -> Result<String> {
     let sizing = parse_sizing(tokens)?;
     let mut rows = Vec::new();
     walk(&sizing.entries, &mut Vec::new(), &mut rows);
-    push_group(&mut out, "sizing", &rows);
+    Ok(rows)
+}
 
+fn grid_rows(tokens: &Value) -> Result<Vec<ScaleRow>> {
     let grid = parse_grid(tokens)?;
     let mut rows = Vec::new();
     for bp in &grid.breakpoints {
@@ -219,9 +226,7 @@ fn render_scale_entries(tokens: &Value) -> Result<String> {
         rows.push((format!("{}.inner", bp.name), bp.inner, "px", None));
         rows.push((format!("{}.gutter", bp.name), bp.gutter, "px", None));
     }
-    push_group(&mut out, "grid", &rows);
-
-    Ok(out)
+    Ok(rows)
 }
 
 /// One record per typography style, in canonical token order.

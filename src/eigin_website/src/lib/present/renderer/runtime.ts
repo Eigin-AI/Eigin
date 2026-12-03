@@ -75,13 +75,8 @@ export function rendererRuntime() {
       requestAnimationFrame(() => requestAnimationFrame(() => resolve())),
     );
   }
-  async function load(deck: Deck, settings: Options) {
-    const interrupted = new Promise<void>((resolve) => {
-      interrupt = resolve;
-    });
-    options = settings;
-    const oldUrls = urls;
-    urls = [];
+  // Keep runtime helpers self-contained: the host serializes this function into the iframe.
+  function assetResolver(deck: Deck) {
     const assets = new Map(
       deck.assets.map(([path, blob]) => {
         const url = URL.createObjectURL(blob);
@@ -89,44 +84,63 @@ export function rendererRuntime() {
         return [path, url];
       }),
     );
-    function resolve(ref: string): string | null {
+    return (ref: string): string | null => {
       const key = ref.replace(/^\.\//, "").toLowerCase();
       const local = assets.get(key) ?? assets.get("media/" + key);
       if (local) return local;
       if (/^[a-z]+:|^\//i.test(ref)) return null;
       return deck.baseUrl ? new URL(ref, deck.baseUrl).href : null;
+    };
+  }
+  async function renderDeck(markdown: string, resolve: (ref: string) => string | null) {
+    if (initialized) {
+      await core.reload(markdown, { resolve });
+      return {};
     }
-    let printReady: Promise<void> | undefined;
-    if (!initialized) {
-      if (options.print)
-        printReady = new Promise<void>((resolve) => reveal.on("pdf-ready", resolve));
-      await core.render(deck.markdown, {
-        resolve,
-        reveal: {
-          hash: false,
-          postMessage: false,
-          postMessageEvents: false,
-          scrollActivationWidth: null,
-          view: options.print ? "print" : "slide",
-          controls: !options.clean,
-          progress: !options.clean,
-          pdfSeparateFragments: false,
-          showNotes: false,
-        },
-      });
-      initialized = true;
-      reveal.on("slidechanged", () => send("slide", metadata()));
-      if (options.slide === undefined && options.hash) {
-        const match = options.hash.match(/^#\/(\d+)(?:\/(\d+))?/);
-        if (match) reveal.slide(Number(match[1]), Number(match[2] ?? 0));
-      }
-    } else await core.reload(deck.markdown, { resolve });
+    const printReady = options.print
+      ? new Promise<void>((resolve) => reveal.on("pdf-ready", resolve))
+      : undefined;
+    await core.render(markdown, {
+      resolve,
+      reveal: {
+        hash: false,
+        postMessage: false,
+        postMessageEvents: false,
+        scrollActivationWidth: null,
+        view: options.print ? "print" : "slide",
+        controls: !options.clean,
+        progress: !options.clean,
+        pdfSeparateFragments: false,
+        showNotes: false,
+      },
+    });
+    initialized = true;
+    reveal.on("slidechanged", () => send("slide", metadata()));
+    selectInitialHash();
+    return { printReady };
+  }
+  function selectInitialHash() {
+    if (options.slide !== undefined || !options.hash) return;
+    const match = options.hash.match(/^#\/(\d+)(?:\/(\d+))?/);
+    if (match) reveal.slide(Number(match[1]), Number(match[2] ?? 0));
+  }
+  function selectSlide() {
     if (options.slide !== undefined) {
       const slides = reveal.getSlides();
       const n = Math.max(1, Math.min(slides.length, options.slide || 1));
       const index = reveal.getIndices(slides[n - 1]);
       reveal.slide(index.h, index.v ?? 0);
     }
+  }
+  async function load(deck: Deck, settings: Options) {
+    const interrupted = new Promise<void>((resolve) => {
+      interrupt = resolve;
+    });
+    options = settings;
+    const oldUrls = urls;
+    urls = [];
+    const { printReady } = await renderDeck(deck.markdown, assetResolver(deck));
+    selectSlide();
     oldUrls.forEach((url) => URL.revokeObjectURL(url));
     await printReady;
     await Promise.race([
@@ -140,40 +154,47 @@ export function rendererRuntime() {
     if (activeGeneration === latestGeneration)
       send("ready", { ...metadata(), height: document.documentElement.scrollHeight });
   }
-  window.addEventListener("message", async (event) => {
-    if (event.source !== parent || !event.data || typeof event.data.channel !== "string") return;
-    const message = event.data;
-    if (channel && channel !== message.channel) return;
+  async function queueLoad(request: { deck: Deck; options: Options; generation: number }) {
+    latestGeneration = request.generation;
+    pending = request;
+    interrupt?.();
+    if (busy) return;
+    busy = true;
+    while (pending) {
+      const request = pending;
+      pending = undefined;
+      activeGeneration = request.generation;
+      try {
+        await load(request.deck, request.options);
+      } catch (error) {
+        if (activeGeneration === latestGeneration)
+          send("error", {
+            message: error instanceof Error ? error.message : "Could not render deck.",
+          });
+      }
+    }
+    interrupt = undefined;
+    busy = false;
+  }
+  function navigate(h: number, v: number) {
+    if (Number.isInteger(h) && Number.isInteger(v)) reveal.slide(h, v);
+  }
+  function runCommand(message: { type: string; h: number; v: number }) {
+    if (message.type === "overview") reveal.toggleOverview();
+    if (message.type === "navigate") navigate(message.h, message.v);
+  }
+  function acceptsChannel(value: unknown): value is string {
+    return typeof value === "string" && (!channel || channel === value);
+  }
+  window.addEventListener("message", async ({ source, data: message }) => {
+    if (source !== parent) return;
+    if (!acceptsChannel(message?.channel)) return;
     channel = message.channel;
     if (message.type === "load" && Number.isInteger(message.generation)) {
-      latestGeneration = message.generation;
-      pending = message;
-      interrupt?.();
-      if (busy) return;
-      busy = true;
-      while (pending) {
-        const request = pending;
-        pending = undefined;
-        activeGeneration = request.generation;
-        try {
-          await load(request.deck, request.options);
-        } catch (error) {
-          if (activeGeneration === latestGeneration)
-            send("error", {
-              message: error instanceof Error ? error.message : "Could not render deck.",
-            });
-        }
-      }
-      interrupt = undefined;
-      busy = false;
-    } else if (initialized && message.type === "overview") reveal.toggleOverview();
-    else if (
-      initialized &&
-      message.type === "navigate" &&
-      Number.isInteger(message.h) &&
-      Number.isInteger(message.v)
-    )
-      reveal.slide(message.h, message.v);
+      await queueLoad(message);
+      return;
+    }
+    if (initialized) runCommand(message);
   });
   document.addEventListener("keydown", (event) => {
     if (event.key.toLowerCase() === "m") send("menu");

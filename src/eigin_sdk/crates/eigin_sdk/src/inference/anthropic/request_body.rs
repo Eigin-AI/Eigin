@@ -25,60 +25,7 @@ pub(super) fn encode(input: &InferenceCompletionInput) -> Result<Vec<u8>, Infere
         .filter_map(|m| m.content.as_deref())
         .collect::<Vec<_>>()
         .join("\n\n");
-    let mut messages: Vec<Value> = Vec::new();
-    for message in input.messages.iter().filter(|m| m.role != SYSTEM_ROLE) {
-        let text = message.content.as_deref().unwrap_or("");
-        let (role, content) = match message.role.as_str() {
-            ASSISTANT_ROLE => {
-                let calls = message.tool_calls.as_deref().unwrap_or_default();
-                if calls.is_empty() {
-                    ("assistant", json!(text))
-                } else {
-                    let mut blocks = Vec::new();
-                    if !text.is_empty() {
-                        blocks.push(json!({"type":"text","text":text}));
-                    }
-                    for call in calls {
-                        let arguments = serde_json::from_str::<Value>(&call.arguments)
-                            .ok()
-                            .filter(Value::is_object)
-                            .unwrap_or_else(|| json!({}));
-                        blocks.push(json!({"type":"tool_use","id":call.id,"name":call.name,"input":arguments}));
-                    }
-                    ("assistant", json!(blocks))
-                }
-            }
-            TOOL_ROLE => {
-                let block = json!({"type":"tool_result","tool_use_id":message.tool_call_id.as_deref().unwrap_or(""),"content":text});
-                if let Some(last) = messages.last_mut()
-                    && last["role"] == "user"
-                    && let Some(blocks) = last["content"].as_array_mut()
-                    && blocks.iter().all(|b| b["type"] == "tool_result")
-                {
-                    blocks.push(block);
-                    continue;
-                }
-                ("user", json!([block]))
-            }
-            _ => {
-                let mut blocks = message.images.iter().map(|image| json!({
-                    "type":"image", "source":{"type":"base64","media_type":image.mime_type,"data":STANDARD.encode(&image.bytes)}
-                })).collect::<Vec<_>>();
-                if (message.has_attachments || !blocks.is_empty()) && !text.is_empty() {
-                    blocks.push(json!({"type":"text","text":text}));
-                }
-                (
-                    "user",
-                    if blocks.is_empty() {
-                        json!(text)
-                    } else {
-                        json!(blocks)
-                    },
-                )
-            }
-        };
-        messages.push(json!({"role":role,"content":content}));
-    }
+    let messages = encode_messages(&input.messages);
     let mut body = json!({"model":input.model,"max_tokens":8192,"cache_control":{"type":"ephemeral"},"messages":messages,"stream":true});
     if !system.is_empty() {
         body["system"] = json!(system);
@@ -89,6 +36,77 @@ pub(super) fn encode(input: &InferenceCompletionInput) -> Result<Vec<u8>, Infere
         }).collect::<Result<Vec<_>, serde_json::Error>>()?.into();
     }
     Ok(serde_json::to_vec(&body)?)
+}
+
+fn encode_messages(input: &[InferenceMessage]) -> Vec<Value> {
+    let mut messages = Vec::new();
+    for message in input {
+        let text = message.content.as_deref().unwrap_or("");
+        match message.role.as_str() {
+            SYSTEM_ROLE => {}
+            ASSISTANT_ROLE => messages
+                .push(json!({"role":"assistant","content":assistant_content(message, text)})),
+            TOOL_ROLE => append_result(&mut messages, message, text),
+            _ => messages.push(json!({"role":"user","content":user_content(message, text)})),
+        }
+    }
+    messages
+}
+
+fn assistant_content(message: &InferenceMessage, text: &str) -> Value {
+    let calls = message.tool_calls.as_deref().unwrap_or_default();
+    if calls.is_empty() {
+        return json!(text);
+    }
+    let mut blocks = Vec::new();
+    if !text.is_empty() {
+        blocks.push(json!({"type":"text","text":text}));
+    }
+    blocks.extend(calls.iter().map(|call| {
+        let arguments = serde_json::from_str::<Value>(&call.arguments)
+            .ok()
+            .filter(Value::is_object)
+            .unwrap_or_else(|| json!({}));
+        json!({"type":"tool_use","id":call.id,"name":call.name,"input":arguments})
+    }));
+    json!(blocks)
+}
+
+fn append_result(messages: &mut Vec<Value>, message: &InferenceMessage, text: &str) {
+    let block = json!({"type":"tool_result","tool_use_id":message.tool_call_id.as_deref().unwrap_or(""),"content":text});
+    if let Some(blocks) = messages.last_mut().and_then(tool_results) {
+        blocks.push(block);
+    } else {
+        messages.push(json!({"role":"user","content":[block]}));
+    }
+}
+
+fn tool_results(message: &mut Value) -> Option<&mut Vec<Value>> {
+    if message["role"] != "user" {
+        return None;
+    }
+    let blocks = message["content"].as_array_mut()?;
+    blocks
+        .iter()
+        .all(|block| block["type"] == "tool_result")
+        .then_some(blocks)
+}
+
+fn user_content(message: &InferenceMessage, text: &str) -> Value {
+    if !message.has_attachments && message.images.is_empty() {
+        return json!(text);
+    }
+    let mut blocks: Vec<_> = message.images.iter().map(|image| json!({
+        "type":"image", "source":{"type":"base64","media_type":image.mime_type,"data":STANDARD.encode(&image.bytes)}
+    })).collect();
+    if !text.is_empty() {
+        blocks.push(json!({"type":"text","text":text}));
+    }
+    if blocks.is_empty() {
+        json!(text)
+    } else {
+        json!(blocks)
+    }
 }
 
 pub(super) fn validation(model: &str) -> Vec<u8> {

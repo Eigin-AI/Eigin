@@ -32,6 +32,10 @@ struct OutputState {
 }
 
 impl OutputState {
+    fn can_record_batch(&self) -> bool {
+        !self.done && self.draft_index.is_none() && !self.batch_recorded
+    }
+
     fn allocate(&mut self) -> u64 {
         let id = self.next_id;
         self.next_id += 1;
@@ -109,11 +113,7 @@ impl AgentTurnOutput {
         message: ConversationMessage,
     ) -> Result<TurnOutputEntry, RoundError> {
         let mut state = self.state.lock().unwrap();
-        if state.done
-            || message.tool_calls.as_ref().is_none_or(Vec::is_empty)
-            || state.draft_index.is_some()
-            || state.batch_recorded
-        {
+        if !state.can_record_batch() || message.tool_calls.as_ref().is_none_or(Vec::is_empty) {
             return Err(RoundError::InvalidPhase);
         }
         let has_prose = !state.partial.is_empty();
@@ -143,7 +143,10 @@ impl AgentTurnOutput {
         &self,
         messages: Vec<ConversationMessage>,
     ) -> Result<Vec<TurnOutputEntry>, RoundError> {
-        if messages.len() != 2 || messages[0].role != "assistant" || messages[1].role != "tool" {
+        let [assistant, tool] = messages.as_slice() else {
+            return Err(RoundError::InvalidPhase);
+        };
+        if assistant.role != "assistant" || tool.role != "tool" {
             return Err(RoundError::InvalidPhase);
         }
         let mut state = self.state.lock().unwrap();
@@ -177,10 +180,13 @@ impl AgentTurnOutput {
     /// Completes output while keeping final prose outside the live committed rows.
     pub fn finish(&self, message: Option<ConversationMessage>) -> Result<(), RoundError> {
         let mut state = self.state.lock().unwrap();
-        if state.done || (message.is_some() && state.draft_index.is_some()) {
+        if state.done {
             return Err(RoundError::InvalidPhase);
         }
         if let Some(message) = message {
+            if state.draft_index.is_some() {
+                return Err(RoundError::InvalidPhase);
+            }
             state.append(message, true);
         }
         state.done = true;

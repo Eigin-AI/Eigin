@@ -17,3 +17,9 @@ pub(crate) trait EventParser: Send {
     fn line(&mut self, line: &[u8]);
     fn eof(&mut self);
 }
+
+impl ParsedEvents {
+    pub(super) fn is_drained(&self) -> bool {
+        self.done && self.events.is_empty() && self.error.is_none()
+    }
+}

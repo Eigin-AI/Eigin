@@ -17,6 +17,7 @@ use eigin_relay::inference::catalog::{
     ModelsConfig, ProductsConfig, ProvidersConfig, ResolvedCatalog,
 };
 use eigin_relay::inference::upstream::{ReqwestUpstreamClient, UpstreamClient};
+use eigin_relay::model_status::{service::ModelStatusService, store::StatusStore};
 use eigin_relay::quota::{InMemoryQuota, PostgresQuota, Quota};
 use eigin_relay::{AppState, RateLimiter, build_router, create_client};
 use sqlx::PgPool;
@@ -70,6 +71,39 @@ async fn main() {
         .and_then(|v| v.parse().ok())
         .unwrap_or(8080);
 
+    let RunningRelay {
+        state,
+        health_store,
+        health_interval,
+        mut health_worker,
+    } = configure_relay().await;
+    let (shutdown_tx, shutdown_rx) = tokio::sync::watch::channel(false);
+    let probe_worker = tokio::spawn(eigin_relay::model_status::probes::run(
+        state.clone(),
+        health_store,
+        health_interval,
+        shutdown_rx,
+    ));
+    serve(build_router(state.clone()), port, shutdown_tx.clone()).await;
+    let _ = shutdown_tx.send(true);
+    let _ = probe_worker.await;
+    drop(state);
+    if tokio::time::timeout(Duration::from_secs(5), &mut health_worker)
+        .await
+        .is_err()
+    {
+        health_worker.abort();
+    }
+}
+
+struct RunningRelay {
+    state: Arc<AppState>,
+    health_store: Arc<dyn StatusStore>,
+    health_interval: Duration,
+    health_worker: tokio::task::JoinHandle<()>,
+}
+
+async fn configure_relay() -> RunningRelay {
     // One database pool, shared by the ledger and the quota (or none in dev).
     let db_pool = configure_database().await;
 
@@ -88,29 +122,12 @@ async fn main() {
         .and_then(|v| v.parse().ok())
         .unwrap_or(1);
 
-    let health_interval: u64 = env::var("MODEL_HEALTH_INTERVAL_SECONDS")
-        .unwrap_or_else(|_| "900".into())
-        .parse()
-        .expect("invalid MODEL_HEALTH_INTERVAL_SECONDS");
-    assert!(
-        (60..=3600).contains(&health_interval),
-        "health interval must be 60..3600 seconds"
-    );
-    let health_store: Arc<dyn eigin_relay::model_status::store::StatusStore> = match db_pool {
-        Some(pool) => Arc::new(eigin_relay::model_status::store::PostgresStatusStore(pool)),
-        None => Arc::new(eigin_relay::model_status::store::MemoryStatusStore::default()),
-    };
-    let (model_status, mut health_worker) =
-        eigin_relay::model_status::service::ModelStatusService::start(
-            health_store.clone(),
-            inference
-                .resolved_catalog
-                .canonical_models
-                .keys()
-                .cloned()
-                .collect(),
-            Duration::from_secs(health_interval),
-        );
+    let ModelHealth {
+        store: health_store,
+        interval: health_interval,
+        service: model_status,
+        worker: health_worker,
+    } = start_model_health(db_pool, &inference.resolved_catalog);
 
     let state = Arc::new(AppState {
         model_status,
@@ -142,20 +159,54 @@ async fn main() {
         presign_expiry: assets.presign_expiry,
     });
 
-    let (shutdown_tx, shutdown_rx) = tokio::sync::watch::channel(false);
-    let probe_worker = tokio::spawn(eigin_relay::model_status::probes::run(
-        state.clone(),
+    RunningRelay {
+        state,
         health_store,
-        Duration::from_secs(health_interval),
-        shutdown_rx,
-    ));
-    let app = build_router(state.clone());
+        health_interval,
+        health_worker,
+    }
+}
 
+struct ModelHealth {
+    store: Arc<dyn StatusStore>,
+    interval: Duration,
+    service: ModelStatusService,
+    worker: tokio::task::JoinHandle<()>,
+}
+
+fn start_model_health(db_pool: Option<PgPool>, catalog: &ResolvedCatalog) -> ModelHealth {
+    let health_interval: u64 = env::var("MODEL_HEALTH_INTERVAL_SECONDS")
+        .unwrap_or_else(|_| "900".into())
+        .parse()
+        .expect("invalid MODEL_HEALTH_INTERVAL_SECONDS");
+    assert!(
+        (60..=3600).contains(&health_interval),
+        "health interval must be 60..3600 seconds"
+    );
+    let health_store: Arc<dyn StatusStore> = match db_pool {
+        Some(pool) => Arc::new(eigin_relay::model_status::store::PostgresStatusStore(pool)),
+        None => Arc::new(eigin_relay::model_status::store::MemoryStatusStore::default()),
+    };
+    let health_interval = Duration::from_secs(health_interval);
+    let (model_status, health_worker) = ModelStatusService::start(
+        health_store.clone(),
+        catalog.canonical_models.keys().cloned().collect(),
+        health_interval,
+    );
+
+    ModelHealth {
+        store: health_store,
+        interval: health_interval,
+        service: model_status,
+        worker: health_worker,
+    }
+}
+
+async fn serve(app: axum::Router, port: u16, shutdown_tx: tokio::sync::watch::Sender<bool>) {
     let addr = SocketAddr::from(([0, 0, 0, 0], port));
     tracing::info!(%addr, "starting eigin-relay");
 
     let listener = tokio::net::TcpListener::bind(addr).await.unwrap();
-    let signal_tx = shutdown_tx.clone();
     axum::serve(
         listener,
         app.into_make_service_with_connect_info::<SocketAddr>(),
@@ -170,19 +221,10 @@ async fn main() {
         }
         #[cfg(not(unix))]
         let _ = tokio::signal::ctrl_c().await;
-        let _ = signal_tx.send(true);
+        let _ = shutdown_tx.send(true);
     })
     .await
     .unwrap();
-    let _ = shutdown_tx.send(true);
-    let _ = probe_worker.await;
-    drop(state);
-    if tokio::time::timeout(Duration::from_secs(5), &mut health_worker)
-        .await
-        .is_err()
-    {
-        health_worker.abort();
-    }
 }
 
 // ── Configuration helpers ─────────────────────────────────────────────────────
@@ -470,47 +512,7 @@ fn configure_inference() -> InferenceConfig {
             }
         });
 
-    let mut provider_clients: HashMap<String, Arc<dyn UpstreamClient>> = HashMap::new();
-    let mut provider_keys: HashMap<String, String> = HashMap::new();
-
-    let providers_config_path =
-        env::var("PROVIDERS_CONFIG_PATH").unwrap_or_else(|_| "config/providers.toml".into());
-
-    match ProvidersConfig::load(&providers_config_path) {
-        Ok(providers_config) => {
-            for provider in providers_config.providers {
-                let env_key = format!("PROVIDER_{}_API_KEY", provider.id.to_uppercase());
-                match env::var(&env_key) {
-                    Ok(key) if !key.trim().is_empty() => {
-                        let id = provider.id;
-                        tracing::info!(
-                            provider_id = %id,
-                            base_url = %provider.base_url,
-                            "configured upstream provider"
-                        );
-                        let client = Arc::new(ReqwestUpstreamClient::new(
-                            eigin_relay::inference::upstream::http_client(),
-                            provider.base_url,
-                            id.clone(),
-                        )) as Arc<dyn UpstreamClient>;
-                        provider_clients.insert(id.clone(), client);
-                        provider_keys.insert(id, key);
-                    }
-                    _ => {
-                        tracing::error!(
-                            provider_id = %provider.id,
-                            env_key = %env_key,
-                            "provider configured but no API key found — inference for this provider will fail"
-                        );
-                    }
-                }
-            }
-        }
-        Err(e) => {
-            tracing::warn!("{e} — no providers configured");
-        }
-    }
-
+    let (provider_clients, provider_keys) = configure_providers();
     if provider_clients.is_empty() {
         tracing::warn!("no upstream providers configured — inference routes will return 503");
     }
@@ -526,6 +528,39 @@ fn configure_inference() -> InferenceConfig {
         resolved_catalog,
         token_rate_limiter,
     }
+}
+
+fn configure_providers() -> (
+    HashMap<String, Arc<dyn UpstreamClient>>,
+    HashMap<String, String>,
+) {
+    let mut clients = HashMap::new();
+    let mut keys = HashMap::new();
+    let path = env::var("PROVIDERS_CONFIG_PATH").unwrap_or_else(|_| "config/providers.toml".into());
+    let config = match ProvidersConfig::load(&path) {
+        Ok(config) => config,
+        Err(error) => {
+            tracing::warn!("{error} — no providers configured");
+            return (clients, keys);
+        }
+    };
+    for provider in config.providers {
+        let env_key = format!("PROVIDER_{}_API_KEY", provider.id.to_uppercase());
+        let Some(key) = env::var(&env_key).ok().filter(|key| !key.trim().is_empty()) else {
+            tracing::error!(provider_id = %provider.id, %env_key, "provider configured but no API key found — inference for this provider will fail");
+            continue;
+        };
+        let id = provider.id;
+        tracing::info!(provider_id = %id, base_url = %provider.base_url, "configured upstream provider");
+        let client = Arc::new(ReqwestUpstreamClient::new(
+            eigin_relay::inference::upstream::http_client(),
+            provider.base_url,
+            id.clone(),
+        )) as Arc<dyn UpstreamClient>;
+        clients.insert(id.clone(), client);
+        keys.insert(id, key);
+    }
+    (clients, keys)
 }
 
 /// Load assets.toml + the object store. With no env config the module is inert:

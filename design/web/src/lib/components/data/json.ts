@@ -15,18 +15,23 @@ export function isLeaf(value: Json): boolean {
   return !isRecord(value) && !Array.isArray(value);
 }
 
+function recordRows(value: Json): Record<string, Json>[] | null {
+  if (!Array.isArray(value) || value.length === 0) return null;
+  const rows: Record<string, Json>[] = [];
+  for (const row of value) {
+    if (!isRecord(row)) return null;
+    rows.push(row);
+  }
+  return rows;
+}
+
 /**
  * An array of objects that all carry the same keys — a list of records, which
  * is the one array shape a table can show honestly.
  */
 export function uniformColumns(value: Json): string[] | null {
-  if (!Array.isArray(value) || value.length === 0) return null;
-  const rows: { [key: string]: Json }[] = [];
-  for (const row of value) {
-    if (!isRecord(row)) return null;
-    rows.push(row);
-  }
-
+  const rows = recordRows(value);
+  if (!rows) return null;
   const columns = Object.keys(rows[0]);
   if (columns.length === 0) return null;
 
@@ -108,7 +113,7 @@ export function isProse(value: Json): boolean {
 
 /** An array with no structure inside it: a set of values, not of records. */
 export function isScalarArray(value: Json): value is Json[] {
-  return Array.isArray(value) && value.length > 0 && value.every(isLeaf);
+  return Array.isArray(value) && value.some(isLeaf) && value.every(isLeaf);
 }
 
 /**
@@ -120,25 +125,20 @@ const namingKeys = ["title", "name", "label", "summary", "note", "subject", "key
 
 /** What to call one item of an array: what it is, or failing that, where it is. */
 export function itemLabel(item: Json, index: number): string {
-  if (isRecord(item)) {
-    for (const key of namingKeys) {
-      const candidate = item[key];
-      if (typeof candidate === "string" && candidate.length > 0 && candidate.length <= 40) {
-        return candidate;
-      }
-    }
-  }
-  return `Item ${index + 1}`;
+  if (!isRecord(item)) return `Item ${index + 1}`;
+  const key = labelKey(item);
+  return key === null ? `Item ${index + 1}` : String(item[key]);
 }
 
 /** The naming key an item spent on its own label, so it is not repeated inside. */
 export function spentKey(item: Json): string | null {
-  if (!isRecord(item)) return null;
-  for (const key of namingKeys) {
-    const candidate = item[key];
-    if (typeof candidate === "string" && candidate.length > 0 && candidate.length <= 40) {
-      return key;
-    }
-  }
-  return null;
+  return isRecord(item) ? labelKey(item) : null;
+}
+
+function labelKey(item: Record<string, Json>): string | null {
+  return namingKeys.find((key) => validLabel(item[key])) ?? null;
+}
+
+function validLabel(candidate: Json | undefined): candidate is string {
+  return typeof candidate === "string" && candidate.length > 0 && candidate.length <= 40;
 }

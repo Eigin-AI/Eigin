@@ -18,33 +18,62 @@ const provider = "https://code.eigin.ai";
 const randomToken = () => randomBytes(32).toString("base64url");
 const hash = (value: string) =>
   createHash("sha256").update(value).digest("hex");
-const validToken = (value: string | undefined): value is string =>
+const validToken = (value: string | null | undefined): value is string =>
   !!value && /^[A-Za-z0-9_-]{43}$/.test(value);
 
 /** Retain supported same-origin page destinations across sign-in. */
 export function safeReturnTo(value: string | null | undefined) {
-  if (
-    !value ||
-    !value.startsWith("/") ||
-    value.startsWith("//") ||
-    value.length > 2048 ||
-    /[\s\\\x00-\x1f\x7f]/.test(value)
-  )
-    return "/";
+  if (!value || !isRelativeUrl(value)) return "/";
   const parsed = new URL(value, "https://portal.invalid");
   if (parsed.origin !== "https://portal.invalid") return "/";
-  const page = parsed.pathname;
-  const allowed =
-    page === "/" ||
-    page === "/account" ||
-    /^\/guides\/(spec|example|process|terms|participation-terms)$/.test(page) ||
-    /^\/calls\/[a-z0-9]+(?:-[a-z0-9]+)*(?:\/submission|\/specs\/(selected|runner-up))?$/.test(
-      page,
-    ) ||
-    /^\/review(?:\/calls\/[a-z0-9]+(?:-[a-z0-9]+)*(?:\/selection(?:\/(?:selected|runner-up))?|\/submissions\/[1-9]\d*)?)?$/.test(
-      page,
-    );
-  return allowed ? parsed.pathname + parsed.search + parsed.hash : "/";
+  return supportedPage(parsed.pathname)
+    ? parsed.pathname + parsed.search + parsed.hash
+    : "/";
+}
+
+function isRelativeUrl(value: string) {
+  return (
+    value.length <= 2048 &&
+    /^\/(?!\/)/.test(value) &&
+    !/[\s\\\x00-\x1f\x7f]/.test(value)
+  );
+}
+
+function boundedString(value: unknown, max: number): value is string {
+  return typeof value === "string" && value.length <= max;
+}
+
+function validUsername(value: unknown): value is string {
+  return boundedString(value, 255) && value.length > 0;
+}
+
+function validProfileId(id: number) {
+  return Number.isSafeInteger(id) && id > 0;
+}
+
+function supportedPage(page: string) {
+  const patterns = [
+    /^\/$/,
+    /^\/account$/,
+    /^\/guides\/(spec|example|process|terms|participation-terms)$/,
+    /^\/calls\/[a-z0-9]+(?:-[a-z0-9]+)*(?:\/submission|\/specs\/(selected|runner-up))?$/,
+    /^\/review(?:\/calls\/[a-z0-9]+(?:-[a-z0-9]+)*(?:\/selection(?:\/(?:selected|runner-up))?|\/submissions\/[1-9]\d*)?)?$/,
+  ];
+  return patterns.some((pattern) => pattern.test(page));
+}
+
+function profileAuthorEmail(
+  commitEmail: unknown,
+  publicEmail: unknown,
+): string | null {
+  const validEmail = (value: unknown): value is string =>
+    typeof value === "string" &&
+    value.length <= 254 &&
+    /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(value);
+  // Never invent a private commit address or substitute the account's private contact email.
+  if (commitEmail === "_private") return null;
+  if (validEmail(commitEmail)) return commitEmail;
+  return validEmail(publicEmail) ? publicEmail : null;
 }
 
 /** Single-provider OAuth and opaque PostgreSQL sessions. */
@@ -84,19 +113,25 @@ export class Auth {
     state: string | null,
     code: string | null,
   ) {
-    if (
-      !validToken(binding) ||
-      !validToken(state ?? undefined) ||
-      !code ||
-      code.length > 4096
-    )
-      throw new AuthFailure("Invalid callback");
+    const validAttempt = validToken(binding) && validToken(state);
+    const validCode = !!code && code.length <= 4096;
+    if (!validAttempt || !validCode) throw new AuthFailure("Invalid callback");
     // Consume before contacting GitLab: callback retries cannot replay the authorization.
     const attempt = await this.pool.query(
       "DELETE FROM oauth_attempts WHERE binding_hash = $1 AND state_hash = $2 AND expires_at > clock_timestamp() RETURNING verifier, return_to",
-      [hash(binding), hash(state!)],
+      [hash(binding), hash(state)],
     );
     if (!attempt.rowCount) throw new AuthFailure("Expired or invalid callback");
+    const accessToken = await this.exchangeCode(code, attempt.rows[0].verifier);
+    const profile = await this.loadProfile(accessToken);
+    const session = await this.startSession(profile);
+    return {
+      token: session,
+      returnTo: safeReturnTo(attempt.rows[0].return_to),
+    };
+  }
+
+  private async exchangeCode(code: string, verifier: string): Promise<string> {
     const tokenResponse = await this.request(`${provider}/oauth/token`, {
       method: "POST",
       redirect: "error",
@@ -108,54 +143,54 @@ export class Auth {
         client_secret: this.config.clientSecret,
         code,
         redirect_uri: `${this.config.origin}/auth/callback`,
-        code_verifier: attempt.rows[0].verifier,
+        code_verifier: verifier,
       }),
     });
     if (!tokenResponse.ok) throw new AuthFailure("Provider rejected login");
     const token = await tokenResponse.json();
-    if (
-      typeof token.access_token !== "string" ||
-      !token.access_token ||
-      token.access_token.length > 8192
-    )
+    if (!boundedString(token.access_token, 8192) || !token.access_token)
       throw new AuthFailure("Invalid provider response");
+    return token.access_token;
+  }
+
+  private async loadProfile(accessToken: string) {
     const response = await this.request(`${provider}/api/v4/user`, {
-      headers: { Authorization: `Bearer ${token.access_token}` },
+      headers: { Authorization: `Bearer ${accessToken}` },
       redirect: "error",
       signal: AbortSignal.timeout(10000),
     });
     if (!response.ok) throw new AuthFailure("Identity lookup failed");
     const profile = await response.json();
-    if (
-      !Number.isSafeInteger(profile.id) ||
-      profile.id <= 0 ||
-      typeof profile.username !== "string" ||
-      !profile.username ||
-      profile.username.length > 255 ||
-      typeof profile.name !== "string" ||
-      profile.name.length > 255
-    )
-      throw new AuthFailure("Invalid identity");
-    const validEmail = (value: unknown): value is string =>
-      typeof value === "string" &&
-      value.length <= 254 &&
-      /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(value);
-    // Never invent a private commit address or substitute the account's private contact email.
-    const authorEmail =
-      profile.commit_email === "_private"
-        ? null
-        : validEmail(profile.commit_email)
-          ? profile.commit_email
-          : validEmail(profile.public_email)
-            ? profile.public_email
-            : null;
+    const validIdentity =
+      validProfileId(profile.id) &&
+      validUsername(profile.username) &&
+      boundedString(profile.name, 255);
+    if (!validIdentity) throw new AuthFailure("Invalid identity");
+    const authorEmail = profileAuthorEmail(
+      profile.commit_email,
+      profile.public_email,
+    );
+    return {
+      id: profile.id,
+      username: profile.username,
+      name: profile.name,
+      authorEmail,
+    };
+  }
+
+  private async startSession(profile: {
+    id: number;
+    username: string;
+    name: string;
+    authorEmail: string | null;
+  }) {
     const session = randomToken();
     const client = await this.pool.connect();
     try {
       await client.query("BEGIN");
       const user = await client.query(
         "INSERT INTO users (gitlab_user_id, gitlab_username, display_name, author_email) VALUES ($1,$2,$3,$4) ON CONFLICT (gitlab_user_id) DO UPDATE SET gitlab_username = EXCLUDED.gitlab_username, display_name = EXCLUDED.display_name, author_email = EXCLUDED.author_email RETURNING id",
-        [profile.id, profile.username, profile.name, authorEmail],
+        [profile.id, profile.username, profile.name, profile.authorEmail],
       );
       await client.query(
         "INSERT INTO sessions VALUES ($1,$2,clock_timestamp() + interval '7 days')",
@@ -168,10 +203,7 @@ export class Auth {
     } finally {
       client.release();
     }
-    return {
-      token: session,
-      returnTo: safeReturnTo(attempt.rows[0].return_to),
-    };
+    return session;
   }
 
   async user(session: string | undefined): Promise<User | null> {

@@ -106,29 +106,7 @@ enum MessagePipeline {
         let profile = EiginSDK.Experimental.Agent.profile(model: turnModel)
         let integrationManager = Container.shared.integrationManager()
 
-        // Compute space access policy and fetch provider
-        let accessPolicy: SpaceAccessPolicy
-        var providerSnapshot: ProviderSnapshot?
-        if let context = agent.modelContext {
-            let publicSpaces = (try? context.fetch(FetchDescriptor<Space>(
-                predicate: #Predicate { $0.isPrivate == false }
-            ))) ?? []
-            let publicSpaceIDs = Set(publicSpaces.map(\.id))
-            accessPolicy = SpaceAccessPolicy(
-                currentSpaceID: spaceID,
-                publicSpaceIDs: publicSpaceIDs
-            )
-
-            // Fetch provider for GeneralInfoSource
-            let targetProviderID = agent.providerID
-            if let provider = try? context.fetch(FetchDescriptor<Provider>(
-                predicate: #Predicate { $0.id == targetProviderID }
-            )).first {
-                providerSnapshot = ProviderSnapshot(name: provider.name, baseURL: provider.baseURL)
-            }
-        } else {
-            accessPolicy = SpaceAccessPolicy(currentSpaceID: spaceID, publicSpaceIDs: [])
-        }
+        let (accessPolicy, provider) = turnScope(agent: agent, spaceID: spaceID)
 
         let skillSession = SkillSession(
             chatID: chatID, permissionPolicy: permissionPolicy, accessPolicy: accessPolicy,
@@ -144,32 +122,14 @@ enum MessagePipeline {
         try Task.checkCancellation()
         let mcpSkills = skillSession.mcpSkills(context: agent.modelContext)
 
-        // Fallback if provider not found (shouldn't happen in practice)
-        let provider = providerSnapshot ?? ProviderSnapshot(name: "Unknown", baseURL: "")
-
-        // Prime the knowledge service with the access policy so public space knowledge is
-        // visible
-        let knowledgeService = Container.shared.knowledgeService()
-        try? await knowledgeService.rebuild(
-            spaceID: spaceID,
+        let activeIntents = try await prepareKnowledgeAndIntents(
             agentID: agent.id,
+            spaceID: spaceID,
             accessPolicy: accessPolicy
         )
-
-        // Fetch active intents
-        let intentService = Container.shared.intentService()
-        let activeIntents = await (try? intentService.activeIntents(
-            agentID: agent.id,
-            limit: 5,
-            accessPolicy: accessPolicy
-        )) ?? []
-
-        try Task.checkCancellation()
-
-        let voiceService = Container.shared.voiceService()
         let languageManager = Container.shared.languageManager()
-        let language = languageManager.currentLanguage
-        let (recommended, other) = voiceService.voices(for: language)
+        let (recommended, other) = Container.shared.voiceService()
+            .voices(for: languageManager.currentLanguage)
         let voiceNames = (recommended + other).map(\.name)
 
         // Combine always-active skills with any additionally activated skills
@@ -233,15 +193,86 @@ enum MessagePipeline {
             history: messages,
             catalog: catalog.facts
         )
-        let registry = catalog.bind(prepared.tools, small: profile.small)
+        return finalizeTurn(
+            prepared,
+            history: messages,
+            registry: catalog.bind(prepared.tools, small: profile.small),
+            skillSession: skillSession,
+            profile: profile,
+            reasoningOrigin: ReasoningOrigin.destination(
+                providerID: agent.providerID, baseURL: provider.baseURL, model: turnModel
+            )
+        )
+    }
+
+    @MainActor private static func turnScope(
+        agent: Agent,
+        spaceID: UUID?
+    ) -> (SpaceAccessPolicy, ProviderSnapshot) {
+        let accessPolicy: SpaceAccessPolicy
+        var providerSnapshot: ProviderSnapshot?
+        if let context = agent.modelContext {
+            let publicSpaces = (try? context.fetch(FetchDescriptor<Space>(
+                predicate: #Predicate { $0.isPrivate == false }
+            ))) ?? []
+            let publicSpaceIDs = Set(publicSpaces.map(\.id))
+            accessPolicy = SpaceAccessPolicy(
+                currentSpaceID: spaceID,
+                publicSpaceIDs: publicSpaceIDs
+            )
+
+            let targetProviderID = agent.providerID
+            if let provider = try? context.fetch(FetchDescriptor<Provider>(
+                predicate: #Predicate { $0.id == targetProviderID }
+            )).first {
+                providerSnapshot = ProviderSnapshot(name: provider.name, baseURL: provider.baseURL)
+            }
+        } else {
+            accessPolicy = SpaceAccessPolicy(currentSpaceID: spaceID, publicSpaceIDs: [])
+        }
+
+        return (accessPolicy, providerSnapshot ?? ProviderSnapshot(name: "Unknown", baseURL: ""))
+    }
+
+    @MainActor private static func prepareKnowledgeAndIntents(
+        agentID: UUID,
+        spaceID: UUID?,
+        accessPolicy: SpaceAccessPolicy
+    ) async throws -> [IntentSnapshot] {
+        // Prime the knowledge service with the access policy so public space knowledge is
+        // visible
+        let knowledgeService = Container.shared.knowledgeService()
+        try? await knowledgeService.rebuild(
+            spaceID: spaceID,
+            agentID: agentID,
+            accessPolicy: accessPolicy
+        )
+
+        // Fetch active intents
+        let intentService = Container.shared.intentService()
+        let activeIntents = await (try? intentService.activeIntents(
+            agentID: agentID,
+            limit: 5,
+            accessPolicy: accessPolicy
+        )) ?? []
+
+        try Task.checkCancellation()
+
+        return activeIntents
+    }
+
+    @MainActor private static func finalizeTurn(
+        _ prepared: EiginSDK.Experimental.Agent.Prepared,
+        history messages: [ChatMessage],
+        registry: ToolRegistry,
+        skillSession: SkillSession,
+        profile: EiginSDK.Experimental.Agent.ModelProfile,
+        reasoningOrigin: ReasoningOrigin?
+    ) -> TurnInputs {
         let apiMessages = prepared.messages.map { MessagePreparationSDKConversion.restore(
             $0,
             history: messages
         ) }
-        let reasoningOrigin = ReasoningOrigin.destination(
-            providerID: agent.providerID, baseURL: provider.baseURL, model: turnModel
-        )
-
         // Token estimation
         let estimatedTokens = TokenEstimator.estimateRequest(
             messages: apiMessages.map { $0.reasoningScoped(to: reasoningOrigin) },
@@ -296,89 +327,38 @@ enum MessagePipeline {
         let reasoningOrigin = ReasoningOrigin.destination(
             providerID: providerID, baseURL: baseURL, model: model
         )
-        let budgetMessages = apiMessages.map { $0.reasoningScoped(to: reasoningOrigin) }
-        // Small-context models: use sliding window (drop oldest messages) instead
-        // of expensive LLM-based summarisation.
+        let history = CompactionHistory(messages: apiMessages, reasoningOrigin: reasoningOrigin)
         if contextWindow <= SmallContext.windowLimit {
-            // Reserve space for generation output so the KV cache doesn't
-            // evict the system prompt during generation.
-            let maxOutput = KnownModelCatalog.lookup(model)?.maxOutput ?? 256
-            let inputBudget = Int(Double(contextWindow - maxOutput) * SmallContext
-                .inputSafetyFactor)
-            guard estimatedTokens > inputBudget else {
-                return CompactionResult(
-                    apiMessages: apiMessages,
-                    summary: nil,
-                    needsCompaction: false
-                )
-            }
-            let systemPrompt = apiMessages.first!
-            let systemTokens = TokenEstimator.estimate(systemPrompt.content ?? "") + 4
-            let highMark = max(inputBudget - systemTokens, 0)
-            let lowMark = Int(Double(highMark) * SmallContext.slidingWindowLowWaterFraction)
-            let conversationMessages = Array(budgetMessages.dropFirst())
-            let truncated = CompactionService.windowedForBudget(
-                messages: conversationMessages,
-                highMark: highMark,
-                lowMark: lowMark
-            )
-            AppLogger.info(
-                "Sliding window: kept \(public: truncated.count)/\(public: conversationMessages.count) messages (budget \(public: highMark), low-water \(public: lowMark))",
-                category: .chat
-            )
-            return CompactionResult(
-                apiMessages: [systemPrompt] + apiMessages.suffix(truncated.count),
-                summary: nil,
-                needsCompaction: false
+            return slidingWindow(
+                history: history,
+                estimatedTokens: estimatedTokens,
+                contextWindow: contextWindow,
+                model: model
             )
         }
-
-        let threshold = Int(Double(contextWindow) * Compaction.threshold(for: contextWindow))
-        let isEmergency = estimatedTokens > contextWindow
-
-        // A previous attempt left the flag stuck on; once a shrinking
-        // conversation is well below the threshold, stop retrying.
-        if needsCompaction && !isEmergency && estimatedTokens < threshold / 2 {
-            return CompactionResult(apiMessages: apiMessages, summary: nil, needsCompaction: false)
-        }
-
-        guard isEmergency || estimatedTokens > threshold || needsCompaction else {
+        guard shouldCompact(
+            estimatedTokens: estimatedTokens,
+            contextWindow: contextWindow,
+            retry: needsCompaction
+        ) else {
             return CompactionResult(apiMessages: apiMessages, summary: nil, needsCompaction: false)
         }
 
         AppLogger.info(
-            "Compaction triggered — tokens: \(public: estimatedTokens)/\(public: contextWindow), emergency: \(public: isEmergency)",
+            "Compaction triggered — tokens: \(public: estimatedTokens)/\(public: contextWindow), emergency: \(public: estimatedTokens > contextWindow)",
             category: .chat
         )
 
-        // Compact the older history; keep the recent tail verbatim so current
-        // work survives compaction at full fidelity.
-        let conversationMessages = Array(apiMessages.dropFirst()) // drop system prompt
-        guard conversationMessages.count > 1 else {
-            return CompactionResult(apiMessages: apiMessages, summary: nil, needsCompaction: false)
-        }
-
-        let retainedBudget = Int(Double(contextWindow) * Compaction.retainedFraction)
-        let retainedCount = CompactionService.retainedTail(
-            messages: Array(budgetMessages.dropFirst()),
-            tokenBudget: retainedBudget,
-            minimumTurns: Compaction.minimumRetainedTurns
-        ).count
-        var retained = Array(conversationMessages.suffix(retainedCount))
-        // Degenerate conversation with no user turn anywhere — still keep the
-        // newest message out of the summary so the payload ends on a model
-        // reply the conversation can continue from.
-        if retained.isEmpty {
-            retained = [conversationMessages.last!]
-        }
-        let covered = Array(conversationMessages.dropLast(retained.count))
-
-        guard !covered.isEmpty else {
+        guard let selection = selectCompaction(
+            history,
+            storedIDs: historyMessageIDs,
+            contextWindow: contextWindow
+        ) else {
             return CompactionResult(apiMessages: apiMessages, summary: nil, needsCompaction: false)
         }
 
         AppLogger.info(
-            "Compacting \(public: covered.count) messages, retaining \(public: retained.count)",
+            "Compacting \(public: selection.coveredCount) messages, retaining \(public: selection.retained.count)",
             category: .chat
         )
 
@@ -386,8 +366,8 @@ enum MessagePipeline {
         // keeps the turn's provider cache prefix byte-identical.
         let outcome = await CompactionService.compact(
             apiMessages: apiMessages,
-            coveredCount: covered.count,
-            retainedCount: retained.count,
+            coveredCount: selection.coveredCount,
+            retainedCount: selection.retained.count,
             contextWindow: contextWindow,
             tools: tools,
             cacheKey: cacheKey,
@@ -398,23 +378,57 @@ enum MessagePipeline {
             onProgress: onProgress
         )
 
+        return resolveCompaction(
+            outcome,
+            selection: selection,
+            tools: tools,
+            contextWindow: contextWindow
+        )
+    }
+
+    private struct CompactionSelection {
+        let history: CompactionHistory
+        let retained: [ChatMessage]
+        let storedIDs: [String]
+        let coveredCount: Int
+    }
+
+    private static func selectCompaction(
+        _ history: CompactionHistory,
+        storedIDs: [String]?,
+        contextWindow: Int
+    ) -> CompactionSelection? {
+        let conversation = Array(history.messages.dropFirst())
+        guard conversation.count > 1 else { return nil }
+        let retained = retainedTail(
+            conversation,
+            budgetMessages: history.budgetConversation,
+            contextWindow: contextWindow
+        )
+        let covered = conversation.count - retained.count
+        guard covered > 0 else { return nil }
+        return CompactionSelection(
+            history: history,
+            retained: retained,
+            storedIDs: storedIDs ?? conversation.map(\.localID),
+            coveredCount: covered
+        )
+    }
+
+    private static func resolveCompaction(
+        _ outcome: CompactionService.Outcome,
+        selection: CompactionSelection,
+        tools: [ToolDefinition]?,
+        contextWindow: Int
+    ) -> CompactionResult {
+        let apiMessages = selection.history.messages
+        let retained = selection.retained
         if outcome.droppedAllCovered {
-            // Minimum-turn retention can itself blow the window-fit budget —
-            // warn when the fallback payload still exceeds what fits.
-            let fallbackTokens = TokenEstimator.estimateRequest(
-                messages: ([apiMessages[0]] + retained)
-                    .map { $0.reasoningScoped(to: reasoningOrigin) },
-                toolDefinitions: tools ?? []
-            )
-            if fallbackTokens > contextWindow {
-                AppLogger.warning(
-                    "Compaction fallback exceeds the window (\(public: fallbackTokens)/\(public: contextWindow))",
-                    category: .chat
-                )
-            }
-            return CompactionResult(
-                apiMessages: [apiMessages[0]] + retained,
-                summary: nil, needsCompaction: false
+            return compactionFallback(
+                messages: [apiMessages[0]] + retained,
+                reasoningOrigin: selection.history.reasoningOrigin,
+                tools: tools,
+                contextWindow: contextWindow
             )
         }
 
@@ -422,18 +436,10 @@ enum MessagePipeline {
             return CompactionResult(apiMessages: apiMessages, summary: nil, needsCompaction: true)
         }
 
-        var summaryMessage = ChatMessage(
-            role: "system",
-            content: "Summary of earlier conversation:\n\n\(summary)"
-        )
-        summaryMessage.isCompactionSummary = true
-        // Retention counts stored rows, including duplicates removed from the request.
-        let historyIDs = historyMessageIDs ?? conversationMessages.map(\.localID)
-        let retainedIDs = Set(retained.map(\.localID))
-        let boundary = historyIDs.firstIndex(where: retainedIDs.contains) ?? historyIDs.endIndex
-        summaryMessage.compactionRetainedMessageCount = historyIDs.distance(
-            from: boundary,
-            to: historyIDs.endIndex
+        let summaryMessage = storedSummary(
+            summary,
+            historyIDs: selection.storedIDs,
+            retained: retained
         )
 
         AppLogger.info("Summary stored (\(public: summary.count) chars)", category: .chat)
@@ -441,6 +447,132 @@ enum MessagePipeline {
         return CompactionResult(
             apiMessages: [apiMessages[0], summaryMessage] + retained,
             summary: summaryMessage, needsCompaction: false
+        )
+    }
+
+    private struct CompactionHistory {
+        let messages: [ChatMessage]
+        let reasoningOrigin: ReasoningOrigin?
+
+        var budgetConversation: [ChatMessage] {
+            messages.dropFirst().map { $0.reasoningScoped(to: reasoningOrigin) }
+        }
+    }
+
+    private static func shouldCompact(
+        estimatedTokens: Int,
+        contextWindow: Int,
+        retry: Bool
+    ) -> Bool {
+        if estimatedTokens > contextWindow { return true }
+        let threshold = Int(Double(contextWindow) * Compaction.threshold(for: contextWindow))
+        if retry { return estimatedTokens >= threshold / 2 }
+        return estimatedTokens > threshold
+    }
+
+    private static func storedSummary(
+        _ summary: String,
+        historyIDs: [String],
+        retained: [ChatMessage]
+    ) -> ChatMessage {
+        var summaryMessage = ChatMessage(
+            role: "system",
+            content: "Summary of earlier conversation:\n\n\(summary)"
+        )
+        summaryMessage.isCompactionSummary = true
+        // Retention counts stored rows, including duplicates removed from the request.
+        let retainedIDs = Set(retained.map(\.localID))
+        let boundary = historyIDs.firstIndex(where: retainedIDs.contains) ?? historyIDs.endIndex
+        summaryMessage.compactionRetainedMessageCount = historyIDs.distance(
+            from: boundary,
+            to: historyIDs.endIndex
+        )
+
+        return summaryMessage
+    }
+
+    private static func slidingWindow(
+        history: CompactionHistory,
+        estimatedTokens: Int,
+        contextWindow: Int,
+        model: String
+    ) -> CompactionResult {
+        // Reserve space for generation output so the KV cache doesn't
+        // evict the system prompt during generation.
+        let maxOutput = KnownModelCatalog.lookup(model)?.maxOutput ?? 256
+        let inputBudget = Int(Double(contextWindow - maxOutput) * SmallContext
+            .inputSafetyFactor)
+        guard estimatedTokens > inputBudget else {
+            return CompactionResult(
+                apiMessages: history.messages,
+                summary: nil,
+                needsCompaction: false
+            )
+        }
+        let systemPrompt = history.messages.first!
+        let systemTokens = TokenEstimator.estimate(systemPrompt.content ?? "") + 4
+        let highMark = max(inputBudget - systemTokens, 0)
+        let lowMark = Int(Double(highMark) * SmallContext.slidingWindowLowWaterFraction)
+        let conversationMessages = history.budgetConversation
+        let truncated = CompactionService.windowedForBudget(
+            messages: conversationMessages,
+            highMark: highMark,
+            lowMark: lowMark
+        )
+        AppLogger.info(
+            "Sliding window: kept \(public: truncated.count)/\(public: conversationMessages.count) messages (budget \(public: highMark), low-water \(public: lowMark))",
+            category: .chat
+        )
+        return CompactionResult(
+            apiMessages: [systemPrompt] + history.messages.suffix(truncated.count),
+            summary: nil,
+            needsCompaction: false
+        )
+    }
+
+    private static func retainedTail(
+        _ conversationMessages: [ChatMessage],
+        budgetMessages: [ChatMessage],
+        contextWindow: Int
+    ) -> [ChatMessage] {
+        let retainedBudget = Int(Double(contextWindow) * Compaction.retainedFraction)
+        let retainedCount = CompactionService.retainedTail(
+            messages: budgetMessages,
+            tokenBudget: retainedBudget,
+            minimumTurns: Compaction.minimumRetainedTurns
+        ).count
+        var retained = Array(conversationMessages.suffix(retainedCount))
+        // Degenerate conversation with no user turn anywhere — still keep the
+        // newest message out of the summary so the payload ends on a model
+        // reply the conversation can continue from.
+        if retained.isEmpty {
+            retained = [conversationMessages.last!]
+        }
+        return retained
+    }
+
+    private static func compactionFallback(
+        messages: [ChatMessage],
+        reasoningOrigin: ReasoningOrigin?,
+        tools: [ToolDefinition]?,
+        contextWindow: Int
+    ) -> CompactionResult {
+        // Minimum-turn retention can itself blow the window-fit budget —
+        // warn when the fallback payload still exceeds what fits.
+        let fallbackTokens = TokenEstimator.estimateRequest(
+            messages: messages
+                .map { $0.reasoningScoped(to: reasoningOrigin) },
+            toolDefinitions: tools ?? []
+        )
+        if fallbackTokens > contextWindow {
+            AppLogger.warning(
+                "Compaction fallback exceeds the window (\(public: fallbackTokens)/\(public: contextWindow))",
+                category: .chat
+            )
+        }
+        return CompactionResult(
+            apiMessages: messages,
+            summary: nil, needsCompaction: false
         )
     }
 }

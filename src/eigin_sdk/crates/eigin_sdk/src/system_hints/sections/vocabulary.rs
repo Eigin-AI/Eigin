@@ -134,54 +134,53 @@ fn best_match(
     tokens: &[(&str, String)],
     entry: &HintVocabularyEntry,
 ) -> Option<HintVocabularyMatch> {
-    for alias in &entry.aliases {
-        let norm = normalized(alias);
-        let count = norm.split(' ').filter(|s| !s.is_empty()).count().max(1);
-        for window in windows(tokens, count) {
-            if window.1 == norm {
-                return Some(HintVocabularyMatch {
-                    said: window.0,
-                    suggestion: entry.word.clone(),
-                    is_known_alias: true,
-                });
-            }
-        }
+    if let Some(said) = alias_match(tokens, &entry.aliases) {
+        return Some(HintVocabularyMatch {
+            said,
+            suggestion: entry.word.clone(),
+            is_known_alias: true,
+        });
     }
-    let candidate = normalized(&entry.word);
+    fuzzy_match(tokens, &entry.word).map(|said| HintVocabularyMatch {
+        said,
+        suggestion: entry.word.clone(),
+        is_known_alias: false,
+    })
+}
+
+fn alias_match(tokens: &[(&str, String)], aliases: &[String]) -> Option<String> {
+    aliases.iter().find_map(|alias| {
+        let norm = normalized(alias);
+        windows(tokens, word_count(&norm)).find_map(|(raw, window)| (window == norm).then_some(raw))
+    })
+}
+
+fn word_count(value: &str) -> usize {
+    value.split(' ').filter(|s| !s.is_empty()).count().max(1)
+}
+
+fn fuzzy_match(tokens: &[(&str, String)], word: &str) -> Option<String> {
+    let candidate = normalized(word);
     let no_space = candidate.replace(' ', "");
     let budget = match no_space.graphemes(true).count() {
         0..4 => 0,
         4..7 => 1,
         _ => 2,
     };
-    let token_count = entry
-        .word
-        .split(' ')
-        .filter(|s| !s.is_empty())
-        .count()
-        .max(1);
-    let mut best: Option<(String, usize)> = None;
-    for length in 1..=tokens.len().min(token_count + 3) {
-        for (raw, norm) in windows(tokens, length) {
-            let mut distance = levenshtein(&norm, &candidate);
-            if length > 1 && norm.replace(' ', "") == no_space {
-                distance = 0;
-            }
-            if (distance > 0 || length > 1)
-                && distance <= budget
-                && best
-                    .as_ref()
-                    .is_none_or(|(_, previous)| distance < *previous)
-            {
-                best = Some((raw, distance));
-            }
-        }
-    }
-    best.map(|(said, _)| HintVocabularyMatch {
-        said,
-        suggestion: entry.word.clone(),
-        is_known_alias: false,
-    })
+    (1..=tokens.len().min(word_count(word) + 3))
+        .flat_map(|length| {
+            let (candidate, no_space) = (&candidate, &no_space);
+            windows(tokens, length).filter_map(move |(raw, norm)| {
+                let distance = if length > 1 && norm.replace(' ', "") == *no_space {
+                    0
+                } else {
+                    levenshtein(&norm, candidate)
+                };
+                ((distance > 0 || length > 1) && distance <= budget).then_some((raw, distance))
+            })
+        })
+        .min_by_key(|(_, distance)| *distance)
+        .map(|(raw, _)| raw)
 }
 
 fn windows<'a>(

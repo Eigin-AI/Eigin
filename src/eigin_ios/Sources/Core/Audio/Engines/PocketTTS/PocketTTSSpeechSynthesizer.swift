@@ -241,19 +241,7 @@ final class PocketTTSSpeechSynthesizer: SpeechSynthesizing, @unchecked Sendable 
                 return
             }
 
-            self.session = session
-            sessionInputFinished = false
-            for text in queuedTexts {
-                utteranceTexts[nextUtteranceIndex] = text
-                nextUtteranceIndex += 1
-                session.enqueue(text)
-            }
-            queuedTexts.removeAll()
-            if finishWhenReady {
-                finishWhenReady = false
-                sessionInputFinished = true
-                session.finish()
-            }
+            enqueueQueuedText(on: session)
 
             var previousUtteranceIndex = -1
             var willSpeakFired: Set<Int> = []
@@ -273,23 +261,19 @@ final class PocketTTSSpeechSynthesizer: SpeechSynthesizing, @unchecked Sendable 
                         previousUtteranceIndex = uttIdx
                     }
 
-                    if !frame.samples.isEmpty, let converter,
-                       var resampled = Self.resample(frame.samples, using: converter)
-                    {
-                        dsp.process(&resampled)
-                        for chunk in fade.append(samples: resampled, utteranceIndex: uttIdx) {
-                            appendAndSchedule(chunk)
-                        }
-                    }
+                    scheduleFrame(
+                        frame,
+                        utteranceIndex: uttIdx,
+                        converter: converter,
+                        dsp: dsp,
+                        fade: fade
+                    )
                     if let pendingFinishText {
                         scheduleFinishMarker(for: pendingFinishText)
                     }
                     guard generationID == myID, !Task.isCancelled else { return }
-                    if !willSpeakFired.contains(uttIdx) {
-                        willSpeakFired.insert(uttIdx)
-                        if let text = utteranceTexts[uttIdx] {
-                            scheduleTextMarker(text: text, charCount: text.count)
-                        }
+                    if willSpeakFired.insert(uttIdx).inserted, let text = utteranceTexts[uttIdx] {
+                        scheduleTextMarker(text: text, charCount: text.count)
                     }
                 }
             } catch {
@@ -297,23 +281,64 @@ final class PocketTTSSpeechSynthesizer: SpeechSynthesizing, @unchecked Sendable 
             }
             guard generationID == myID, !Task.isCancelled else { return }
 
-            self.session = nil
-            for chunk in fade.flush() {
+            finishPlayback(fade: fade, finishedUtterances: finishedUtterances, generation: myID)
+        }
+    }
+
+    private func enqueueQueuedText(on session: any PocketTTSSession) {
+        self.session = session
+        sessionInputFinished = false
+        for text in queuedTexts {
+            utteranceTexts[nextUtteranceIndex] = text
+            nextUtteranceIndex += 1
+            session.enqueue(text)
+        }
+        queuedTexts.removeAll()
+        if finishWhenReady {
+            finishWhenReady = false
+            sessionInputFinished = true
+            session.finish()
+        }
+    }
+
+    private func scheduleFrame(
+        _ frame: PocketTTSFrame,
+        utteranceIndex uttIdx: Int,
+        converter: AVAudioConverter?,
+        dsp: SpeechDSPProcessor,
+        fade: SpeechFade
+    ) {
+        if !frame.samples.isEmpty, let converter,
+           var resampled = Self.resample(frame.samples, using: converter)
+        {
+            dsp.process(&resampled)
+            for chunk in fade.append(samples: resampled, utteranceIndex: uttIdx) {
                 appendAndSchedule(chunk)
             }
-            for frame in playbackBuffer?.flush() ?? [] {
-                if let buffer = Self.createBuffer(from: frame) {
-                    resumablePlayer?.schedule(buffer)
-                }
-            }
+        }
+    }
 
-            // Account for each session's text before allowing another session to start.
-            let unmatched = utteranceTexts.sorted { $0.key < $1.key }
-                .filter { !finishedUtterances.contains($0.key) }
-            for entry in unmatched {
-                guard generationID == myID, !Task.isCancelled else { return }
-                scheduleFinishMarker(for: entry.value)
+    private func finishPlayback(
+        fade: SpeechFade,
+        finishedUtterances: Set<Int>,
+        generation myID: Int
+    ) {
+        session = nil
+        for chunk in fade.flush() {
+            appendAndSchedule(chunk)
+        }
+        for frame in playbackBuffer?.flush() ?? [] {
+            if let buffer = Self.createBuffer(from: frame) {
+                resumablePlayer?.schedule(buffer)
             }
+        }
+
+        // Account for each session's text before allowing another session to start.
+        let unmatched = utteranceTexts.sorted { $0.key < $1.key }
+            .filter { !finishedUtterances.contains($0.key) }
+        for entry in unmatched {
+            guard generationID == myID, !Task.isCancelled else { return }
+            scheduleFinishMarker(for: entry.value)
         }
     }
 

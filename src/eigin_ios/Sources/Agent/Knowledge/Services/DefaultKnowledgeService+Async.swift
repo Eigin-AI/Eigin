@@ -20,17 +20,6 @@ extension DefaultKnowledgeService {
     }
 
     @concurrent
-    func getEntity(
-        type: String,
-        id: String,
-        spaceID: UUID?,
-        agentID: UUID?
-    ) async throws -> FirmEntity? {
-        try withTransaction { try getEntity(type: type, id: id, spaceID: spaceID, agentID: agentID)
-        }
-    }
-
-    @concurrent
     func listEntities(type: String, spaceID: UUID?, agentID: UUID?) async throws -> [String] {
         try withTransaction { try listEntities(type: type, spaceID: spaceID, agentID: agentID) }
     }
@@ -38,23 +27,6 @@ extension DefaultKnowledgeService {
     @concurrent
     func listSchemas(spaceID: UUID?, agentID: UUID?) async throws -> [String] {
         try withTransaction { try listSchemas(spaceID: spaceID, agentID: agentID) }
-    }
-
-    @concurrent
-    func getRelated(
-        type: String,
-        id: String,
-        direction: FirmDirection,
-        spaceID: UUID?,
-        agentID: UUID?
-    ) async throws -> [FirmEntity] {
-        try withTransaction { try getRelated(
-            type: type,
-            id: id,
-            direction: direction,
-            spaceID: spaceID,
-            agentID: agentID
-        ) }
     }
 
     @concurrent
@@ -69,16 +41,6 @@ extension DefaultKnowledgeService {
             spaceID: spaceID,
             agentID: agentID,
             chatID: chatID
-        ) }
-    }
-
-    @concurrent
-    func deleteEntity(type: String, id: String, spaceID: UUID?, agentID: UUID?) async throws {
-        try withTransaction { try deleteEntity(
-            type: type,
-            id: id,
-            spaceID: spaceID,
-            agentID: agentID
         ) }
     }
 
@@ -144,39 +106,9 @@ extension DefaultKnowledgeService {
     }
 
     @concurrent
-    func findEntitySource(
-        type: String,
-        id: String,
-        spaceID: UUID?,
-        agentID: UUID?
-    ) async throws -> String? {
-        try withTransaction { try findEntitySource(
-            type: type,
-            id: id,
-            spaceID: spaceID,
-            agentID: agentID
-        ) }
-    }
-
-    @concurrent
     func getSchema(entityType: String, spaceID: UUID?, agentID: UUID?) async throws -> FirmSchema? {
         try withTransaction { try getSchema(
             entityType: entityType,
-            spaceID: spaceID,
-            agentID: agentID
-        ) }
-    }
-
-    @concurrent
-    func getFirmSource(
-        type: String,
-        id: String,
-        spaceID: UUID?,
-        agentID: UUID?
-    ) async throws -> FirmSource? {
-        try withTransaction { try getFirmSource(
-            type: type,
-            id: id,
             spaceID: spaceID,
             agentID: agentID
         ) }

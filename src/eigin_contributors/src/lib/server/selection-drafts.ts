@@ -16,11 +16,7 @@ export function validateCopy(copy: ResultsCopy, complete = false): ResultsCopy {
   const result = {} as ResultsCopy;
   for (const { key, label, limit } of resultsFields) {
     const value = copy?.[key];
-    if (
-      typeof value !== "string" ||
-      value.length > limit ||
-      value.includes("\0")
-    )
+    if (!isPlainText(value, limit))
       throw new SelectionFailure(
         400,
         `${label} must be plain text of at most ${limit} characters.`,
@@ -33,6 +29,12 @@ export function validateCopy(copy: ResultsCopy, complete = false): ResultsCopy {
     result[key] = value;
   }
   return result;
+}
+
+function isPlainText(value: unknown, limit: number): value is string {
+  return (
+    typeof value === "string" && value.length <= limit && !value.includes("\0")
+  );
 }
 
 /** Read only the shared private draft and its edit version. */
@@ -69,10 +71,12 @@ export async function readDraft(
 export async function writeDraft(
   client: PoolClient,
   slug: string,
-  pair: Pair,
-  copy: ResultsCopy,
-  expected: string,
-  gitlabId: string,
+  {
+    pair,
+    copy,
+    expected,
+    gitlabId,
+  }: { pair: Pair; copy: ResultsCopy; expected: string; gitlabId: string },
 ) {
   const current = await readDraft(client, slug);
   if ((current?.version ?? "0") !== expected)
@@ -113,18 +117,23 @@ export async function requireDraft(
   version: string,
 ) {
   const draft = await readDraft(client, slug);
-  if (
-    !draft ||
-    draft.version !== version ||
-    draft.pair.selected.submissionId !== pair.selected.submissionId ||
-    draft.pair.selected.revisionId !== pair.selected.revisionId ||
-    draft.pair.runnerUp.submissionId !== pair.runnerUp.submissionId ||
-    draft.pair.runnerUp.revisionId !== pair.runnerUp.revisionId
-  )
+  if (!draft || !matchesPreview(draft, pair, version))
     throw new SelectionFailure(
       409,
       "The results draft changed. Open the saved draft and preview it again.",
     );
   validateCopy(draft.copy, true);
   return draft;
+}
+
+function matchesPreview(draft: ResultsDraft, pair: Pair, version: string) {
+  return (
+    draft.version === version &&
+    sameChoice(draft.pair.selected, pair.selected) &&
+    sameChoice(draft.pair.runnerUp, pair.runnerUp)
+  );
+}
+
+function sameChoice(a: Pair["selected"], b: Pair["selected"]) {
+  return a.submissionId === b.submissionId && a.revisionId === b.revisionId;
 }

@@ -60,13 +60,7 @@ export const load: PageServerLoad = async ({ locals, params, url }) => {
   }
   let summary: SelectionSummary | null = null;
   let message = "";
-  const resumeDraft =
-    !!draft &&
-    !url.searchParams.has("step") &&
-    !url.searchParams.has("selected") &&
-    !url.searchParams.has("runnerUp") &&
-    !url.searchParams.has("page");
-  if (!recorded && (url.searchParams.get("step") === "write" || resumeDraft)) {
+  if (!recorded && shouldResumeWriting(url.searchParams, !!draft)) {
     try {
       summary = await selection().summary(user, call.slug, pair(choices));
     } catch (e) {
@@ -86,6 +80,16 @@ export const load: PageServerLoad = async ({ locals, params, url }) => {
     hasDraft: !!draft,
   };
 };
+
+function shouldResumeWriting(params: URLSearchParams, hasDraft: boolean) {
+  if (params.get("step") === "write") return true;
+  return (
+    hasDraft &&
+    ["step", "selected", "runnerUp", "page"].every(
+      (field) => !params.has(field),
+    )
+  );
+}
 
 async function save(event: RequestEvent, preview: boolean) {
   const { locals, params, request, cookies } = event;

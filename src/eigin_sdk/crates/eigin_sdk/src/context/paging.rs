@@ -78,164 +78,226 @@ pub enum ContextPagingError {
 /// The host must supply valid tool pairing and protect provider-required groups.
 #[uniffi::export]
 pub fn page_context(input: ContextPagingInput) -> Result<ContextPagingResult, ContextPagingError> {
-    validate(&input)?;
-    let messages = &input.messages;
-    let mut start = input.previous.retained_start as usize;
-    let mut masks: BTreeSet<u64> = input
-        .previous
-        .masked_result_indices
-        .iter()
-        .copied()
-        .collect();
-    let turns: Vec<usize> = messages
-        .iter()
-        .enumerate()
-        .filter_map(|(i, m)| (i >= start && m.role == USER_ROLE).then_some(i))
-        .collect();
-    let newest = turns.last().copied().unwrap_or(messages.len());
-    let protected = |i: usize| {
-        i >= newest
-            || input
-                .protected_ranges
-                .iter()
-                .any(|r| r.start <= i as u64 && (i as u64) < r.end)
-    };
-    // Wide totals permit exact subtraction even when individual estimates saturate.
-    let mut costs: Vec<u128> = messages
-        .iter()
-        .enumerate()
-        .map(|(i, m)| {
-            if masks.contains(&(i as u64)) {
-                masked_cost(m) as u128
-            } else {
-                message_cost(m) as u128
-            }
-        })
-        .collect();
-    let mut tokens = input.fixed_input_tokens as u128 + costs[start..].iter().sum::<u128>();
-    if tokens > input.policy.trigger_tokens as u128 {
-        let recent_count = usize::try_from(input.policy.minimum_recent_turns).unwrap_or(usize::MAX);
-        let recent_start = turns
-            .get(turns.len().saturating_sub(1).saturating_sub(recent_count))
+    let mut page = ContextPage::new(&input)?;
+    let policy = &input.policy;
+    if page.tokens > policy.trigger_tokens as u128 {
+        let recent_start = page.recent_start(policy.minimum_recent_turns);
+        page.reduce_to(policy.target_tokens as u128, recent_start);
+        if page.tokens > policy.maximum_tokens as u128 {
+            page.reduce_to(policy.maximum_tokens as u128, page.newest());
+        }
+    }
+    page.finish()
+}
+
+struct ContextPage<'a> {
+    input: &'a ContextPagingInput,
+    start: usize,
+    masks: BTreeSet<u64>,
+    turns: Vec<usize>,
+    costs: Vec<u128>,
+    tokens: u128,
+}
+
+impl<'a> ContextPage<'a> {
+    fn new(input: &'a ContextPagingInput) -> Result<Self, ContextPagingError> {
+        let start = validate(input)?;
+        let turns = input.messages[start..]
+            .iter()
+            .enumerate()
+            .filter_map(|(offset, message)| (message.role == USER_ROLE).then_some(start + offset))
+            .collect();
+        let masks: BTreeSet<_> = input
+            .previous
+            .masked_result_indices
+            .iter()
             .copied()
-            .unwrap_or(newest);
-        // Prefer keeping the recent turns; relax that preference only to satisfy the hard limit.
-        for preserve_recent in [true, false] {
-            if !preserve_recent && tokens <= input.policy.maximum_tokens as u128 {
+            .collect();
+        // Wide totals permit exact subtraction even when individual estimates saturate.
+        let costs: Vec<_> = input
+            .messages
+            .iter()
+            .enumerate()
+            .map(|(i, message)| {
+                if masks.contains(&(i as u64)) {
+                    masked_cost(message) as u128
+                } else {
+                    message_cost(message) as u128
+                }
+            })
+            .collect();
+        let tokens = input.fixed_input_tokens as u128 + costs[start..].iter().sum::<u128>();
+        Ok(Self {
+            input,
+            start,
+            masks,
+            turns,
+            costs,
+            tokens,
+        })
+    }
+
+    fn newest(&self) -> usize {
+        self.turns
+            .last()
+            .copied()
+            .unwrap_or(self.input.messages.len())
+    }
+
+    fn recent_start(&self, minimum_recent_turns: u64) -> usize {
+        let recent_count = usize::try_from(minimum_recent_turns).unwrap_or(usize::MAX);
+        let index = self
+            .turns
+            .len()
+            .saturating_sub(1)
+            .saturating_sub(recent_count);
+        self.turns
+            .get(index)
+            .copied()
+            .unwrap_or_else(|| self.newest())
+    }
+
+    fn reduce_to(&mut self, goal: u128, boundary: usize) {
+        self.mask_results(goal, boundary);
+        self.evict_turns(goal, boundary);
+    }
+
+    fn mask_results(&mut self, goal: u128, boundary: usize) {
+        for i in self.start..boundary {
+            if self.tokens <= goal {
                 break;
             }
-            let goal = if preserve_recent {
-                input.policy.target_tokens
-            } else {
-                input.policy.maximum_tokens
-            } as u128;
-            let boundary = if preserve_recent {
-                recent_start
-            } else {
-                newest
-            };
-            for (i, message) in messages.iter().enumerate().take(boundary).skip(start) {
-                if tokens <= goal {
-                    break;
-                }
-                if message.role != TOOL_ROLE
-                    || protected(i)
-                    || message.has_reasoning_history
-                    || masks.contains(&(i as u64))
-                {
-                    continue;
-                }
-                let replacement_cost = masked_cost(message) as u128;
-                if replacement_cost < costs[i] {
-                    masks.insert(i as u64);
-                    tokens -= costs[i] - replacement_cost;
-                    costs[i] = replacement_cost;
-                }
+            let message = &self.input.messages[i];
+            if self.masks.contains(&(i as u64)) || !can_mask(self.input, self.newest(), i, message)
+            {
+                continue;
             }
-            for &next in &turns {
-                if tokens <= goal {
-                    break;
-                }
-                if next <= start || next > boundary {
-                    continue;
-                }
-                if (start..next).any(protected) {
-                    break;
-                }
-                tokens -= costs[start..next].iter().sum::<u128>();
-                start = next;
+            let replacement = masked_cost(message) as u128;
+            if replacement < self.costs[i] {
+                self.masks.insert(i as u64);
+                self.tokens -= self.costs[i] - replacement;
+                self.costs[i] = replacement;
             }
         }
     }
-    if tokens > input.policy.maximum_tokens as u128 {
-        return Err(ContextPagingError::ProtectedContentTooLarge);
+
+    fn evict_turns(&mut self, goal: u128, boundary: usize) {
+        for &next in &self.turns {
+            if self.tokens <= goal || next > boundary {
+                break;
+            }
+            if next <= self.start {
+                continue;
+            }
+            if (self.start..next).any(|i| is_protected(self.input, self.newest(), i)) {
+                break;
+            }
+            self.tokens -= self.costs[self.start..next].iter().sum::<u128>();
+            self.start = next;
+        }
     }
-    masks.retain(|i| *i >= start as u64);
-    let selection = ContextPageSelection {
-        retained_start: start as u64,
-        masked_result_indices: masks.into_iter().collect(),
-    };
-    Ok(ContextPagingResult {
-        changed: selection != input.previous,
-        selection,
-        estimated_tokens: tokens as i64,
-    })
+
+    fn finish(mut self) -> Result<ContextPagingResult, ContextPagingError> {
+        if self.tokens > self.input.policy.maximum_tokens as u128 {
+            return Err(ContextPagingError::ProtectedContentTooLarge);
+        }
+        self.masks.retain(|i| *i >= self.start as u64);
+        let selection = ContextPageSelection {
+            retained_start: self.start as u64,
+            masked_result_indices: self.masks.into_iter().collect(),
+        };
+        Ok(ContextPagingResult {
+            changed: selection != self.input.previous,
+            selection,
+            estimated_tokens: self.tokens as i64,
+        })
+    }
 }
 
 fn masked_cost(message: &ContextMessage) -> i64 {
     message_cost_with_content(message, OMITTED_TOOL_RESULT)
 }
 
-fn validate(input: &ContextPagingInput) -> Result<(), ContextPagingError> {
-    let invalid = ContextPagingError::InvalidInput;
-    let p = &input.policy;
-    if p.target_tokens <= 0
-        || p.target_tokens >= p.trigger_tokens
-        || p.trigger_tokens > p.maximum_tokens
-        || input.fixed_input_tokens < 0
-    {
-        return Err(invalid);
-    }
-    let messages = &input.messages;
+fn is_protected(input: &ContextPagingInput, newest: usize, index: usize) -> bool {
+    index >= newest
+        || input
+            .protected_ranges
+            .iter()
+            .any(|r| (r.start..r.end).contains(&(index as u64)))
+}
+
+fn can_mask(
+    input: &ContextPagingInput,
+    newest: usize,
+    index: usize,
+    message: &ContextMessage,
+) -> bool {
+    message.role == TOOL_ROLE
+        && !message.has_reasoning_history
+        && !is_protected(input, newest, index)
+}
+
+fn validate(input: &ContextPagingInput) -> Result<usize, ContextPagingError> {
     let start = usize::try_from(input.previous.retained_start)
         .map_err(|_| ContextPagingError::InvalidInput)?;
-    if start > messages.len()
-        || (!messages.is_empty() && (start == messages.len() || messages[start].role != USER_ROLE))
-    {
-        return Err(invalid);
+    let messages = &input.messages;
+    if !valid_budget(input) || !valid_start(messages, start) {
+        return Err(ContextPagingError::InvalidInput);
     }
-    if messages.iter().any(|m| {
-        !matches!(m.role.as_str(), USER_ROLE | ASSISTANT_ROLE | TOOL_ROLE)
-            || m.additional_input_tokens < 0
-    }) {
-        return Err(invalid);
+    if !messages.iter().all(valid_message) || !valid_protected_ranges(input, start) {
+        return Err(ContextPagingError::InvalidInput);
     }
-    for r in &input.protected_ranges {
-        if r.start >= r.end || r.end > messages.len() as u64 || r.start < start as u64 {
-            return Err(invalid);
-        }
+    if !valid_previous_masks(input, start) {
+        return Err(ContextPagingError::InvalidInput);
     }
-    let newest = messages
+    Ok(start)
+}
+
+fn valid_budget(input: &ContextPagingInput) -> bool {
+    let policy = &input.policy;
+    policy.target_tokens > 0
+        && policy.target_tokens < policy.trigger_tokens
+        && policy.trigger_tokens <= policy.maximum_tokens
+        && input.fixed_input_tokens >= 0
+}
+
+fn valid_start(messages: &[ContextMessage], start: usize) -> bool {
+    if messages.is_empty() {
+        return start == 0;
+    }
+    messages
+        .get(start)
+        .is_some_and(|message| message.role == USER_ROLE)
+}
+
+fn valid_message(message: &ContextMessage) -> bool {
+    matches!(
+        message.role.as_str(),
+        USER_ROLE | ASSISTANT_ROLE | TOOL_ROLE
+    ) && message.additional_input_tokens >= 0
+}
+
+fn valid_protected_ranges(input: &ContextPagingInput, start: usize) -> bool {
+    input.protected_ranges.iter().all(|range| {
+        range.start < range.end
+            && range.end <= input.messages.len() as u64
+            && range.start >= start as u64
+    })
+}
+
+fn valid_previous_masks(input: &ContextPagingInput, start: usize) -> bool {
+    let masks = &input.previous.masked_result_indices;
+    let newest = input
+        .messages
         .iter()
-        .rposition(|m| m.role == USER_ROLE)
-        .unwrap_or(messages.len());
-    let mut last = None;
-    for &i in &input.previous.masked_result_indices {
-        if i < start as u64 || i >= messages.len() as u64 || last.is_some_and(|last| i <= last) {
-            return Err(invalid);
-        }
-        let m = &messages[i as usize];
-        if m.role != TOOL_ROLE
-            || m.has_reasoning_history
-            || i >= newest as u64
-            || input
-                .protected_ranges
-                .iter()
-                .any(|r| r.start <= i && i < r.end)
-        {
-            return Err(invalid);
-        }
-        last = Some(i);
-    }
-    Ok(())
+        .rposition(|message| message.role == USER_ROLE)
+        .unwrap_or(input.messages.len());
+    masks.windows(2).all(|pair| pair[0] < pair[1])
+        && masks.iter().all(|&index| {
+            if !(start as u64..input.messages.len() as u64).contains(&index) {
+                return false;
+            }
+            let index = index as usize;
+            can_mask(input, newest, index, &input.messages[index])
+        })
 }

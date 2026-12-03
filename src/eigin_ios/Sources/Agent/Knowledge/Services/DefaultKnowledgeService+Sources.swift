@@ -34,6 +34,21 @@ extension DefaultKnowledgeService {
         .first { entityKey(for: $0.path) == targetKey }
     }
 
+    @concurrent
+    func getFirmSource(
+        type: String,
+        id: String,
+        spaceID: UUID?,
+        agentID: UUID?
+    ) async throws -> FirmSource? {
+        try withTransaction { try getFirmSource(
+            type: type,
+            id: id,
+            spaceID: spaceID,
+            agentID: agentID
+        ) }
+    }
+
     /// Returns recent saved entries using the same visibility and shadowing rules as retrieval.
     func recentSources(
         since: Date, agentID: UUID, accessPolicy: SpaceAccessPolicy, limit: Int

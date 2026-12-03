@@ -171,26 +171,13 @@ func linkSuggestions(
     agentID: UUID?,
     limit: Int = 5
 ) async -> [[String: Any]] {
-    var suggestions: [[String: Any]] = []
-    var seen = Set<String>()
-
-    // Always include existing actors (user, agent, etc.).
-    if let actorIDs = try? await knowledgeService.listEntities(
-        type: "actor", spaceID: spaceID, agentID: agentID
-    ) {
-        for actorID in actorIDs {
-            let qualifiedID = "actor.\(actorID)"
-            guard qualifiedID != entity.id else { continue }
-            guard let actor = try? await knowledgeService.getEntity(
-                type: "actor", id: actorID, spaceID: spaceID, agentID: agentID
-            ) else { continue }
-            suggestions.append([
-                "id": actor.id,
-                "summary": knowledgeSummary(for: actor),
-            ])
-            seen.insert(qualifiedID)
-        }
-    }
+    let actors = await actorLinkSuggestions(
+        excluding: entity.id,
+        knowledgeService: knowledgeService,
+        spaceID: spaceID,
+        agentID: agentID
+    )
+    var suggestions = actors.suggestions
 
     // Fill remaining slots with semantically similar entities.
     let remaining = limit - suggestions.count
@@ -215,7 +202,7 @@ func linkSuggestions(
 
     let filtered = KnowledgeSearchEngine.rank(
         scored.filter {
-            $0.qualifiedID != entity.id && !seen.contains($0.qualifiedID)
+            $0.qualifiedID != entity.id && !actors.seen.contains($0.qualifiedID)
         }, threshold: linkSuggestionMinScore.nextUp, limit: remaining
     )
 
@@ -229,14 +216,42 @@ func linkSuggestions(
     return suggestions
 }
 
+private func actorLinkSuggestions(
+    excluding entityID: String,
+    knowledgeService: any KnowledgeService,
+    spaceID: UUID?,
+    agentID: UUID?
+) async -> (suggestions: [[String: Any]], seen: Set<String>) {
+    var suggestions: [[String: Any]] = []
+    var seen = Set<String>()
+
+    // Always include existing actors (user, agent, etc.).
+    if let actorIDs = try? await knowledgeService.listEntities(
+        type: "actor", spaceID: spaceID, agentID: agentID
+    ) {
+        for actorID in actorIDs {
+            let qualifiedID = "actor.\(actorID)"
+            guard qualifiedID != entityID else { continue }
+            guard let actor = try? await knowledgeService.getEntity(
+                type: "actor", id: actorID, spaceID: spaceID, agentID: agentID
+            ) else { continue }
+            suggestions.append([
+                "id": actor.id,
+                "summary": knowledgeSummary(for: actor),
+            ])
+            seen.insert(qualifiedID)
+        }
+    }
+
+    return (suggestions, seen)
+}
+
 func formatKnowledgeFieldValue(_ value: FirmFieldValue) -> Any {
     switch value {
-    case .string(let v): return v
+    case .string(let v), .enum(let v), .entityReference(let v), .path(let v): return v
     case .integer(let v): return v
     case .float(let v): return v
     case .boolean(let v): return v
-    case .enum(let v): return v
-    case .entityReference(let id): return id
     case .fieldReference(let entityId, let fieldId): return "\(entityId).\(fieldId)"
     case .currency(let amount, let code): return "\(amount) \(code)"
     case .dateTime(let v):
@@ -244,7 +259,6 @@ func formatKnowledgeFieldValue(_ value: FirmFieldValue) -> Any {
             return LocalDateFormatter.string(from: date)
         }
         return v
-    case .path(let v): return v
     case .list(let items): return items.map { formatKnowledgeFieldValue($0) }
     }
 }

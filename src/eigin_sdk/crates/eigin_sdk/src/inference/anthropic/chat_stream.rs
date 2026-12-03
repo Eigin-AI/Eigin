@@ -1,5 +1,5 @@
 use super::super::{
-    streaming::{HttpFailurePolicy, InferenceStream, OpenFailureDelivery},
+    streaming::{HttpFailurePolicy, InferenceStream, OpenFailureDelivery, StreamPolicy},
     types::*,
 };
 use super::stream::StreamParser;
@@ -25,14 +25,16 @@ impl AnthropicStream {
                 request,
                 input.model,
                 parser,
-                "inference.anthropic",
-                HttpFailurePolicy {
-                    completed_line_character_limit: Some(500),
-                    body_limit: 2000,
-                    retain_partial_body: false,
-                    normalize: super::error::normalize,
+                StreamPolicy {
+                    category: "inference.anthropic",
+                    http_failure: HttpFailurePolicy {
+                        completed_line_character_limit: Some(500),
+                        body_limit: 2000,
+                        retain_partial_body: false,
+                        normalize: super::error::normalize,
+                    },
+                    open_failure_delivery: OpenFailureDelivery::Repeat,
                 },
-                OpenFailureDelivery::Repeat,
             ),
         })
     }

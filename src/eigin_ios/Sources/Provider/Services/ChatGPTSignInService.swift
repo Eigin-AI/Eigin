@@ -167,17 +167,19 @@ struct DefaultChatGPTSignInService: ChatGPTSignInService {
             throw ChatGPTSubscriptionError.failed("No authorization code received")
         }
 
-        let issuedClientID = items.first(where: { $0.name == "client_id" })?.value
-        if expectedClientID == nil, issuedClientID == nil {
-            // New registration without an issued ID is incomplete — do not
-            // exchange a code we cannot connect to a client.
+        let clientID = try callbackClientID(
+            issued: items.first(where: { $0.name == "client_id" })?.value,
+            expected: expectedClientID
+        )
+        return (code, clientID)
+    }
+
+    private func callbackClientID(issued: String?, expected: String?) throws -> String {
+        guard let clientID = issued ?? expected else {
             throw ChatGPTSubscriptionError.registrationIncomplete
         }
-        if let expected = expectedClientID, let issued = issuedClientID, issued != expected {
-            throw ChatGPTSubscriptionError.clientIDMismatch
-        }
-
-        return (code, issuedClientID ?? expectedClientID)
+        if let expected, clientID != expected { throw ChatGPTSubscriptionError.clientIDMismatch }
+        return clientID
     }
 
     private func acceptCallback(
@@ -231,6 +233,16 @@ struct DefaultChatGPTSignInService: ChatGPTSignInService {
         request.httpBody = components.percentEncodedQuery?.data(using: .utf8)
         let session = urlSession ?? self.urlSession
         let (data, response) = try await session.data(for: request)
+        try validateExchangeResponse(response, data: data)
+        return try await credential(
+            from: data,
+            clientID: clientID,
+            expectedNonce: expectedNonce,
+            session: session
+        )
+    }
+
+    private func validateExchangeResponse(_ response: URLResponse, data: Data) throws {
         guard let http = response as? HTTPURLResponse else {
             throw ChatGPTSubscriptionError
                 .tokenExchangeFailed("No response from the sign-in server.")
@@ -253,7 +265,14 @@ struct DefaultChatGPTSignInService: ChatGPTSignInService {
                 "Token exchange failed (HTTP \(http.statusCode)) \(detail.prefix(300))"
             )
         }
+    }
 
+    private func credential(
+        from data: Data,
+        clientID: String?,
+        expectedNonce: String,
+        session: URLSession
+    ) async throws -> ChatGPTCredential {
         let tokenResponse: TokenResponse
         do {
             tokenResponse = try JSONDecoder().decode(TokenResponse.self, from: data)

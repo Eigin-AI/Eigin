@@ -88,84 +88,10 @@ extension InitiativeScheduleError: LocalizedError {
         context.autosaveEnabled = false
         defer { context.rollback() }
         let intents = try context.fetch(FetchDescriptor<Intent>())
-        var agreements = try context.fetch(FetchDescriptor<IntentInitiative>())
-        var changedIDs = Set<UUID>()
-        var rescheduledIDs = Set<UUID>()
-        for change in changes {
-            guard let intent = intents.first(where: { $0.id == change.intentID }),
-                  intent.agentID == agentID, intent.spaceID == spaceID,
-                  intent.intentStatus == .active
-            else {
-                throw InitiativeError.inaccessibleIntent
-            }
-            guard let index = intent.schedules.firstIndex(where: { $0.id == change.scheduleID })
-            else {
-                throw InitiativeError.missingSchedule
-            }
-            guard !change.instructions.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
-                  !change.body.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
-                  change.body.count <= 200,
-                  change.instructions.count <= 4000 else { throw InitiativeError.invalidContent }
-            let prior = agreements
-                .first { $0.intentID == intent.id && $0.scheduleID == change.scheduleID }
-            let reservesNewTime = prior?.enabled != true || !NotificationSpacingSchedule.sameTiming(
-                intent.schedules[index], change.schedule ?? intent.schedules[index]
-            )
-            if let schedule = change.schedule {
-                guard schedule.id == change.scheduleID
-                else { throw InitiativeError.missingSchedule }
-                intent.schedules[index] = schedule
-                intent.updatedAt = .now
-            }
-            let agreement: IntentInitiative
-            if let existing = agreements
-                .first(where: { $0.intentID == intent.id && $0.scheduleID == change.scheduleID })
-            {
-                agreement = existing
-            } else {
-                agreement = IntentInitiative(
-                    intentID: intent.id,
-                    scheduleID: change.scheduleID,
-                    instructions: change.instructions,
-                    notificationBody: change.body
-                )
-                context.insert(agreement)
-                agreements.append(agreement)
-            }
-            guard changedIDs.insert(agreement.id).inserted
-            else { throw InitiativeScheduleError.duplicateInitiative }
-            if reservesNewTime { rescheduledIDs.insert(agreement.id) }
-            agreement.instructions = change.instructions
-            agreement.notificationBody = change.body
-            agreement.enabled = true
-            agreement.registrationStatus = "pending"
-            agreement.updatedAt = .now
-        }
-        for agreement in agreements where changedIDs.contains(agreement.id) {
-            guard let intent = intents.first(where: { $0.id == agreement.intentID }),
-                  let schedule = intent.schedules.first(where: { $0.id == agreement.scheduleID })
-            else { throw InitiativeError.missingSchedule }
-            _ = try InitiativeRecurrenceCompiler.compile(
-                [InitiativeSchedule(
-                    initiativeID: agreement.id,
-                    intentID: intent.id,
-                    agentID: intent.agentID,
-                    spaceID: intent.spaceID,
-                    schedule: schedule
-                )],
-                availableRequestCount: 7
-            )
-        }
-        let proposed = agreements.filter { rescheduledIDs.contains($0.id) }
-            .compactMap { agreement -> NotificationSpacingSchedule? in
-                guard let intent = intents.first(where: { $0.id == agreement.intentID }),
-                      let schedule = intent.schedules
-                      .first(where: { $0.id == agreement.scheduleID })
-                else { return nil }
-                return NotificationSpacingSchedule(id: agreement.id, timing: .recurring(schedule))
-            }
+        let scope = ApplyScope(agentID: agentID, spaceID: spaceID, context: context)
+        let staged = try stageChanges(changes, intents: intents, scope: scope)
         let spacingWarnings = try NotificationSpacingValidator(container: modelContainer).validate(
-            proposed: proposed, context: context
+            proposed: staged, context: context
         )
         do { try WaitingInitiativeStore.reconcile(context: context) }
         catch { throw InitiativeOperationFailure(underlying: error, changesState: .unknown) }
@@ -181,6 +107,127 @@ extension InitiativeScheduleError: LocalizedError {
                 warnings: spacingWarnings
             )
         } catch { throw InitiativeOperationFailure(underlying: error, changesState: .saved) }
+    }
+
+    private struct ApplyScope {
+        let agentID: UUID
+        let spaceID: UUID?
+        let context: ModelContext
+    }
+
+    private func stageChanges(
+        _ changes: [InitiativeChange],
+        intents: [Intent],
+        scope: ApplyScope
+    ) throws -> [NotificationSpacingSchedule] {
+        var agreements = try scope.context.fetch(FetchDescriptor<IntentInitiative>())
+        var changedIDs = Set<UUID>()
+        var rescheduledIDs = Set<UUID>()
+        for change in changes {
+            let intent = try editableIntent(for: change, intents: intents, scope: scope)
+            let (agreement, reservesNewTime) = try stageChange(
+                change,
+                on: intent,
+                agreements: &agreements,
+                context: scope.context
+            )
+            guard changedIDs.insert(agreement.id).inserted
+            else { throw InitiativeScheduleError.duplicateInitiative }
+            if reservesNewTime { rescheduledIDs.insert(agreement.id) }
+            updateAgreement(agreement, from: change)
+        }
+        try validateChangedSchedules(
+            agreements.filter { changedIDs.contains($0.id) },
+            intents: intents
+        )
+        return agreements.filter { rescheduledIDs.contains($0.id) }
+            .compactMap { agreement -> NotificationSpacingSchedule? in
+                guard let intent = intents.first(where: { $0.id == agreement.intentID }),
+                      let schedule = intent.schedules
+                      .first(where: { $0.id == agreement.scheduleID })
+                else { return nil }
+                return NotificationSpacingSchedule(id: agreement.id, timing: .recurring(schedule))
+            }
+    }
+
+    private func editableIntent(
+        for change: InitiativeChange,
+        intents: [Intent],
+        scope: ApplyScope
+    ) throws -> Intent {
+        guard let intent = intents.first(where: { $0.id == change.intentID }),
+              intent.agentID == scope.agentID, intent.spaceID == scope.spaceID,
+              intent.intentStatus == .active
+        else {
+            throw InitiativeError.inaccessibleIntent
+        }
+        return intent
+    }
+
+    private func stageChange(
+        _ change: InitiativeChange,
+        on intent: Intent,
+        agreements: inout [IntentInitiative],
+        context: ModelContext
+    ) throws -> (IntentInitiative, Bool) {
+        guard let index = intent.schedules.firstIndex(where: { $0.id == change.scheduleID })
+        else {
+            throw InitiativeError.missingSchedule
+        }
+        guard !change.instructions.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
+              !change.body.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
+              change.body.count <= 200,
+              change.instructions.count <= 4000 else { throw InitiativeError.invalidContent }
+        let prior = agreements
+            .first { $0.intentID == intent.id && $0.scheduleID == change.scheduleID }
+        let reservesNewTime = prior?.enabled != true || !NotificationSpacingSchedule.sameTiming(
+            intent.schedules[index], change.schedule ?? intent.schedules[index]
+        )
+        if let schedule = change.schedule {
+            guard schedule.id == change.scheduleID
+            else { throw InitiativeError.missingSchedule }
+            intent.schedules[index] = schedule
+            intent.updatedAt = .now
+        }
+        if let prior { return (prior, reservesNewTime) }
+        let agreement = IntentInitiative(
+            intentID: intent.id,
+            scheduleID: change.scheduleID,
+            instructions: change.instructions,
+            notificationBody: change.body
+        )
+        context.insert(agreement)
+        agreements.append(agreement)
+        return (agreement, reservesNewTime)
+    }
+
+    private func updateAgreement(_ agreement: IntentInitiative, from change: InitiativeChange) {
+        agreement.instructions = change.instructions
+        agreement.notificationBody = change.body
+        agreement.enabled = true
+        agreement.registrationStatus = "pending"
+        agreement.updatedAt = .now
+    }
+
+    private func validateChangedSchedules(
+        _ agreements: [IntentInitiative],
+        intents: [Intent]
+    ) throws {
+        for agreement in agreements {
+            guard let intent = intents.first(where: { $0.id == agreement.intentID }),
+                  let schedule = intent.schedules.first(where: { $0.id == agreement.scheduleID })
+            else { throw InitiativeError.missingSchedule }
+            _ = try InitiativeRecurrenceCompiler.compile(
+                [InitiativeSchedule(
+                    initiativeID: agreement.id,
+                    intentID: intent.id,
+                    agentID: intent.agentID,
+                    spaceID: intent.spaceID,
+                    schedule: schedule
+                )],
+                availableRequestCount: 7
+            )
+        }
     }
 
     func cancel(id: UUID, agentID: UUID, spaceID: UUID?) async throws {

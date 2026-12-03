@@ -155,11 +155,13 @@ fn reads_firm_license_from_the_pinned_repository_root() {
         fs::write(root.join("LICENSE"), text).unwrap();
         let entry = super::entry(
             root,
-            "Cargo",
-            "firm_core",
-            "0.5.0",
-            license,
-            "https://github.com/42futures/firm",
+            super::PackageInfo {
+                ecosystem: "Cargo",
+                name: "firm_core",
+                version: "0.5.0",
+                license,
+                repository: "https://github.com/42futures/firm",
+            },
             &root.join("firm_core"),
         )
         .unwrap();

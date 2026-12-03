@@ -129,12 +129,9 @@ impl Race {
         limit: u64,
         now: Duration,
     ) -> Vec<AttemptAction> {
-        use AttemptAction as A;
         use AttemptObservation as O;
-        // Even a cancelled opening hedge currently records its failure (#446).
-        if matches!(input, O::OpenFailed { id: HEDGE }) && self.hedge_opening {
-            self.hedge_opening = false;
-            return vec![A::RecordOpenFailure { id: HEDGE }];
+        if let Some(action) = self.open_failure(input) {
+            return vec![action];
         }
         if self.done {
             return vec![];
@@ -143,79 +140,114 @@ impl Race {
             O::Start {
                 hedge_delay_ms,
                 ceiling_ms,
-            } if !self.started => {
-                self.started = true;
-                self.next = HEDGE;
-                self.ceiling = Duration::from_millis(ceiling_ms.into());
-                self.ceiling_at = Some(now + self.ceiling);
-                self.hedge_at = hedge_delay_ms.map(|ms| now + Duration::from_millis(ms.into()));
-                vec![A::Open { id: PRIMARY }]
-            }
+            } => self.start(hedge_delay_ms, ceiling_ms, now),
             O::Cancel => {
                 self.done = true;
                 vec![]
             }
-            _ if !self.started => vec![],
-            O::Opened { id } if self.winner.is_none() => {
-                if id == HEDGE {
-                    self.hedge_opening = false;
-                    self.hedge_open = true;
-                } else if id != self.primary {
-                    return vec![];
-                } else if self.chasing {
-                    self.chasing = false;
-                }
-                vec![A::Forward { id }]
-            }
-            O::NoReplacement { id }
-                if self.winner.is_none() && self.chasing && self.primary == id =>
-            {
-                self.finish(id, false)
-            }
-            O::Event { id, kind, bytes } if self.active(id) => {
-                if self.winner.is_some() {
-                    return vec![A::Deliver];
-                }
-                if !kind.wins() {
-                    let total = &mut self.bytes[usize::from(id == HEDGE)];
-                    if bytes.max(1) > limit - *total {
-                        return vec![A::Overflow];
-                    }
-                    *total += bytes.max(1);
-                    return vec![A::Buffer];
-                }
-                self.winner = Some(id);
-                let mut work = vec![A::Win { id }];
-                if id != HEDGE && self.hedge_opening {
-                    work.push(A::CancelOpening { id: HEDGE });
-                }
-                if id == HEDGE || self.hedge_open {
-                    work.push(A::Lose {
-                        id: if id == HEDGE { self.primary } else { HEDGE },
-                    });
-                }
-                work.push(A::Deliver);
-                work
-            }
-            O::OpenFailed { id } | O::Ended { id } if self.active(id) => {
-                if self.winner.is_some() {
-                    return self.finish(id, false);
-                }
-                if id == HEDGE {
-                    self.hedge_dead = true;
-                    if self.primary_dead {
-                        return self.finish(self.primary, false);
-                    }
-                } else if !self.live_hedge() {
-                    return self.chase(false);
-                } else {
-                    self.primary_dead = true;
-                }
-                vec![]
-            }
+            observation if self.started => self.observe_attempt(observation, limit),
             _ => vec![],
         }
     }
+
+    fn observe_attempt(&mut self, input: AttemptObservation, limit: u64) -> Vec<AttemptAction> {
+        use AttemptObservation as O;
+        match input {
+            O::Opened { id } if self.winner.is_none() => self.opened(id),
+            O::NoReplacement { id } if self.can_replace(id) => self.finish(id, false),
+            O::Event { id, kind, bytes } if self.active(id) => match (self.winner, kind.wins()) {
+                (Some(_), _) => vec![AttemptAction::Deliver],
+                (None, true) => self.win(id),
+                (None, false) => self.buffer(id, bytes, limit),
+            },
+            O::OpenFailed { id } | O::Ended { id } if self.active(id) => self.ended(id),
+            _ => vec![],
+        }
+    }
+
+    fn open_failure(&mut self, input: AttemptObservation) -> Option<AttemptAction> {
+        // Even a cancelled opening hedge currently records its failure (#446).
+        if matches!(input, AttemptObservation::OpenFailed { id: HEDGE }) && self.hedge_opening {
+            self.hedge_opening = false;
+            Some(AttemptAction::RecordOpenFailure { id: HEDGE })
+        } else {
+            None
+        }
+    }
+
+    fn start(
+        &mut self,
+        hedge_delay_ms: Option<u32>,
+        ceiling_ms: u32,
+        now: Duration,
+    ) -> Vec<AttemptAction> {
+        if self.started {
+            return vec![];
+        }
+        self.started = true;
+        self.next = HEDGE;
+        self.ceiling = Duration::from_millis(ceiling_ms.into());
+        self.ceiling_at = Some(now + self.ceiling);
+        self.hedge_at = hedge_delay_ms.map(|ms| now + Duration::from_millis(ms.into()));
+        vec![AttemptAction::Open { id: PRIMARY }]
+    }
+
+    fn opened(&mut self, id: u64) -> Vec<AttemptAction> {
+        if id == HEDGE {
+            self.hedge_opening = false;
+            self.hedge_open = true;
+        } else if id == self.primary {
+            self.chasing = false;
+        } else {
+            return vec![];
+        }
+        vec![AttemptAction::Forward { id }]
+    }
+
+    fn buffer(&mut self, id: u64, bytes: u64, limit: u64) -> Vec<AttemptAction> {
+        let total = &mut self.bytes[usize::from(id == HEDGE)];
+        let bytes = bytes.max(1);
+        if bytes > limit - *total {
+            return vec![AttemptAction::Overflow];
+        }
+        *total += bytes;
+        vec![AttemptAction::Buffer]
+    }
+
+    fn win(&mut self, id: u64) -> Vec<AttemptAction> {
+        self.winner = Some(id);
+        let mut actions = vec![AttemptAction::Win { id }];
+        if id == HEDGE {
+            actions.push(AttemptAction::Lose { id: self.primary });
+        } else {
+            if self.hedge_opening {
+                actions.push(AttemptAction::CancelOpening { id: HEDGE });
+            }
+            if self.hedge_open {
+                actions.push(AttemptAction::Lose { id: HEDGE });
+            }
+        }
+        actions.push(AttemptAction::Deliver);
+        actions
+    }
+
+    fn ended(&mut self, id: u64) -> Vec<AttemptAction> {
+        if self.winner.is_some() {
+            return self.finish(id, false);
+        }
+        if id == HEDGE {
+            self.hedge_dead = true;
+            if self.primary_dead {
+                return self.finish(self.primary, false);
+            }
+        } else if !self.live_hedge() {
+            return self.chase(false);
+        } else {
+            self.primary_dead = true;
+        }
+        vec![]
+    }
+
     fn active(&self, id: u64) -> bool {
         self.winner.is_none_or(|w| w == id)
             && (id == HEDGE && self.live_hedge()
