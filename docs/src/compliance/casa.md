@@ -162,7 +162,7 @@ flowchart LR
     subgraph eigin["Eigin infrastructure"]
         relay["Eigin Relay"]
     end
-    subgraph third["Processors (EU)"]
+    subgraph third["Inference processors (Europe)"]
         prov["Hosted inference provider"]
     end
 
@@ -179,11 +179,11 @@ flowchart LR
 
 ### Onward transfer
 
-Forwarding Gmail content to an inference provider is a transfer of Google user data. Our inference providers are EU-based and bound by a DPA.
+Forwarding Gmail content to an inference provider is a transfer of Google user data. Relay inference runs in Europe with zero data retention.
 
 | Provider | Location | No retention | No training | No human review |
 |---|---|---|---|---|
-| [TensorX](https://tensorx.ai/dpa/) | Dublin, Helsinki | DPA §3.2 | DPA §3.2 | Ephemeral enclaves |
+| EUrouter and eligible model hosts | Europe | ZDR required | Training denied | Verify against host terms |
 | [Mistral](https://legal.mistral.ai/terms/data-processing-addendum) | France | Org-level ZDR | Follows from ZDR | See the [Trust Center](https://trust.mistral.ai/) |
 | [Corti](https://www.corti.ai/legal/terms-and-conditions) | Denmark | Terms: zero retention | Follows from zero retention | See the [trust center](https://app.drata.com/trust/9cc6d701-0c38-11ee-865f-029d78a187d9) |
 

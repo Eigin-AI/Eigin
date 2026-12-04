@@ -1,6 +1,6 @@
 //! Credit cost computation from upstream usage numbers.
 //!
-//! Rates are raw upstream cost anchored at 1 credit ≈ €0.01.
+//! Catalog rates set a fixed credit tariff for each token category.
 //! Margin and platform cut are applied in IAP tier pricing on the app side.
 
 use crate::inference::catalog::ModelConfig;
@@ -8,21 +8,31 @@ use crate::inference::usage::UsageBlock;
 
 /// Compute the cost in millicredits for a completed request.
 ///
-/// Cost = (non-cached input × input rate + cached input × cached rate
+/// Cost = (ordinary input × input rate + cache reads × read rate + cache writes × write rate
 ///         + output × output rate) / 1,000,000
 ///
 /// Rounded up to a minimum of 1 millicredit.
 pub fn compute_cost(usage: &UsageBlock, model: &ModelConfig) -> i64 {
-    let non_cached_input = usage.prompt_tokens.saturating_sub(usage.cached_tokens);
-    let cached_input = usage.cached_tokens;
-    let output = usage.completion_tokens;
-
-    let cost = non_cached_input * model.input_millicredits_per_1m_tokens
-        + cached_input * model.cached_input_millicredits_per_1m_tokens
-        + output * model.output_millicredits_per_1m_tokens;
-
-    // Divide by 1,000,000 (rates are per 1M tokens), round up, minimum 1.
-    cost.div_ceil(1_000_000).max(1) as i64
+    let reads = usage.cached_tokens.min(usage.prompt_tokens);
+    let remaining = usage.prompt_tokens - reads;
+    let writes = usage.cache_write_tokens.min(remaining);
+    let write_rate = model
+        .cache_write_millicredits_per_1m_tokens
+        .unwrap_or(model.input_millicredits_per_1m_tokens);
+    let parts = [
+        (remaining - writes, model.input_millicredits_per_1m_tokens),
+        (writes, write_rate),
+        (reads, model.cached_input_millicredits_per_1m_tokens),
+        (
+            usage.completion_tokens,
+            model.output_millicredits_per_1m_tokens,
+        ),
+    ];
+    let cost = parts
+        .into_iter()
+        .map(|(n, rate)| u128::from(n) * u128::from(rate))
+        .fold(0u128, u128::saturating_add);
+    cost.div_ceil(1_000_000).clamp(1, i64::MAX as u128) as i64
 }
 
 #[cfg(test)]
@@ -33,9 +43,11 @@ mod tests {
         ModelConfig {
             id: "test-model".into(),
             provider: "default".into(),
+            route: None,
             upstream_id: None,
             aliases: vec![],
             input_millicredits_per_1m_tokens: input,
+            cache_write_millicredits_per_1m_tokens: None,
             cached_input_millicredits_per_1m_tokens: cached,
             output_millicredits_per_1m_tokens: output,
         }
@@ -45,6 +57,7 @@ mod tests {
         UsageBlock {
             prompt_tokens: prompt,
             completion_tokens: completion,
+            cache_write_tokens: 0,
             cached_tokens: cached,
         }
     }

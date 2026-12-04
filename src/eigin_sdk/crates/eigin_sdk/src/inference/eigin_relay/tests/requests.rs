@@ -197,3 +197,44 @@ fn failed_exhaustion_update_stops_failover() {
     ));
     assert_eq!(transport.requests.lock().unwrap().len(), 1);
 }
+
+#[test]
+fn relay_claude_marks_system_prefix_and_latest_user_block() {
+    let (provider, _, transport) = setup(&[200]);
+    let mut turn = input();
+    turn.model = "anthropic/claude-sonnet-5-5".into();
+    turn.model_family = Some(InferenceModelFamily::Anthropic);
+    turn.prompt_cache_key = Some("chat-id".into());
+    turn.messages = [
+        ("system", "prefix"),
+        ("user", "first"),
+        ("assistant", "reply"),
+        ("user", "next"),
+    ]
+    .map(|(role, text)| InferenceMessage {
+        role: role.into(),
+        content: Some(text.into()),
+        ..Default::default()
+    })
+    .into();
+    turn.messages[3].images.push(InferenceImage {
+        mime_type: "image/jpeg".into(),
+        bytes: vec![1],
+    });
+    let stream = provider.stream(turn).unwrap();
+    block_on(stream.open()).unwrap();
+    let body: serde_json::Value =
+        serde_json::from_slice(&transport.requests.lock().unwrap()[0].body).unwrap();
+    let messages = &body["messages"];
+    for (index, text) in [(0, "prefix"), (3, "next")] {
+        assert_eq!(
+            messages[index]["content"][0],
+            serde_json::json!({"type":"text","text":text,"cache_control":{"type":"ephemeral"}})
+        );
+    }
+    assert_eq!(messages[1]["content"], "first");
+    assert_eq!(messages[2]["content"], "reply");
+    assert_eq!(messages[3]["content"][1]["type"], "image_url");
+    assert!(body.get("cache_control").is_none());
+    assert!(body.get("prompt_cache_key").is_none());
+}

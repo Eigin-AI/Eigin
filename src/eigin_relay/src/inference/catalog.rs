@@ -20,6 +20,15 @@ use crate::error::AppError;
 pub struct ProviderConfig {
     pub id: String,
     pub base_url: String,
+    #[serde(default)]
+    pub routes: HashMap<String, ProviderRoute>,
+}
+
+/// Server-owned fields for a named route.
+#[derive(Debug, Clone, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ProviderRoute {
+    pub fields: serde_json::Map<String, serde_json::Value>,
 }
 
 /// The full providers.toml structure.
@@ -57,10 +66,14 @@ pub struct ModelConfig {
     pub id: String,
     pub provider: String,
     pub upstream_id: Option<String>,
+    /// Named route from the selected provider configuration.
+    pub route: Option<String>,
     #[serde(default)]
     pub aliases: Vec<String>,
     pub input_millicredits_per_1m_tokens: u64,
     pub cached_input_millicredits_per_1m_tokens: u64,
+    /// Charge cache creation at the input rate when no distinct price is configured.
+    pub cache_write_millicredits_per_1m_tokens: Option<u64>,
     pub output_millicredits_per_1m_tokens: u64,
 }
 
@@ -167,9 +180,13 @@ pub async fn handle_list(
 ) -> Result<impl IntoResponse, AppError> {
     let mut data: Vec<ModelEntry> = state
         .canonical_models
-        .keys()
-        .map(|id| ModelEntry {
-            id: id.clone(),
+        .values()
+        .filter(|model| {
+            state.provider_clients.contains_key(&model.provider)
+                && state.provider_keys.contains_key(&model.provider)
+        })
+        .map(|model| ModelEntry {
+            id: model.id.clone(),
             object: "model",
             owned_by: "eigin",
         })
@@ -205,11 +222,12 @@ mod tests {
 
         assert!(!resolved.canonical_models.is_empty());
         for model in resolved.canonical_models.values() {
+            let provider = &providers[&model.provider];
             assert!(
-                providers.contains_key(&model.provider),
-                "model '{}' references undefined provider '{}'",
-                model.id,
-                model.provider
+                crate::inference::routes::RoutingStrategy::for_provider(&model.provider)
+                    .supports(model.route.as_deref(), &provider.routes),
+                "invalid route on {}",
+                model.id
             );
         }
     }

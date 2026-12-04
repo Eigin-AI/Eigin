@@ -39,6 +39,7 @@ impl UpstreamClient for FakeUpstream {
         &self,
         _body: Bytes,
         _api_key: &str,
+        _: Option<&str>,
     ) -> Result<UpstreamResponse, AppError> {
         use futures::stream;
         let chunk = Ok(Bytes::from(self.sse_body.clone()));
@@ -74,6 +75,7 @@ impl UpstreamClient for BufferUpstream {
         &self,
         _body: Bytes,
         _api_key: &str,
+        _: Option<&str>,
     ) -> Result<UpstreamResponse, AppError> {
         Ok(UpstreamResponse::Buffer(Bytes::from(self.body.clone())))
     }
@@ -111,6 +113,7 @@ impl UpstreamClient for CapturingUpstream {
         &self,
         body: Bytes,
         _api_key: &str,
+        _: Option<&str>,
     ) -> Result<UpstreamResponse, AppError> {
         *self.captured.lock().unwrap() = Some(body);
         use futures::stream;
@@ -174,6 +177,7 @@ impl UpstreamClient for SlowCountingUpstream {
         &self,
         _body: Bytes,
         _api_key: &str,
+        _: Option<&str>,
     ) -> Result<UpstreamResponse, AppError> {
         use futures::StreamExt;
         use std::sync::atomic::Ordering;
@@ -216,6 +220,7 @@ impl UpstreamClient for NoopUpstream {
         &self,
         _body: Bytes,
         _api_key: &str,
+        _: Option<&str>,
     ) -> Result<UpstreamResponse, AppError> {
         use futures::stream;
         Ok(UpstreamResponse::Stream(Box::new(stream::empty())))
@@ -263,6 +268,7 @@ impl UpstreamClient for SplitLineUpstream {
         &self,
         _body: Bytes,
         _api_key: &str,
+        _: Option<&str>,
     ) -> Result<UpstreamResponse, AppError> {
         use futures::StreamExt;
         use std::sync::atomic::Ordering as AtomicOrdering;

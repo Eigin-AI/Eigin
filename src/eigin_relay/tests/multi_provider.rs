@@ -35,6 +35,7 @@ impl UpstreamClient for TaggedUpstream {
         &self,
         body: Bytes,
         _api_key: &str,
+        _: Option<&str>,
     ) -> Result<UpstreamResponse, AppError> {
         // Capture the model ID from the forwarded body.
         let json: serde_json::Value = serde_json::from_slice(&body).unwrap_or_default();
@@ -65,9 +66,11 @@ fn model_with_aliases(id: &str, provider: &str, aliases: Vec<&str>) -> ModelConf
     ModelConfig {
         id: id.to_string(),
         provider: provider.to_string(),
+        route: None,
         upstream_id: None,
         aliases: aliases.iter().map(|s| s.to_string()).collect(),
         input_millicredits_per_1m_tokens: 1_000,
+        cache_write_millicredits_per_1m_tokens: None,
         cached_input_millicredits_per_1m_tokens: 0,
         output_millicredits_per_1m_tokens: 1_000,
     }
@@ -77,9 +80,11 @@ fn model_with_upstream(id: &str, provider: &str, upstream_id: &str) -> ModelConf
     ModelConfig {
         id: id.to_string(),
         provider: provider.to_string(),
+        route: None,
         upstream_id: Some(upstream_id.to_string()),
         aliases: vec![],
         input_millicredits_per_1m_tokens: 1_000,
+        cache_write_millicredits_per_1m_tokens: None,
         cached_input_millicredits_per_1m_tokens: 0,
         output_millicredits_per_1m_tokens: 1_000,
     }
@@ -313,7 +318,7 @@ async fn alias_routes_with_upstream_id_rewrite() {
 }
 
 #[tokio::test]
-async fn model_list_excludes_aliases() {
+async fn model_list_excludes_aliases_and_unconfigured_providers() {
     let state = make_state_with_providers().await;
     let app = router(state);
 
@@ -328,7 +333,7 @@ async fn model_list_excludes_aliases() {
     assert!(ids.contains(&"model-a".to_string()));
     assert!(ids.contains(&"model-b".to_string()));
     assert!(ids.contains(&"model-upstream".to_string()));
-    assert!(ids.contains(&"model-missing".to_string()));
+    assert!(!ids.contains(&"model-missing".to_string()));
 
     // Should NOT contain aliases.
     assert!(!ids.contains(&"model-b-alias".to_string()));
@@ -413,6 +418,25 @@ async fn reasoning_history_survives_model_rewrite() {
     assert_eq!(json["forwarded_messages"], messages);
 }
 
+#[tokio::test]
+async fn app_cache_marker_survives_upstream_model_rewrite() {
+    let app = router(make_state_with_providers().await);
+    let token = redeem(&app).await;
+    let messages = serde_json::json!([
+        {"role":"system", "content":[{"type":"text", "text":"stable prefix", "cache_control":{"type":"ephemeral"}}]},
+        {"role":"user", "content":"question"}
+    ]);
+    let (status, body) = chat_body(
+        &app,
+        &token,
+        serde_json::json!({"model":"model-upstream", "stream":true, "messages":messages}),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    let json: serde_json::Value = serde_json::from_str(&body).unwrap();
+    assert_eq!(json["forwarded_messages"], messages);
+}
+
 struct ReasoningStreamUpstream;
 
 #[async_trait::async_trait]
@@ -421,6 +445,7 @@ impl UpstreamClient for ReasoningStreamUpstream {
         &self,
         body: Bytes,
         _api_key: &str,
+        _: Option<&str>,
     ) -> Result<UpstreamResponse, AppError> {
         let json: serde_json::Value = serde_json::from_slice(&body).unwrap();
         assert_eq!(json["model"], "provider-internal-id-123");
@@ -522,7 +547,12 @@ struct ErroredStream;
 
 #[async_trait::async_trait]
 impl UpstreamClient for ErroredStream {
-    async fn chat_completions(&self, _: Bytes, _: &str) -> Result<UpstreamResponse, AppError> {
+    async fn chat_completions(
+        &self,
+        _: Bytes,
+        _: &str,
+        _: Option<&str>,
+    ) -> Result<UpstreamResponse, AppError> {
         Ok(UpstreamResponse::Stream(Box::new(futures::stream::iter([
             Err(AppError::Upstream("stream transport failed".into())),
         ]))))
@@ -567,7 +597,12 @@ struct ProbeCheckingUpstream(std::sync::atomic::AtomicUsize);
 
 #[async_trait::async_trait]
 impl UpstreamClient for ProbeCheckingUpstream {
-    async fn chat_completions(&self, body: Bytes, _: &str) -> Result<UpstreamResponse, AppError> {
+    async fn chat_completions(
+        &self,
+        body: Bytes,
+        _: &str,
+        _: Option<&str>,
+    ) -> Result<UpstreamResponse, AppError> {
         use std::sync::atomic::Ordering;
         let json: serde_json::Value = serde_json::from_slice(&body).unwrap();
         assert!((1..=1024).contains(&json["max_tokens"].as_u64().unwrap()));
@@ -642,7 +677,12 @@ struct RejectedUpstream(u16);
 
 #[async_trait::async_trait]
 impl UpstreamClient for RejectedUpstream {
-    async fn chat_completions(&self, _: Bytes, _: &str) -> Result<UpstreamResponse, AppError> {
+    async fn chat_completions(
+        &self,
+        _: Bytes,
+        _: &str,
+        _: Option<&str>,
+    ) -> Result<UpstreamResponse, AppError> {
         Err(AppError::UpstreamStatus(self.0))
     }
 }
@@ -696,4 +736,105 @@ async fn shared_health_distinguishes_provider_availability_from_bad_requests() {
                 .all(|sample| sample.ttft_ms.is_none() && sample.tps.is_none())
         );
     }
+}
+
+fn configure_route_fixture(settings: &mut eigin_relay::AppState) {
+    use eigin_relay::inference::catalog::ProvidersConfig;
+    use eigin_relay::inference::upstream::{ReqwestUpstreamClient, http_client};
+    let mut routes = ProvidersConfig::load("config/providers.toml")
+        .unwrap()
+        .into_map()
+        .remove("eurouter")
+        .unwrap()
+        .routes;
+    routes.get_mut("strict").unwrap().fields.clear();
+    let client =
+        ReqwestUpstreamClient::new(http_client(), "http://unused".into(), "eurouter".into())
+            .with_routes(routes);
+    settings
+        .provider_clients
+        .insert("eurouter".into(), Arc::new(client));
+    settings
+        .provider_keys
+        .insert("eurouter".into(), "test".into());
+}
+
+fn test_catalog() -> eigin_relay::inference::catalog::ResolvedCatalog {
+    eigin_relay::inference::catalog::ModelsConfig::load("config/models.toml")
+        .unwrap()
+        .into_resolved()
+        .unwrap()
+}
+
+#[tokio::test]
+async fn routed_models_require_provider_credentials() {
+    let mut state = make_state_with_providers().await;
+    let settings = Arc::get_mut(&mut state).unwrap();
+    configure_route_fixture(settings);
+    settings.provider_keys.remove("eurouter");
+    let mut catalog = test_catalog();
+    catalog.retain_available(&settings.provider_clients, &settings.provider_keys);
+    assert!(catalog.canonical_models.is_empty());
+    assert!(catalog.alias_map.is_empty());
+}
+
+#[tokio::test]
+async fn discovery_and_status_share_the_configured_catalog() {
+    use eigin_relay::model_status::{service::ModelStatusService, store::MemoryStatusStore};
+    let mut state = make_state_with_providers().await;
+    let settings = Arc::get_mut(&mut state).unwrap();
+    configure_route_fixture(settings);
+    let mut catalog = test_catalog();
+    let id = "anthropic/claude-sonnet-5-5";
+    catalog
+        .canonical_models
+        .get_mut("anthropic/claude-opus-5")
+        .unwrap()
+        .route = Some("typo".into());
+    let mut expected: Vec<_> = catalog
+        .canonical_models
+        .values()
+        .filter(|model| model.route.as_deref() == Some("general"))
+        .map(|model| model.id.clone())
+        .collect();
+    expected.sort();
+    catalog.retain_available(&settings.provider_clients, &settings.provider_keys);
+    assert_eq!(catalog.alias_map.get("claude-sonnet-5-5").unwrap(), id);
+    assert!(!catalog.alias_map.contains_key("glm-5.3"));
+    let (status, worker) = ModelStatusService::start(
+        Arc::new(MemoryStatusStore::default()),
+        catalog.canonical_models.keys().cloned().collect(),
+        Duration::from_secs(900),
+    );
+    settings.model_status = status;
+    settings.canonical_models = catalog.canonical_models;
+    settings.alias_map = catalog.alias_map;
+    let app = router(state);
+    let models = list_models(&app).await;
+    assert_eq!(listed_ids(&models["data"]), expected);
+    let req = Request::get("/v1/models/status")
+        .header("x-eigin-key", "relay-key")
+        .extension(axum::extract::ConnectInfo(std::net::SocketAddr::from((
+            [127, 0, 0, 1],
+            0,
+        ))))
+        .body(axum::body::Body::empty())
+        .unwrap();
+    let response = app.clone().oneshot(req).await.unwrap();
+    let json: serde_json::Value =
+        serde_json::from_slice(&to_bytes(response.into_body(), 8192).await.unwrap()).unwrap();
+    assert_eq!(listed_ids(&json["models"]), expected);
+    drop(app);
+    worker.await.unwrap();
+}
+
+fn listed_ids(entries: &serde_json::Value) -> Vec<String> {
+    let mut ids: Vec<_> = entries
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|entry| entry["id"].as_str().unwrap().to_owned())
+        .collect();
+    ids.sort();
+    ids
 }

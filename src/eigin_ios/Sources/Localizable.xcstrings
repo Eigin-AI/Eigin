@@ -12649,13 +12649,13 @@
         "da": {
           "stringUnit": {
             "state": "translated",
-            "value": "Via Eigin til Corti, TensorX eller Mistral. Samtaler gemmes aldrig. Se vores [privatlivspolitik](%@)."
+            "value": "Via Eigin til Corti, Mistral eller EUrouter. Samtaler gemmes aldrig. Se vores [privatlivspolitik](%@)."
           }
         },
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Via Eigin to Corti, TensorX or Mistral. Chats are never stored. See our [privacy policy](%@)."
+            "value": "Via Eigin to Corti, Mistral or EUrouter. Chats are never stored. See our [privacy policy](%@)."
           }
         }
       }
@@ -12972,13 +12972,13 @@
         "da": {
           "stringUnit": {
             "state": "translated",
-            "value": "Den nemme, private måde at bruge cloud AI på. Intet af det, du skriver, gemmes, og vi samarbejder kun med betroede europæiske udbydere."
+            "value": "Den nemme, private måde at bruge cloud AI på. Intet af det, du skriver, gemmes, og vi samarbejder kun med betroede udbydere i Europa."
           }
         },
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "The easy, private way to use cloud AI. Nothing you say is stored, and we work only with trusted European providers."
+            "value": "The easy, private way to use cloud AI. Nothing you say is stored, and we work only with trusted providers in Europe."
           }
         }
       }

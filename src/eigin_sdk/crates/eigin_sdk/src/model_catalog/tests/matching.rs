@@ -190,3 +190,21 @@ fn live_catalog_invariants() {
     let small = catalog(vec![], &[]).cost_terciles();
     assert_eq!((small.lower, small.upper), (1.0, 15.0));
 }
+
+#[test]
+fn relay_sonnet_offer_keeps_its_id_and_displays_the_exact_version() {
+    let c = ModelCatalog::default_catalog();
+    let offers = strings(&["anthropic/claude-sonnet-5-5"]);
+    assert_eq!(c.known_models(offers.clone()), offers);
+    assert_eq!(
+        c.lookup(offers[0].clone()).unwrap().entry.display_name,
+        "Claude Sonnet 5.5"
+    );
+    assert_eq!(
+        c.lookup("claude-sonnet-5".into())
+            .unwrap()
+            .entry
+            .display_name,
+        "Claude Sonnet 5"
+    );
+}

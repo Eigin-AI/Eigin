@@ -502,7 +502,7 @@ fn configure_inference() -> InferenceConfig {
 
     let models_config_path =
         env::var("MODELS_CONFIG_PATH").unwrap_or_else(|_| "config/models.toml".into());
-    let resolved_catalog = ModelsConfig::load(&models_config_path)
+    let mut resolved_catalog = ModelsConfig::load(&models_config_path)
         .and_then(|c| c.into_resolved())
         .unwrap_or_else(|e| {
             tracing::warn!("{e} — no models available");
@@ -513,6 +513,7 @@ fn configure_inference() -> InferenceConfig {
         });
 
     let (provider_clients, provider_keys) = configure_providers();
+    resolved_catalog.retain_available(&provider_clients, &provider_keys);
     if provider_clients.is_empty() {
         tracing::warn!("no upstream providers configured — inference routes will return 503");
     }
@@ -552,11 +553,14 @@ fn configure_providers() -> (
         };
         let id = provider.id;
         tracing::info!(provider_id = %id, base_url = %provider.base_url, "configured upstream provider");
-        let client = Arc::new(ReqwestUpstreamClient::new(
-            eigin_relay::inference::upstream::http_client(),
-            provider.base_url,
-            id.clone(),
-        )) as Arc<dyn UpstreamClient>;
+        let client = Arc::new(
+            ReqwestUpstreamClient::new(
+                eigin_relay::inference::upstream::http_client(),
+                provider.base_url,
+                id.clone(),
+            )
+            .with_routes(provider.routes),
+        ) as Arc<dyn UpstreamClient>;
         clients.insert(id.clone(), client);
         keys.insert(id, key);
     }

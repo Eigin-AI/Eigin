@@ -1,4 +1,43 @@
 [[models]]
+pattern = "claude-opus-5-5"
+display_name = "Claude Opus 5.5"
+family = "anthropic"
+context_window = 1000000
+max_output = 128000
+input_cost_per_million = 4.4
+output_cost_per_million = 22.0
+supports_tool_call = true
+supports_reasoning = true
+supports_vision = true
+is_recommended = false
+
+[[models]]
+pattern = "claude-opus-5"
+display_name = "Claude Opus 5"
+family = "anthropic"
+context_window = 1000000
+max_output = 128000
+input_cost_per_million = 5.5
+output_cost_per_million = 27.5
+supports_tool_call = true
+supports_reasoning = true
+supports_vision = true
+is_recommended = false
+
+[[models]]
+pattern = "claude-sonnet-5-5"
+display_name = "Claude Sonnet 5.5"
+family = "anthropic"
+context_window = 1000000
+max_output = 128000
+input_cost_per_million = 2.2
+output_cost_per_million = 11.0
+supports_tool_call = true
+supports_reasoning = true
+supports_vision = true
+is_recommended = true
+
+[[models]]
 pattern = "claude-sonnet-5"
 # Quality: manual assessment, 2026-11-29; competence and language rated separately.
 ranking = { competence = 75, language_assessments = [{ language = "english", score = 100 }, { language = "danish", score = 75 }] }

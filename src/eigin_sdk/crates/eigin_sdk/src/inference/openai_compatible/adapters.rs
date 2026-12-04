@@ -10,6 +10,7 @@ pub(super) enum Adapter {
     Gemini,
     Mistral { reasoning: bool },
     OpenRouterAnthropic,
+    RelayAnthropic,
 }
 
 impl Adapter {
@@ -30,6 +31,7 @@ impl Adapter {
             Some(InferenceModelFamily::Mistral) => Self::Mistral {
                 reasoning: input.is_relay,
             },
+            Some(InferenceModelFamily::Anthropic) if input.is_relay => Self::RelayAnthropic,
             Some(InferenceModelFamily::Anthropic) if base.contains(OPENROUTER_HOST) => {
                 Self::OpenRouterAnthropic
             }

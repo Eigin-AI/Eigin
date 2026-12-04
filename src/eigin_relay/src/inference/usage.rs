@@ -19,6 +19,8 @@ pub struct UsageBlock {
     pub completion_tokens: u64,
     /// The number of prompt tokens served from cache.
     pub cached_tokens: u64,
+    /// Prompt tokens written to the upstream prefix cache.
+    pub cache_write_tokens: u64,
 }
 
 /// Internal deserialization types — not exported.
@@ -32,6 +34,7 @@ struct RawUsage {
 #[derive(Deserialize)]
 struct RawPromptDetails {
     cached_tokens: Option<u64>,
+    cache_write_tokens: Option<u64>,
 }
 
 #[derive(Deserialize)]
@@ -63,8 +66,14 @@ fn parse_usage_json(json: &str) -> Option<UsageBlock> {
     Some(UsageBlock {
         prompt_tokens: usage.prompt_tokens.unwrap_or(0),
         completion_tokens: usage.completion_tokens.unwrap_or(0),
+        cache_write_tokens: usage
+            .prompt_tokens_details
+            .as_ref()
+            .and_then(|d| d.cache_write_tokens)
+            .unwrap_or(0),
         cached_tokens: usage
             .prompt_tokens_details
+            .as_ref()
             .and_then(|d| d.cached_tokens)
             .unwrap_or(0),
     })

@@ -76,7 +76,10 @@ pub async fn observe(
         "max_tokens": 1024
     })).expect("fixed probe request"));
     let probe = async {
-        match client.chat_completions(request, key).await {
+        match client
+            .chat_completions(request, key, model.route.as_deref())
+            .await
+        {
             Ok(UpstreamResponse::Stream(mut stream)) => {
                 let mut measurement = StreamMeasurement::default();
                 while let Some(chunk) = stream.next().await {

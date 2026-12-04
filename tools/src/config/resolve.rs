@@ -274,17 +274,17 @@ mod tests {
     #[test]
     fn matching_extracts_names_between_prefix_and_suffix() {
         let s = secrets(&[
-            ("PROVIDER_TENSORX_API_KEY_STAGING", "a"),
+            ("PROVIDER_EUROUTER_API_KEY_STAGING", "a"),
             ("PROVIDER_MISTRAL_API_KEY_STAGING", "b"),
-            ("PROVIDER_TENSORX_API_KEY_PRODUCTION", "c"),
+            ("PROVIDER_EUROUTER_API_KEY_PRODUCTION", "c"),
             ("STAAN_API_KEY_STAGING", "d"),
         ]);
         let found = s.matching("PROVIDER_", "_API_KEY_STAGING");
         assert_eq!(
             found,
             vec![
-                ("MISTRAL".to_string(), "b".to_string()),
-                ("TENSORX".to_string(), "a".to_string())
+                ("EUROUTER".to_string(), "a".to_string()),
+                ("MISTRAL".to_string(), "b".to_string())
             ]
         );
     }

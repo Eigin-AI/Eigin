@@ -1,10 +1,10 @@
 fact eigin_relay_models {
     name = "Relay Models"
-    claim = "Eigin Relay serves European models with zero data retention, primarily using Corti: Danish AI inference with clinical-grade security running on the Gefion supercomputer in Copenhagen. The relay also provides additional models from Mistral in France and TensorX in Ireland."
+    claim = "Eigin Relay offers cloud AI hosted in Europe with zero data retention. Users can choose open-weight models hosted by European-owned providers such as Corti and Mistral, or Claude and GPT via EUrouter. Neither option allows training on chats."
     source = enum"stated"
     describes = [thing.eigin]
     relates_to = [fact.eigin_relay, fact.eigin_relay_credits, fact.eigin_is_private_ai]
-    tags = ["relay", "models", "corti", "gefion", "copenhagen", "denmark", "danish", "default", "preferred", "european", "mistral", "france", "tensorx", "ireland", "open models", "zero data retention", "inference", "upstream"]
+    tags = ["relay", "models", "corti", "gefion", "copenhagen", "denmark", "danish", "default", "preferred", "european", "mistral", "france", "eurouter", "claude", "gpt", "glm", "kimi", "open models", "zero data retention", "inference", "upstream"]
     created_at = 2026-10-07
-    last_verified = 2026-10-08
+    last_verified = 2026-12-04
 }

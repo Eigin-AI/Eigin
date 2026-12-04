@@ -3,7 +3,7 @@ import type { DocumentContent } from "../types";
 const content: DocumentContent = {
   title: "Terms of Service",
   description: "The terms that apply when you use Eigin.",
-  updated: "Last updated: 21 October 2026",
+  updated: "Last updated: 4 December 2026",
   introduction: [
     {
       html: `<p>These terms cover the Eigin app, the Eigin Relay, and related services, provided by <strong>Eigin ApS</strong>, CVR 46428765, Denmark.</p>`,
@@ -70,7 +70,7 @@ const content: DocumentContent = {
       id: "third-parties",
       title: "6. Third parties",
       html: `<ul>
-        <li>The Relay relies on Corti (Denmark), TensorX (Ireland, Finland), Mistral (France), Staan (France), and Scaleway (EU).</li>
+        <li>The Relay relies on Corti, Mistral, EUrouter, Staan, and Scaleway.</li>
         <li>Purchases are handled by your app store.</li>
         <li>AI providers, accounts, or tools you connect yourself are your relationship with them, under their terms.</li>
         <li>We are not responsible for third-party services.</li>

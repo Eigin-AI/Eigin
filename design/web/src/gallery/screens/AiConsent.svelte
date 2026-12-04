@@ -45,7 +45,7 @@
     <Row title="Where it goes" icon="functional/globe" accessory="none">
       {#snippet descriptionContent()}
         {#if recipient === "relay"}
-          Via Eigin to Corti, TensorX or Mistral. Chats are never stored. See our
+          Via Eigin to Corti, Mistral or EUrouter. Chats are never stored. See our
           <a class="policy" href="https://www.eigin.ai/privacy/">privacy policy</a>.
         {:else if policyURL}
           Straight to {name}, under its
