@@ -116,7 +116,7 @@ Record kept under Art. 30(1). Controller: Eigin ApS, CVR 46428765, Denmark, hell
 |---|---|---|---|
 | Tally | Hosted early access form | Belgium; form storage in Europe | [DPA](https://tally.so/help/data-processing-agreement), owner acceptance confirmed 2026-10-28 |
 | Scaleway | Hosting: containers, database, object storage, logs; transactional call-email delivery | EU | [DPA](https://www.scaleway.com/en/contracts/) |
-| TensorX | Hosted inference | Ireland, Finland | [DPA](https://tensorx.ai/dpa/), no retention, no training |
+| EUrouter and eligible model hosts | Hosted inference | Europe | Zero retention and no training required; verify terms for eligible hosts |
 | Mistral | Hosted inference | France | [DPA](https://legal.mistral.ai/terms/data-processing-addendum), zero data retention |
 | Corti | Hosted inference | Denmark | [Terms](https://www.corti.ai/legal/terms-and-conditions), DPA via [trust center](https://app.drata.com/trust/9cc6d701-0c38-11ee-865f-029d78a187d9), zero data retention |
 | Staan | Web search | France | [Privacy policy](https://staan.ai/privacy-policy). Zero data retention requested, not yet confirmed; DPO at dpo@qwant.com |

@@ -74,6 +74,7 @@ pub fn estimate_usage(body: &Value) -> Option<UsageBlock> {
     Some(UsageBlock {
         prompt_tokens,
         completion_tokens: ESTIMATED_OUTPUT_TOKENS,
+        cache_write_tokens: 0,
         cached_tokens: 0,
     })
 }

@@ -1,4 +1,43 @@
 [[models]]
+pattern = "gpt-6.2-astra"
+display_name = "GPT-6.2 Astra"
+family = "openai"
+context_window = 1050000
+max_output = 128000
+input_cost_per_million = 9.6
+output_cost_per_million = 48.0
+supports_tool_call = true
+supports_reasoning = true
+supports_vision = true
+is_recommended = false
+
+[[models]]
+pattern = "gpt-6.2-sol"
+display_name = "GPT-6.2 Sol"
+family = "openai"
+context_window = 1050000
+max_output = 128000
+input_cost_per_million = 2.4
+output_cost_per_million = 12.0
+supports_tool_call = true
+supports_reasoning = true
+supports_vision = true
+is_recommended = false
+
+[[models]]
+pattern = "gpt-6-luna"
+display_name = "GPT-6 Luna"
+family = "openai"
+context_window = 1050000
+max_output = 128000
+input_cost_per_million = 0.12
+output_cost_per_million = 0.6
+supports_tool_call = true
+supports_reasoning = true
+supports_vision = true
+is_recommended = false
+
+[[models]]
 pattern = "gpt-6-astra"
 # Quality: manual assessment, 2026-11-30; competence and language rated separately.
 ranking = { competence = 100, language_assessments = [{ language = "english", score = 100 }, { language = "danish", score = 100 }] }

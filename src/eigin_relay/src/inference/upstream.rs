@@ -29,6 +29,7 @@ pub fn http_client() -> reqwest::Client {
 /// short durations without waiting on the production constants.
 fn build_client(connect_timeout: Duration, read_timeout: Duration) -> reqwest::Client {
     reqwest::Client::builder()
+        .redirect(reqwest::redirect::Policy::none())
         .connect_timeout(connect_timeout)
         .read_timeout(read_timeout)
         .build()
@@ -41,15 +42,21 @@ pub type BoxStream = Box<dyn Stream<Item = Result<Bytes, AppError>> + Send + Unp
 /// Upstream inference client.
 #[async_trait]
 pub trait UpstreamClient: Send + Sync {
+    /// Whether this client can enforce the catalog route.
+    fn supports_route(&self, route: Option<&str>) -> bool {
+        route.is_none()
+    }
+
     /// Send a chat completions request body to the upstream,
     /// returning either a streaming body or a complete JSON buffer.
     ///
     /// `body` is the raw JSON bytes to POST (with `stream_options` injected).
-    /// `is_stream` tells us which content-type to expect.
+    /// `route` comes from the resolved model catalog entry.
     async fn chat_completions(
         &self,
         body: Bytes,
         api_key: &str,
+        route: Option<&str>,
     ) -> Result<UpstreamResponse, AppError>;
 }
 
@@ -65,27 +72,12 @@ pub struct ReqwestUpstreamClient {
     client: reqwest::Client,
     base_url: String,
     provider_id: String,
+    routes: std::collections::HashMap<String, super::catalog::ProviderRoute>,
 }
 
 impl ReqwestUpstreamClient {
-    pub fn new(client: reqwest::Client, base_url: String, provider_id: String) -> Self {
-        Self {
-            client,
-            base_url,
-            provider_id,
-        }
-    }
-}
-
-#[async_trait]
-impl UpstreamClient for ReqwestUpstreamClient {
-    async fn chat_completions(
-        &self,
-        body: Bytes,
-        api_key: &str,
-    ) -> Result<UpstreamResponse, AppError> {
+    fn chat_url(&self) -> Result<String, AppError> {
         let base_url = self.base_url.trim().trim_end_matches('/');
-        let api_key = api_key.trim();
 
         if base_url.is_empty() {
             tracing::error!("UPSTREAM_API_URL is empty");
@@ -100,7 +92,49 @@ impl UpstreamClient for ReqwestUpstreamClient {
             ));
         }
 
-        let url = format!("{base_url}/chat/completions");
+        Ok(format!("{base_url}/chat/completions"))
+    }
+
+    /// Require named routes and apply their configured request fields.
+    pub fn with_routes(
+        mut self,
+        routes: std::collections::HashMap<String, super::catalog::ProviderRoute>,
+    ) -> Self {
+        self.routes = routes;
+        self
+    }
+
+    pub fn new(client: reqwest::Client, base_url: String, provider_id: String) -> Self {
+        Self {
+            client,
+            base_url,
+            provider_id,
+            routes: Default::default(),
+        }
+    }
+}
+
+#[async_trait]
+impl UpstreamClient for ReqwestUpstreamClient {
+    fn supports_route(&self, route: Option<&str>) -> bool {
+        super::routes::RoutingStrategy::for_provider(&self.provider_id)
+            .supports(route, &self.routes)
+    }
+
+    async fn chat_completions(
+        &self,
+        body: Bytes,
+        api_key: &str,
+        route: Option<&str>,
+    ) -> Result<UpstreamResponse, AppError> {
+        let url = self.chat_url()?;
+        let api_key = api_key.trim();
+        if !self.supports_route(route) {
+            return Err(AppError::ServiceUnavailable(
+                "invalid provider route".into(),
+            ));
+        }
+        let body = super::routes::apply(body, route, &self.routes)?;
 
         let response = self
             .client
@@ -174,14 +208,16 @@ mod tests {
 
     #[tokio::test]
     async fn empty_url_is_service_unavailable() {
-        let result = client("   ").chat_completions(Bytes::new(), "key").await;
+        let result = client("   ")
+            .chat_completions(Bytes::new(), "key", None)
+            .await;
         assert!(matches!(result, Err(AppError::ServiceUnavailable(_))));
     }
 
     #[tokio::test]
     async fn url_without_scheme_is_service_unavailable() {
         let result = client("api.invalid.example/v1")
-            .chat_completions(Bytes::new(), "key")
+            .chat_completions(Bytes::new(), "key", None)
             .await;
         assert!(matches!(result, Err(AppError::ServiceUnavailable(_))));
     }
@@ -216,7 +252,7 @@ mod tests {
         // forever. This makes that regression a fast, clear failure instead.
         let result = tokio::time::timeout(
             Duration::from_secs(5),
-            stalling_client.chat_completions(Bytes::from_static(b"{}"), "key"),
+            stalling_client.chat_completions(Bytes::from_static(b"{}"), "key", None),
         )
         .await
         .expect("request should hit the read timeout, not hang");

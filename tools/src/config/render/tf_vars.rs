@@ -121,11 +121,14 @@ mod tests {
     #[test]
     fn extracts_and_lowercases_provider_names() {
         let r = resolved(&[
-            ("PROVIDER_TENSORX_API_KEY_STAGING", "tensorx-key"),
+            ("PROVIDER_EUROUTER_API_KEY_STAGING", "eurouter-key"),
             ("PROVIDER_MISTRAL_API_KEY_STAGING", "mistral-key"),
         ]);
         let keys = provider_api_keys(&r, Env::Staging);
-        assert_eq!(keys.get("tensorx").map(String::as_str), Some("tensorx-key"));
+        assert_eq!(
+            keys.get("eurouter").map(String::as_str),
+            Some("eurouter-key")
+        );
         assert_eq!(keys.get("mistral").map(String::as_str), Some("mistral-key"));
         assert_eq!(keys.len(), 2);
     }
@@ -133,12 +136,12 @@ mod tests {
     #[test]
     fn ignores_other_environments_and_non_provider_keys() {
         let r = resolved(&[
-            ("PROVIDER_TENSORX_API_KEY_STAGING", "stg"),
-            ("PROVIDER_TENSORX_API_KEY_PRODUCTION", "prod"),
+            ("PROVIDER_EUROUTER_API_KEY_STAGING", "stg"),
+            ("PROVIDER_EUROUTER_API_KEY_PRODUCTION", "prod"),
             ("STAAN_API_KEY_STAGING", "staan"),
         ]);
         let keys = provider_api_keys(&r, Env::Staging);
-        assert_eq!(keys.get("tensorx").map(String::as_str), Some("stg"));
+        assert_eq!(keys.get("eurouter").map(String::as_str), Some("stg"));
         assert_eq!(keys.len(), 1);
     }
 

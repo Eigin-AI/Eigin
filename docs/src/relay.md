@@ -10,10 +10,12 @@ Web search queries go to the relay, which forwards them to [Staan](https://staan
 
 The relay forwards inference to vetted upstream providers, so users can run capable models without their own key. Prompt and response content is never logged or stored; the relay reads only the token counts it needs to compute cost.
 
+Choose open-weight models hosted by European-owned providers, or Claude and GPT from US companies. Both options process chats in Europe with zero data retention.
+
 Inference is gated by credits, tied to a purchase or grant rather than an identity:
 
 - Users buy non-expiring credit packs via IAP, or receive a direct grant. Either creates a wallet identified by a hash of the transaction, not the person.
-- A request is admitted when the wallet has balance. Credits are debited after completion, based on actual upstream token usage. Roughly 1 credit buys €0.01 of inference at upstream cost. Credit packs are priced at their credit value, plus the store's platform fee and our margin.
+- A request is admitted when the wallet has balance. Credits are debited after completion, based on actual upstream token usage. One credit buys roughly €0.01 of inference. Routed models use fixed rates based on median published upstream prices, with cache reads billed separately. Credit packs are priced at their credit value, plus the store's platform fee and our margin.
 
 ## Model health
 

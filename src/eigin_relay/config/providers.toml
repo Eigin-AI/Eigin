@@ -2,7 +2,7 @@
 # API keys are injected at runtime via PROVIDER_<ID>_API_KEY environment variables.
 #
 # Example:
-#   PROVIDER_TENSORX_API_KEY=sk-...
+#   PROVIDER_EUROUTER_API_KEY=sk-...
 #   PROVIDER_MISTRAL_API_KEY=sk-...
 
 [[providers]]
@@ -10,9 +10,15 @@ id = "mistral"
 base_url = "https://api.mistral.ai/v1"
 
 [[providers]]
-id = "tensorx"
-base_url = "https://api.tensorx.ai/v1"
-
-[[providers]]
 id = "corti"
 base_url = "https://ai.eu.corti.app/v1"
+
+[[providers]]
+id = "eurouter"
+base_url = "https://api.eurouter.ai/api/v1"
+
+[providers.routes.general]
+fields = { rule_id = "b8368406-e279-4eae-a810-dad931fa474f", provider = { data_collection = "deny" } }
+
+[providers.routes.strict]
+fields = { rule_id = "f1dd1a17-2a0d-4eff-bdf9-a178af33adb2", provider = { data_collection = "deny" } }

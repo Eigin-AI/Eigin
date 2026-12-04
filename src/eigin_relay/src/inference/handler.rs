@@ -70,7 +70,10 @@ pub async fn handle(
     // Forward to upstream. A failure here sends nothing to the client, so the
     // reservation is refunded in full — we never charge for an unserved request.
     let started = Instant::now();
-    let upstream_response = match client.chat_completions(forwarded_body, api_key).await {
+    let upstream_response = match client
+        .chat_completions(forwarded_body, api_key, reservation.model.route.as_deref())
+        .await
+    {
         Ok(resp) => resp,
         Err(e) => {
             let outcome = match &e {

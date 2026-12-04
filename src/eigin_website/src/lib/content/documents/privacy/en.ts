@@ -3,7 +3,7 @@ import type { DocumentContent } from "../types";
 const content: DocumentContent = {
   title: "Privacy Policy",
   description: "How Eigin handles your data. Which is, as little as possible.",
-  updated: "Last updated: 28 October 2026",
+  updated: "Last updated: 4 December 2026",
   introduction: [
     {
       html: `<p>The Eigin app keeps your data on your device. We aim to know as little about you as possible.</p>`,
@@ -49,7 +49,7 @@ const content: DocumentContent = {
       title: "4. The Eigin Relay",
       html: `<p>The Relay gives you hosted AI, web search, and inference credits.</p>
 <ul>
-        <li><strong>Prompts</strong> are passed unread to Corti (Denmark), TensorX (Ireland, Finland) or Mistral (France), depending on the model, with zero data retention.</li>
+        <li><strong>Prompts</strong> go to Corti, Mistral, or EUrouter and its selected model host. Chats are processed in Europe with zero data retention and are not used for training.</li>
         <li><strong>Search queries</strong> are passed to Staan (France).</li>
         <li><strong>Credits</strong> are tied to your purchase, not to you. We don't store your name, email, or device ID.</li>
         <li><strong>Your IP address</strong> is used to prevent abuse. It is stored temporarily and may appear in our hosting provider's logs.</li>
