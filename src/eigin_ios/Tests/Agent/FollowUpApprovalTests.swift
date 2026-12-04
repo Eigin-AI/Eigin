@@ -66,10 +66,11 @@ struct FollowUpApprovalTests {
             chatGrants: [],
             canPromptUser: true
         )
-        let loop = AgenticChatLoop(isBootstrap: false, permissionPolicy: policy)
+        let loop = ChatTurnPresentation(permissionPolicy: policy)
         var finished = false
         let task = Task { @MainActor in
-            let result = try await loop.run(
+            let result = try await ChatTurnHost.run(
+                presenting: loop,
                 messages: [ChatMessage(role: "user", content: "Notify me in an hour")],
                 tools: registry.definitions,
                 agent: agent,

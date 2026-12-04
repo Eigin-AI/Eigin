@@ -321,9 +321,10 @@ struct ContextPagingSessionTests {
         let executor = FakeToolExecutor()
         let payload = String(repeating: "x", count: 500_000)
         executor.setResult(for: call.id, content: payload)
-        let loop = AgenticChatLoop(isBootstrap: false, throttler: PassthroughThrottler())
+        let loop = ChatTurnPresentation(throttler: PassthroughThrottler())
         await #expect(throws: ContextPagingSession.Failure.self) {
-            try await loop.run(
+            try await ChatTurnHost.run(
+                presenting: loop,
                 messages: [user],
                 tools: nil,
                 agent: agent,
@@ -383,8 +384,9 @@ struct ContextPagingSessionTests {
         let service = FakeChatService()
         service.enqueueEventStream([.contentDelta("Answer"), .finished(.stop)])
         service.enqueueEventStream([.contentDelta("Next answer"), .finished(.stop)])
-        let loop = AgenticChatLoop(isBootstrap: false, throttler: PassthroughThrottler())
-        let produced = try await loop.run(
+        let loop = ChatTurnPresentation(throttler: PassthroughThrottler())
+        let produced = try await ChatTurnHost.run(
+            presenting: loop,
             messages: input,
             tools: nil,
             agent: agent,
@@ -394,7 +396,8 @@ struct ContextPagingSessionTests {
         )
         let first = service.capturedEventMessages
         loop.settle()
-        _ = try await loop.run(
+        _ = try await ChatTurnHost.run(
+            presenting: loop,
             messages: input + produced + [ChatMessage(role: "user", content: "More")],
             tools: nil,
             agent: agent,

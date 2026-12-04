@@ -235,7 +235,7 @@ extension ToolRegistry {
     static func spaceBootstrap(
         voiceNames: [String] = [],
         spaceID: UUID? = nil, agentID: UUID? = nil,
-        onDone: (@Sendable () -> Void)? = nil
+        onDone: (@MainActor @Sendable () -> Void)? = nil
     ) -> ToolRegistry {
         let voiceService = Container.shared.voiceService()
         let knowledgeService = Container.shared.knowledgeService()

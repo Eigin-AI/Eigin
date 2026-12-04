@@ -14,6 +14,9 @@ final class ChatTurnHost: EiginSDK.Experimental.Agent.TurnHost {
     private var tools: [ToolDefinition]?
     private let toolExecution: NativeToolExecution
     private var executor: ToolExecutor
+    var shouldTerminate: (() -> Bool)?
+    typealias ToolRefresh = () async -> (tools: [ToolDefinition], executor: ToolExecutor)
+    var onToolsChanged: ToolRefresh?
     private var toolError: (any Error)?
 
     init(
@@ -76,9 +79,8 @@ final class ChatTurnHost: EiginSDK.Experimental.Agent.TurnHost {
     }
 
     func refreshTools() async -> [EiginSDK.Experimental.Inference.ToolDefinition]? {
-        guard let view = presentation?.active
-        else { return presentation == nil ? definitions() : nil }
-        if let refresh = view.onToolsChanged {
+        guard presentation == nil || presentation?.active != nil else { return nil }
+        if let refresh = onToolsChanged {
             let updated = await refresh()
             return update(tools: updated.tools, executor: updated.executor)
         }
@@ -86,7 +88,7 @@ final class ChatTurnHost: EiginSDK.Experimental.Agent.TurnHost {
     }
 
     func completionRequested() -> Bool {
-        presentation?.active?.shouldTerminate?() == true
+        (presentation == nil || presentation?.active != nil) && shouldTerminate?() == true
     }
 
     func prepare(_ context: SDK.ChatContext, inline: SDK.InlineTools) throws -> SDK

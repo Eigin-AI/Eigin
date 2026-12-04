@@ -91,10 +91,11 @@ struct FinishOnboardingToolTests {
         let committed = Committed()
         let registry = ToolRegistry
             .onboarding(agentID: agent.id, userName: "Sam") { committed.value = $0 }
-        let loop = AgenticChatLoop(isBootstrap: true)
-        loop.shouldTerminate = { committed.value != nil }
+        let loop = ChatTurnPresentation()
 
-        let produced = try await loop.run(
+        let produced = try await ChatTurnHost.run(
+            presenting: loop,
+            shouldTerminate: { committed.value != nil },
             messages: [ChatMessage(role: "user", content: "Ford it is")],
             tools: registry.definitions,
             agent: agent,

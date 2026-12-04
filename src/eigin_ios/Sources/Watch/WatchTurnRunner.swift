@@ -70,30 +70,20 @@ enum WatchTurnRunner {
             hasSpaces: false
         )
 
-        // PassthroughThrottler: CADisplayLink stops in the background, so the
-        // turn must not depend on display ticks to drain its stream.
-        let loop = AgenticChatLoop(isBootstrap: false, throttler: PassthroughThrottler())
+        let host = try await ChatTurnHost.headless(
+            messages: turn.apiMessages, registry: turn.registry, agent: context.agent,
+            provider: context.provider, chatService: Container.shared.chatService(),
+            permissionPolicy: context.permissionPolicy, model: model, routing: routing,
+            conversationID: context.chat.id
+        )
+        let operation = host.makeTurn()
         let produced: [ChatMessage]
         do {
-            produced = try await loop.run(
-                messages: turn.apiMessages,
-                tools: turn.registry.definitions,
-                agent: context.agent,
-                provider: context.provider,
-                chatService: Container.shared.chatService(),
-                toolExecutor: turn.registry,
-                cacheKey: context.chat.id.uuidString,
-                model: model,
-                routing: routing,
-                conversationID: context.chat.id
-            )
+            produced = try await host.messages(operation.run())
         } catch {
-            context.persist(loop.buildCheckpoint())
-            loop.settle()
-            throw error
+            context.persist(host.messages(operation.checkpoint()))
+            throw ChatTurnErrorConversion.restore(error, errors: host.errors)
         }
-        loop.settle()
-
         context.persist(produced)
 
         // Persists even when abandoned — the conversation keeps the context.

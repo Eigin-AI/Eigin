@@ -70,7 +70,7 @@ We’re migrating Eigin's agent runtime from the iOS app to our cross-platform R
 - [Web search permission default](https://code.eigin.ai/dev/eigin/-/blob/main/src/eigin_ios/Sources/Agent/Web/Tools/WebSearchTool.swift)
 - [Web page fetching and response handling](https://code.eigin.ai/dev/eigin/-/blob/main/src/eigin_ios/Sources/Agent/Web/Tools/WebFetchTool.swift)
 - [Permission resolution](https://code.eigin.ai/dev/eigin/-/blob/main/src/eigin_ios/Sources/Core/Tools/ToolPermission.swift)
-- [Tool execution and conversation history](https://code.eigin.ai/dev/eigin/-/blob/main/src/eigin_ios/Sources/Chat/Services/AgenticChatLoop.swift)
+- [Tool execution and conversation history](https://code.eigin.ai/dev/eigin/-/blob/main/src/eigin_ios/Sources/Chat/Services/ChatTurnHost.swift)
 
 ## Participation
 

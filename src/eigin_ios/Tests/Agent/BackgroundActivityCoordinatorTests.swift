@@ -248,33 +248,72 @@ struct BackgroundActivityCompletionTests {
         #expect(defaults.object(forKey: BackgroundRunMode.maintenance.lastRunKey) == nil)
     }
 
-    @Test func streamInterruptionAfterFirstTokenLeavesActivityDue() async throws {
-        let suite = "background-preemption-\(UUID())"
-        let defaults = try #require(UserDefaults(suiteName: suite))
-        defer { defaults.removePersistentDomain(forName: suite) }
+    @Test(arguments: [true, false])
+    func interruptionRecordsCompletedWorkAndRoundCount(expire: Bool) async {
         let provider = Provider(name: "Test", baseURL: "https://model.invalid")
         let agent = Agent(name: "Wren", providerID: provider.id, model: "test")
         let model = FakeChatService()
-        model.enqueueEventStream([.contentDelta("Partial")], endingWith: CancellationError())
-        let results = await BackgroundPromptService.runActivities(
-            modes: [.maintenance], limit: 1, defaults: defaults,
-            execute: { _ in
-                do {
-                    _ = try await BackgroundPromptService.runChatLoop(
-                        apiMessages: [.init(role: "user", content: "Start")],
-                        registry: ToolRegistry(tools: []),
-                        agent: agent, provider: provider, chatService: model,
-                        signalBox: BackgroundSignalBox(), skillSession: nil,
-                        accessPolicy: .init(currentSpaceID: nil, publicSpaceIDs: []),
-                        permissionPolicy: AlwaysAllowPolicy()
-                    )
-                    return .init(status: .completed)
-                } catch is CancellationError { return .init(status: .cancelled) }
-                catch { return .init(status: .failed) }
-            }
+        let transcript = InterruptedTranscript()
+        var expiration: (@Sendable () -> Void)?
+        var status: BackgroundPromptService.Status?
+        func call(_ id: String, _ name: String) -> ChatStreamEvent {
+            .toolCall(.init(id: id, type: "function", function: .init(name: name, arguments: "{}")))
+        }
+        model.enqueueEventStream([call("work", "done"), .finished(.toolCalls)])
+        if expire { model.enqueueEventStream([call("pending", "suspended"), .finished(.toolCalls)])
+        } else { model.enqueueEventStream(
+            [.contentDelta("Partial")],
+            endingWith: StreamCompletionError.policyStop
+        ) }
+        let work = BackgroundPromptScheduler.start(
+            installExpiration: { expiration = $0 }, reschedule: {}, complete: { _ in },
+            run: { _ in
+                guard let expiration
+                else { Issue.record("Missing expiration handler"); return .busy }
+                let suspended = SuspendedBackgroundTool(expire: expiration)
+                let result = await BackgroundPromptService.executePrepared(
+                    mode: .maintenance, systemPrompt: "Test", apiMessages: [.init(
+                        role: "user",
+                        content: "Start"
+                    )],
+                    registry: .init(tools: [DoneTool(), suspended]), agent: agent,
+                    provider: provider,
+                    chatService: model, signalBox: .init(), skillSession: nil,
+                    accessPolicy: .init(currentSpaceID: nil, publicSpaceIDs: []),
+                    permissionPolicy: AlwaysAllowPolicy(), transcriptSink: transcript
+                )
+                status = result.status
+                return .ran([result])
+            }, deliver: { _ in .silent }
         )
-        #expect(results?.first?.status == .cancelled)
-        #expect(defaults.object(forKey: BackgroundRunMode.maintenance.lastRunKey) == nil)
+        await work.value
+        #expect(status == (expire ? .cancelled : .failed))
+        #expect(transcript.rounds == 2)
+        #expect(transcript.signal == "interrupted (maintenance)")
+        #expect(transcript.output.count(where: { $0.toolCallID == "work" }) == 1)
+    }
+
+    @Test func notificationSignalFinishesBackgroundTurnWithoutAnotherRequest() async throws {
+        let provider = Provider(name: "Test", baseURL: "https://model.invalid")
+        let agent = Agent(name: "Wren", providerID: provider.id, model: "test")
+        let model = FakeChatService()
+        let signal = BackgroundSignalBox()
+        let notify = BackgroundNotifyTool(validateSpacing: { _, _ in [] }, onSignal: signal.set)
+        model.enqueueEventStream([.toolCall(.init(id: "notify", type: "function", function: .init(
+            name: notify.name,
+            arguments: #"{"notification_title":"Ready","message":"Done","summary":"Test"}"#
+        ))), .finished(.toolCalls)])
+        let (output, rounds) = try await BackgroundPromptService.runChatLoop(
+            apiMessages: [.init(role: "user", content: "Check")],
+            registry: ToolRegistry(tools: [notify]),
+            agent: agent, provider: provider, chatService: model, signalBox: signal,
+            skillSession: nil,
+            accessPolicy: .init(currentSpaceID: nil, publicSpaceIDs: []),
+            permissionPolicy: AlwaysAllowPolicy()
+        )
+        #expect(signal.value != nil)
+        #expect(rounds == 1)
+        #expect(output.last?.toolCallID == "notify")
     }
 
     @Test func expirationPreservesSavedResultWhenNotificationPermissionIsDenied() async throws {
@@ -350,5 +389,40 @@ struct BackgroundActivityCompletionTests {
         }
         #expect(results?.count == 3)
         #expect(Set(delivered) == [0, 2])
+    }
+}
+
+private final class InterruptedTranscript: BackgroundPromptTranscriptSink {
+    var rounds = 0
+    var signal = ""
+    var output: [ChatMessage] = []
+
+    func store(
+        systemPrompt: String,
+        apiMessages: [ChatMessage],
+        producedMessages: [ChatMessage],
+        rounds: Int,
+        signal: String,
+        reason: String
+    ) {
+        self.rounds = rounds
+        self.signal = signal
+        output = producedMessages
+    }
+}
+
+private struct SuspendedBackgroundTool: Tool {
+    let expire: @Sendable () -> Void
+    let name = "suspended"
+    let displayName = "Suspended"
+
+    func definition() -> ToolDefinition {
+        .init(name: name, description: displayName, parameters: .init(type: "object"))
+    }
+
+    @MainActor func execute(_ call: ToolCall, agent: Agent) async -> ToolResult {
+        expire()
+        try? await Task.sleep(for: .seconds(5))
+        return .init(toolCallID: call.id, content: "Cancelled", isError: true)
     }
 }

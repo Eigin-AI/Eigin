@@ -7,9 +7,11 @@ final class ObservedChatService: ChatService, @unchecked Sendable {
     let scripted = FakeChatService()
     var observeEffort: (@Sendable (String, ReasoningEffort?) -> Void)?
     private let requestCount = OSAllocatedUnfairLock(initialState: 0)
-    private let observe: @MainActor @Sendable (Int, [ChatMessage], [ToolDefinition]) -> Void
+    private let observe: @MainActor @Sendable (Int, [ChatMessage], [ToolDefinition]) async -> Void
 
-    init(observe: @escaping @MainActor @Sendable (Int, [ChatMessage], [ToolDefinition]) -> Void) {
+    init(observe: @escaping @MainActor @Sendable (Int, [ChatMessage], [ToolDefinition]) async
+        -> Void)
+    {
         self.observe = observe
     }
 

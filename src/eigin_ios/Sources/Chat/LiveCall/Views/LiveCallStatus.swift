@@ -90,8 +90,8 @@ struct LiveCallStatus: View {
     /// Whether the view should show streaming text rather than a static label.
     private var isStreaming: Bool {
         service.error == nil
-            && service.chatLoop.pendingPermission == nil
-            && service.chatLoop.pendingConnection == nil
+            && service.turnPresentation.pendingPermission == nil
+            && service.turnPresentation.pendingConnection == nil
             && (service.phase == .listening || service.phase == .speaking)
     }
 

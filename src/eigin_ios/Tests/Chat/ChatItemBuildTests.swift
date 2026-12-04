@@ -11,8 +11,8 @@ struct ChatItemBuildTests {
 
     @MainActor
     private func buildItems(from messages: [ChatMessage]) -> [ChatItem] {
-        let loop = AgenticChatLoop(isBootstrap: false)
-        return ChatItem.buildItems(from: messages, chatLoop: loop, chatError: nil)
+        let loop = ChatTurnPresentation()
+        return ChatItem.buildItems(from: messages, turnPresentation: loop, chatError: nil)
     }
 
     // MARK: - Tests

@@ -185,13 +185,32 @@ enum BackgroundPromptService {
             ChatMessage(role: "user", content: "You can start now."),
         ]
 
-        // Use AgenticChatLoop for full provider compatibility (thought signatures, etc.).
         let chatService: ChatService = model ?? DefaultChatService(
             keychainService: keychain,
             providerCredentialResolver: Container.shared.providerCredentialResolver(),
             consentStore: Container.shared.aiConsentStore()
         )
 
+        return await executePrepared(
+            mode: mode, systemPrompt: systemPrompt, apiMessages: apiMessages, registry: registry,
+            agent: agent, provider: provider, chatService: chatService, signalBox: signalBox,
+            skillSession: skillSession, accessPolicy: accessPolicy,
+            permissionPolicy: permissionPolicy,
+            transcriptSink: transcriptSink, knowledgeService: knowledgeService, container: container
+        )
+    }
+
+    /// Records a prepared activity’s transcript and classifies its result for the scheduler.
+    static func executePrepared(
+        mode: BackgroundRunMode, systemPrompt: String, apiMessages: [ChatMessage],
+        registry: ToolRegistry,
+        agent: Agent, provider: Provider, chatService: ChatService, signalBox: BackgroundSignalBox,
+        skillSession: SkillSession?, accessPolicy: SpaceAccessPolicy,
+        permissionPolicy: any ToolPermissionPolicy,
+        transcriptSink: any BackgroundPromptTranscriptSink,
+        knowledgeService: (any KnowledgeService)? = nil,
+        container: ModelContainer? = nil
+    ) async -> Result {
         let produced: [ChatMessage]
         let rounds: Int
         do {
@@ -390,15 +409,14 @@ enum BackgroundPromptService {
         modelContainer: ModelContainer? = nil,
         onFailure: ([ChatMessage], Int, any Error) -> Void = { _, _, _ in }
     ) async throws -> ([ChatMessage], Int) {
-        let chatLoop = AgenticChatLoop(
-            isBootstrap: false,
-            throttler: PassthroughThrottler(),
-            permissionPolicy: AlwaysAllowPolicy()
+        let host = try await ChatTurnHost.headless(
+            messages: apiMessages, registry: registry, agent: agent, provider: provider,
+            chatService: chatService, permissionPolicy: AlwaysAllowPolicy(),
+            propagatesStreamCancellation: true
         )
-        chatLoop.propagatesStreamCancellation = true
-        chatLoop.shouldTerminate = { signalBox.value != nil }
+        host.shouldTerminate = { signalBox.value != nil }
         if let skillSession {
-            chatLoop.onToolsChanged = {
+            host.onToolsChanged = {
                 await skillSession.prepareActiveSkills(agent: agent)
                 let tools = skillSession.tools()
                 let updated = ToolRegistry.background(
@@ -415,21 +433,15 @@ enum BackgroundPromptService {
                 return (updated.definitions, updated)
             }
         }
-        defer { chatLoop.settle() }
+        let operation = host.makeTurn()
         do {
-            let produced = try await chatLoop.run(
-                messages: apiMessages,
-                tools: registry.definitions,
-                agent: agent,
-                provider: provider,
-                chatService: chatService,
-                toolExecutor: registry
-            )
+            let produced = try await host.messages(operation.run())
             try Task.checkCancellation()
-            return (produced, chatLoop.roundsExecuted)
+            return (produced, Int(operation.roundsExecuted))
         } catch {
-            onFailure(chatLoop.buildCheckpoint(), chatLoop.roundsExecuted, error)
-            throw error
+            let failure = ChatTurnErrorConversion.restore(error, errors: host.errors)
+            onFailure(host.messages(operation.checkpoint()), Int(operation.roundsExecuted), failure)
+            throw failure
         }
     }
 }

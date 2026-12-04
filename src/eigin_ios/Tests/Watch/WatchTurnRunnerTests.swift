@@ -120,6 +120,26 @@ struct WatchTurnRunnerTests {
         #expect(try watchChat(in: container).messages.count == 4)
     }
 
+    @Test("a watch tool exchange is saved once before the final reply")
+    @MainActor func persistsToolExchangeInOrder() async throws {
+        let (_, _, container) = try makeContainer()
+        let service = FakeChatService()
+        let call = ToolCall(id: "work", type: "function", function: .init(
+            name: "read_core", arguments: "{\"core\":\"identity\"}"
+        ))
+        service.enqueueEventStreams([
+            [.toolCall(call), .finished(.toolCalls)], [.contentDelta("Done."), .finished(.stop)],
+        ])
+        registerServices(container: container, chatService: service)
+        UserDefaults.standard.removeObject(forKey: StorageKey.watchChat)
+        defer { UserDefaults.standard.removeObject(forKey: StorageKey.watchChat) }
+
+        #expect(try await WatchTurnRunner.run(question: "check") == "Done.")
+        let messages = try WatchAgentContext.resolve().messages
+        #expect(messages.map(\.role) == ["user", "assistant", "tool", "assistant"])
+        #expect(messages.compactMap(\.toolCallID) == ["work"])
+    }
+
     @Test("silent failure keeps completed tool work")
     @MainActor func silentFailureKeepsToolWork() async throws {
         let (_, _, container) = try makeContainer()
@@ -183,6 +203,36 @@ struct WatchTurnRunnerTests {
         let context = try WatchAgentContext.resolve()
         #expect(context.messages.map(\.role) == ["user", "assistant"])
         #expect(context.messages.last?.content == "Okay, I'm going to look that up.")
+    }
+
+    @Test("an ask-only tool returns a denial instead of reading agent data")
+    @MainActor func watchDeniesUnapprovedRead() async throws {
+        let (agent, _, container) = try makeContainer()
+        container.mainContext.insert(AgentToolGrant(
+            agentID: agent.id,
+            capability: ReadCoreTool.capability,
+            level: .ask
+        ))
+        let service = FakeChatService()
+        registerServices(container: container, chatService: service)
+        UserDefaults.standard.removeObject(forKey: StorageKey.watchChat)
+        defer { UserDefaults.standard.removeObject(forKey: StorageKey.watchChat) }
+        service.enqueueEventStreams([
+            [
+                .toolCall(.init(
+                    id: "read",
+                    type: "function",
+                    function: .init(name: "read_core", arguments: #"{"core":"identity"}"#)
+                )),
+                .finished(.toolCalls),
+            ],
+            [.contentDelta("Permission needed."), .finished(.stop)],
+        ])
+        _ = try await WatchTurnRunner.run(question: "read your identity")
+        let result = try #require(service.capturedEventMessages.first { $0.toolCallID == "read" }?
+            .content)
+        #expect(result.contains("open the app"))
+        #expect(!result.contains(agent.identityCore))
     }
 
     @Test("permission prompting is disabled for a pocketed phone")

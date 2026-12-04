@@ -166,7 +166,6 @@ struct WebFetchTool: Tool {
         }
 
         let request = BrowsingRequest(
-            id: id,
             url: url,
             toolDisplayName: Self.capability.displayName
         )

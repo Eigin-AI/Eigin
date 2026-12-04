@@ -2,12 +2,12 @@ import Foundation
 
 /// Retains a sheet's request until dismissal completes before presenting the next one.
 @Observable @MainActor
-final class PermissionPresentation {
-    private(set) var active: PermissionRequest?
-    private var pending: PermissionRequest?
+final class RequestSheetPresentation<Request: Identifiable> {
+    private(set) var active: Request?
+    private var pending: Request?
     var isPresented = false
 
-    func update(_ request: PermissionRequest?) {
+    func update(_ request: Request?) {
         pending = request
         if let active {
             if active.id != request?.id { isPresented = false }
@@ -18,7 +18,7 @@ final class PermissionPresentation {
     }
 
     /// Returns the dismissed request so a swipe can resolve only that request.
-    func didDismiss() -> PermissionRequest? {
+    func didDismiss() -> Request? {
         let dismissed = active
         active = nil
         if pending?.id == dismissed?.id { pending = nil }
@@ -27,3 +27,5 @@ final class PermissionPresentation {
         return dismissed
     }
 }
+
+typealias PermissionPresentation = RequestSheetPresentation<PermissionRequest>

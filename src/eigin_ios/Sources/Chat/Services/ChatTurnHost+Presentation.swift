@@ -4,15 +4,15 @@ import Foundation
 /// Routes presentation only to the UI that owns this turn.
 @MainActor
 struct ChatTurnPresentationScope {
-    weak var view: AgenticChatLoop?
+    weak var view: ChatTurnPresentation?
     let token: UUID
 
-    var active: AgenticChatLoop? {
+    var active: ChatTurnPresentation? {
         guard let current, current.acceptsTurnWork else { return nil }
         return current
     }
 
-    var current: AgenticChatLoop? {
+    var current: ChatTurnPresentation? {
         guard let view, view.isCurrentOperation(token) else { return nil }
         return view
     }
@@ -20,22 +20,28 @@ struct ChatTurnPresentationScope {
 
 extension ChatTurnHost: EiginSDK.Experimental.Agent.TurnPresentation {
     func observe(_ event: SDK.ChatEvent) async {
-        await presentation?.current?.receive(event, host: self)
+        if case .modelSelected(let model, let retry) = event, retry,
+           presentation == nil || presentation?.active != nil,
+           request.agent.providerID == request.provider.id
+        {
+            request.agent.model = model
+        }
+        await presentation?.active?.receive(event)
     }
 
     func finishToolProse(hasProse: Bool) async {
-        await presentation?.current?.finishToolProse(hasProse: hasProse)
+        await presentation?.active?.finishToolProse(hasProse: hasProse)
     }
 
     func beforeTool(_ call: EiginSDK.Experimental.Inference.ToolCall) async {
-        await presentation?.current?.beforeTool(call)
+        await presentation?.active?.beforeTool(call)
     }
 
     func afterTool() {
-        presentation?.current?.afterToolCall?()
+        presentation?.active?.afterToolCall?()
     }
 
     func drain() async {
-        await presentation?.current?.drain()
+        await presentation?.active?.drain()
     }
 }
