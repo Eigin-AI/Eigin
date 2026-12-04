@@ -8,7 +8,7 @@ import SwiftUI
 /// Uses ``CallManager`` (CallKit) to keep the session alive in the background
 /// and show native call UI on the lock screen. Manages its own
 /// ``DefaultDictationService`` instance and delegates streaming TTS to
-/// ``DefaultSpeechService``. Uses ``AgenticChatLoop`` for chat completion
+/// ``DefaultSpeechService``. Uses ``ChatTurnPresentation`` for chat completion
 /// with tool support.
 @Observable
 @MainActor
@@ -65,7 +65,7 @@ final class LiveCallService: @unchecked Sendable {
 
     /// Display name of the currently executing or awaiting-permission tool, if any.
     var activeToolDisplayName: String? {
-        let active = chatLoop.toolEvents.last(where: {
+        let active = turnPresentation.toolEvents.last(where: {
             $0.status == .executing || $0.status == .awaitingPermission
         })
         return active.map { ToolRegistry.displayName(for: $0.toolName) }
@@ -136,16 +136,18 @@ final class LiveCallService: @unchecked Sendable {
     /// activation says so rather than recording a no.
     private var connectHandler: ConnectCapabilityHandler? {
         guard isForegrounded else { return nil }
-        return { [weak self] request in
-            guard let self else { return .cancelled }
-            return await chatLoop.requestConnection(request)
+        let invocation = turnPresentation
+        return { [weak self, weak invocation] request in
+            guard let self, let invocation, turnPresentation === invocation, isForegrounded,
+                  !Task.isCancelled else { return .cancelled }
+            return await invocation.requestConnection(request)
         }
     }
 
-    private(set) var chatLoop = AgenticChatLoop(
-        isBootstrap: false, throttler: PassthroughThrottler()
+    private(set) var turnPresentation = ChatTurnPresentation(
+        throttler: PassthroughThrottler()
     )
-    private var streamTask: Task<Void, Never>?
+    private(set) var streamTask: Task<Void, Never>?
 
     // MARK: - Dictation Retry
 
@@ -197,6 +199,40 @@ final class LiveCallService: @unchecked Sendable {
     // MARK: - Public API
 
     func start(context: LiveCallContext) {
+        configureConversation(context)
+
+        UIApplication.shared.isIdleTimerDisabled = true
+        soundManager.preparePlayers()
+
+        // Watch for Bluetooth/headphone/car route changes for the whole call
+        // and rebuild the active audio graph when they settle.
+        routeCoordinator.onRecover = { [weak self] in
+            self?.handleRouteRecovery()
+        }
+        routeCoordinator.start()
+
+        // Wire up callbacks on the shared CallManager for this session.
+        callManager.onAudioActivated = { [weak self] in
+            self?.handleAudioActivated()
+        }
+        callManager.onCallEnded = { [weak self] in
+            self?.handleCallEnded()
+        }
+        callManager.onMuteChanged = { [weak self] muted in
+            self?.handleMuteChanged(muted)
+        }
+
+        // CallKit will activate the audio session and call us back
+        // via onAudioActivated, where we begin listening.
+        let name = "\(context.agent.emoji) \(context.agent.name)"
+        AppLogger.info(
+            "Live call starting with agent \(public: context.agent.name)", category: .livecall
+        )
+        callManager.startCall(handle: name)
+    }
+
+    /// Installs conversation state and speech callbacks independently of CallKit transport.
+    func configureConversation(_ context: LiveCallContext) {
         agent = context.agent
         provider = context.provider
         messages = context.messages
@@ -238,35 +274,6 @@ final class LiveCallService: @unchecked Sendable {
         onPersist = context.onPersist
         onChatGrant = context.onChatGrant
         onError = context.onError
-
-        UIApplication.shared.isIdleTimerDisabled = true
-        soundManager.preparePlayers()
-
-        // Watch for Bluetooth/headphone/car route changes for the whole call
-        // and rebuild the active audio graph when they settle.
-        routeCoordinator.onRecover = { [weak self] in
-            self?.handleRouteRecovery()
-        }
-        routeCoordinator.start()
-
-        // Wire up callbacks on the shared CallManager for this session.
-        callManager.onAudioActivated = { [weak self] in
-            self?.handleAudioActivated()
-        }
-        callManager.onCallEnded = { [weak self] in
-            self?.handleCallEnded()
-        }
-        callManager.onMuteChanged = { [weak self] muted in
-            self?.handleMuteChanged(muted)
-        }
-
-        // CallKit will activate the audio session and call us back
-        // via onAudioActivated, where we begin listening.
-        let name = "\(context.agent.emoji) \(context.agent.name)"
-        AppLogger.info(
-            "Live call starting with agent \(public: context.agent.name)", category: .livecall
-        )
-        callManager.startCall(handle: name)
     }
 
     func stop() {
@@ -277,12 +284,12 @@ final class LiveCallService: @unchecked Sendable {
         speech.cancel()
         soundManager.stopAll()
         streamTask?.cancel()
-        chatLoop.onContentDelta = nil
-        chatLoop.onSegmentEnd = nil
-        chatLoop.beforeToolCall = nil
-        chatLoop.afterToolCall = nil
-        chatLoop.abort()
-        chatLoop.settle()
+        turnPresentation.onContentDelta = nil
+        turnPresentation.onSegmentEnd = nil
+        turnPresentation.beforeToolCall = nil
+        turnPresentation.afterToolCall = nil
+        turnPresentation.abort()
+        turnPresentation.settle()
 
         phase = .idle
         isEndingCall = false
@@ -298,19 +305,19 @@ final class LiveCallService: @unchecked Sendable {
         guard phase == .processing || phase == .speaking else { return }
         Haptics.medium()
 
-        chatLoop.onContentDelta = nil
-        chatLoop.onSegmentEnd = nil
-        chatLoop.beforeToolCall = nil
-        chatLoop.afterToolCall = nil
+        turnPresentation.onContentDelta = nil
+        turnPresentation.onSegmentEnd = nil
+        turnPresentation.beforeToolCall = nil
+        turnPresentation.afterToolCall = nil
         speech.cancel()
         soundManager.stopAll()
         streamTask?.cancel()
 
-        let checkpoint = chatLoop.stop()
+        let checkpoint = turnPresentation.stop()
         if !checkpoint.isEmpty {
             messages.append(contentsOf: checkpoint)
         }
-        chatLoop.settle()
+        turnPresentation.settle()
 
         startListeningPhase()
     }
@@ -332,12 +339,12 @@ final class LiveCallService: @unchecked Sendable {
         speech.cancel()
         soundManager.stopAll()
         streamTask?.cancel()
-        chatLoop.onContentDelta = nil
-        chatLoop.onSegmentEnd = nil
-        chatLoop.beforeToolCall = nil
-        chatLoop.afterToolCall = nil
-        chatLoop.abort()
-        chatLoop.settle()
+        turnPresentation.onContentDelta = nil
+        turnPresentation.onSegmentEnd = nil
+        turnPresentation.beforeToolCall = nil
+        turnPresentation.afterToolCall = nil
+        turnPresentation.abort()
+        turnPresentation.settle()
 
         routeCoordinator.stop()
         callManager.clearCallbacks()
@@ -433,7 +440,7 @@ final class LiveCallService: @unchecked Sendable {
 
     private static let dictationReadyPollInterval: TimeInterval = 0.05
 
-    private func startProcessingPhase() {
+    func startProcessingPhase() {
         silenceTask?.cancel()
         silenceTask = nil
 
@@ -638,11 +645,12 @@ final class LiveCallService: @unchecked Sendable {
             canPromptUser: isForegrounded
         )
 
-        chatLoop = AgenticChatLoop(
-            isBootstrap: false, throttler: PassthroughThrottler(), permissionPolicy: livePolicy
+        turnPresentation = ChatTurnPresentation(
+            throttler: PassthroughThrottler(), permissionPolicy: livePolicy
         )
         configureTurnCallbacks()
 
+        let invocation = turnPresentation
         startTurn { [weak self] in
             guard let self else { return }
 
@@ -671,7 +679,7 @@ final class LiveCallService: @unchecked Sendable {
 
             let apiMessages = turn.apiMessages
 
-            installToolRefresh(
+            let refreshTools = toolRefresh(
                 turn,
                 agent: agent,
                 policy: policy,
@@ -679,7 +687,9 @@ final class LiveCallService: @unchecked Sendable {
             )
 
             do {
-                let produced = try await chatLoop.run(
+                let produced = try await ChatTurnHost.run(
+                    presenting: invocation,
+                    refreshTools: refreshTools,
                     messages: apiMessages,
                     tools: turn.registry.definitions,
                     agent: agent, provider: provider,
@@ -689,15 +699,11 @@ final class LiveCallService: @unchecked Sendable {
                     routing: routing,
                     conversationID: chatID
                 )
-                messages.append(contentsOf: produced)
-                onPersist?(produced)
-                chatLoop.settle()
-                chatLoop.onContentDelta = nil
-                speech.finish()
+                finishTurn(produced, from: invocation)
             } catch is CancellationError {
                 // Stopped by user
             } catch {
-                guard !Task.isCancelled else {
+                guard !Task.isCancelled, turnPresentation === invocation else {
                     // The user interrupted the turn (taking a turn cancels the
                     // in-flight request), which surfaces as URLError.cancelled
                     // rather than Swift's CancellationError. interrupt() already
@@ -708,17 +714,27 @@ final class LiveCallService: @unchecked Sendable {
                     "Live call chat error: \(private: error.localizedDescription)",
                     category: .livecall
                 )
-                let checkpoint = chatLoop.buildCheckpoint()
+                let checkpoint = turnPresentation.buildCheckpoint()
                 messages.append(contentsOf: checkpoint)
                 onPersist?(checkpoint)
-                chatLoop.settle()
+                turnPresentation.settle()
                 endCallWithError(error)
             }
         }
     }
 
+    /// Commits only the utterance that still owns audio and presentation.
+    private func finishTurn(_ produced: [ChatMessage], from invocation: ChatTurnPresentation) {
+        guard !Task.isCancelled, turnPresentation === invocation else { return }
+        messages.append(contentsOf: produced)
+        onPersist?(produced)
+        turnPresentation.settle()
+        turnPresentation.onContentDelta = nil
+        speech.finish()
+    }
+
     private func configureTurnCallbacks() {
-        chatLoop.onChatGrant = { [weak self] capabilities in
+        turnPresentation.onChatGrant = { [weak self] capabilities in
             guard let self else { return }
             if var p = permissionPolicy {
                 p.grantForChat(capabilities)
@@ -726,19 +742,19 @@ final class LiveCallService: @unchecked Sendable {
             }
             onChatGrant?(capabilities)
         }
-        chatLoop.onContentDelta = { [weak self] delta in
+        turnPresentation.onContentDelta = { [weak self] delta in
             guard let self, phase == .processing || phase == .speaking else { return }
             // Keep voice in sync so mid-turn changes (via SetPresentationTool) take effect.
             speech.voiceIdentifier = agent?.voiceIdentifier
             speech.feedDelta(delta)
         }
-        chatLoop.onSegmentEnd = { [weak self] in
+        turnPresentation.onSegmentEnd = { [weak self] in
             guard let self, phase == .processing || phase == .speaking else { return }
             // Speak the pre-tool prose now instead of waiting for the whole
             // turn; open the stream again when the next round streams in.
             speech.flushSegment()
         }
-        chatLoop.beforeToolCall = { [weak self] toolName in
+        turnPresentation.beforeToolCall = { [weak self] toolName in
             guard let self else { return }
             // Let the agent finish speaking before the tool UI appears.
             await speech.waitUntilPlaybackDrains(timeout: Self.preToolSpeechWait)
@@ -757,7 +773,7 @@ final class LiveCallService: @unchecked Sendable {
             }
             startThinkingPhase()
         }
-        chatLoop.afterToolCall = { [weak self] in
+        turnPresentation.afterToolCall = { [weak self] in
             guard let self else { return }
             // Back to thinking for the next round's model latency. The next
             // block's onAudioStarted flips us back to speaking.
@@ -766,14 +782,14 @@ final class LiveCallService: @unchecked Sendable {
         }
     }
 
-    private func installToolRefresh(
+    private func toolRefresh(
         _ turn: MessagePipeline.TurnInputs,
         agent: Agent,
         policy: AgentPermissionPolicy,
         userMessageID: String
-    ) {
-        // Rebuild tool registry mid-turn when skills are activated.
-        chatLoop.onToolsChanged = { [weak self] in
+    ) -> ChatTurnHost.ToolRefresh {
+        let connect = connectHandler
+        return { [weak self] in
             guard let self else {
                 return (tools: turn.registry.definitions, executor: turn.registry)
             }
@@ -788,7 +804,7 @@ final class LiveCallService: @unchecked Sendable {
                     + updatedSkills.filter { !$0.alwaysActive },
                 skillSession: turn.skillSession,
                 mcpSkills: turn.skillSession.mcpSkills(context: agent.modelContext),
-                onConnectCapability: connectHandler,
+                onConnectCapability: connect,
                 skillConnectionGate: skillConnectionGate,
                 userMessageID: userMessageID
             )
@@ -821,11 +837,11 @@ final class LiveCallService: @unchecked Sendable {
         silenceTask = nil
         dictation.stop()
         soundManager.stopAll()
-        chatLoop.abort()
-        chatLoop.onContentDelta = nil
-        chatLoop.onSegmentEnd = nil
-        chatLoop.beforeToolCall = nil
-        chatLoop.afterToolCall = nil
+        turnPresentation.abort()
+        turnPresentation.onContentDelta = nil
+        turnPresentation.onSegmentEnd = nil
+        turnPresentation.beforeToolCall = nil
+        turnPresentation.afterToolCall = nil
 
         onError?(error)
         isEndingCall = true

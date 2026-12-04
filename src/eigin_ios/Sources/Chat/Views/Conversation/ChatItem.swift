@@ -30,13 +30,13 @@ extension ChatItem {
     @MainActor
     static func buildItems(
         from messages: [ChatMessage],
-        chatLoop: AgenticChatLoop,
+        turnPresentation: ChatTurnPresentation,
         chatError: ConnectionError?
     ) -> [ChatItem] {
         buildItems(
             from: messages,
-            toolEvents: chatLoop.toolEvents,
-            pendingOptions: chatLoop.pendingOptions,
+            toolEvents: turnPresentation.toolEvents,
+            pendingOptions: turnPresentation.pendingOptions,
             chatError: chatError
         )
     }

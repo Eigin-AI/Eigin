@@ -1,8 +1,5 @@
 import EiginSDK
-import Factory
 import Foundation
-import os
-import SwiftData
 import SwiftUI
 
 /// A completed request that left the user without a final reply.
@@ -20,10 +17,10 @@ enum ChatPhase: Equatable {
     case done
 }
 
-/// Supplies app capabilities and presentation for an SDK-owned chat turn.
+/// Presents SDK turn events and holds pending native interactions for one chat.
 @Observable
 @MainActor
-final class AgenticChatLoop {
+final class ChatTurnPresentation {
     // MARK: - Published State
 
     /// Computed properties that read directly from the throttler so that
@@ -61,8 +58,6 @@ final class AgenticChatLoop {
         toolExecution.isAwaitingUserInteraction
     }
 
-    let isBootstrap: Bool
-    var propagatesStreamCancellation = false
     /// Optional callback fired on each content delta (used by live call for streaming TTS).
     var onContentDelta: ((String) -> Void)?
     /// Fired when a round ends with a tool call and prose was buffered for it
@@ -84,7 +79,7 @@ final class AgenticChatLoop {
     }
 
     private(set) var throttler: any StreamThrottling
-    private var toolExecution: NativeToolExecution
+    private(set) var toolExecution: NativeToolExecution
     var permissionPolicy: ToolPermissionPolicy {
         get { toolExecution.permissionPolicy }
         set { toolExecution.permissionPolicy = newValue }
@@ -97,35 +92,18 @@ final class AgenticChatLoop {
     /// Active option set presented to the user while a tool is suspended.
     private(set) var pendingOptions: OptionSet?
 
-    /// Optional callback checked after each tool execution round.
-    /// Return `true` to stop the loop early (e.g. background decision tool fired).
-    var shouldTerminate: (() -> Bool)?
-
-    /// Optional callback invoked after each tool execution round to rebuild the tool
-    /// registry (e.g. when a skill is activated mid-turn). Returns updated definitions
-    /// and executor for subsequent rounds.
-    var onToolsChanged: (() async -> (tools: [ToolDefinition], executor: ToolExecutor))?
-
     private var activeOperation: EiginSDK.Experimental.Agent.ChatTurn?
     private var operationID = UUID()
     private var messageMapping = TurnMessageMapping()
-    private var producedMessages: [ChatMessage] = []
     private(set) var roundsExecuted = 0
     private(set) var contentBuffer = ""
     private(set) var committedMessages: [ChatMessage] = []
     var chatPhase: ChatPhase = .idle
 
     private var hasToolCalls = false
+    private var startingTurn = false
     private var shouldStop = false
-    private var pagingSession: ContextPagingSession?
-    private var pagingHistory: Set<String> = []
-    private var pagingAgentID: UUID?
-
-    @ObservationIgnored
-    @Injected(\.modelRouter) var modelRouter
-
-    @ObservationIgnored
-    @Injected(\.providerModelRefresher) var modelRefresher
+    let paging = ConversationPaging()
 
     /// The model this turn is running on. Usually the agent's, but an offline turn runs
     /// on-device without disturbing the provider and model the user chose.
@@ -141,90 +119,27 @@ final class AgenticChatLoop {
     }
 
     init(
-        isBootstrap: Bool, throttler: any StreamThrottling = StreamThrottler(),
+        throttler: any StreamThrottling = StreamThrottler(),
         permissionPolicy: ToolPermissionPolicy = AlwaysAllowPolicy()
     ) {
-        self.isBootstrap = isBootstrap
         self.throttler = throttler
         toolExecution = NativeToolExecution(permissionPolicy: permissionPolicy)
     }
 
     // MARK: - API
 
-    /// Runs an SDK turn with app context and presentation.
-    /// Returns all messages produced during the turn (assistant + tool results + final assistant).
-    func run(
-        messages: [ChatMessage],
-        tools: [ToolDefinition]?,
-        agent: Agent,
-        provider: Provider,
-        chatService: ChatService,
-        toolExecutor: ToolExecutor,
-        cacheKey: String? = nil,
-        model: String? = nil,
-        sentAt: ContinuousClock.Instant? = nil,
-        routing: RouteRequest? = nil,
-        conversationID: UUID? = nil,
-        continuationInstruction: String? = nil
-    ) async throws -> [ChatMessage] {
+    func begin(model: String) -> ChatTurnPresentationScope {
         reset()
-        activeModel = model ?? agent.model
+        startingTurn = true
+        activeModel = model
         throttler.start()
-        let token = operationID
-        let paging: ContextPagingSession
-        if conversationID == nil {
-            let historyIDs = Set(messages.filter { $0.role == "user" }.map(\.localID))
-            if pagingAgentID != agent.id || pagingHistory
-                .isDisjoint(with: historyIDs)
-            {
-                pagingSession = ContextPagingSession()
-            }
-            paging = pagingSession ?? ContextPagingSession()
-            pagingSession = paging
-            pagingHistory = historyIDs
-            pagingAgentID = agent.id
-        } else {
-            paging = try ContextPagingSession(agent: agent, chatID: conversationID)
-        }
-        let context = await modelRouter.inferenceContext()
-        guard operationID == token else { return [] }
-        let host = ChatTurnHost(
-            request: .init(
-                messages: messages,
-                tools: tools,
-                agent: agent,
-                provider: provider,
-                model: activeModel,
-                cacheKey: cacheKey,
-                sentAt: sentAt,
-                routing: routing,
-                conversationID: conversationID,
-                initialInstruction: continuationInstruction,
-                propagatesStreamCancellation: propagatesStreamCancellation
-            ),
-            environment: .init(
-                paging: paging,
-                routing: context,
-                chatService: chatService,
-                executor: toolExecutor,
-                refreshCatalog: catalogRefresh(agent: agent)
-            ), toolExecution: toolExecution
-        )
-        let operation = host.makeTurn(presentation: .init(view: self, token: token))
-        messageMapping = host.mapping
+        return .init(view: self, token: operationID)
+    }
+
+    func attach(_ operation: EiginSDK.Experimental.Agent.ChatTurn, mapping: TurnMessageMapping) {
+        startingTurn = false
         activeOperation = operation
-        do {
-            let entries = try await operation.run()
-            guard operationID == token else { return [] }
-            roundsExecuted = Int(operation.roundsExecuted)
-            guard !shouldStop else { return [] }
-            producedMessages = host.messages(entries)
-            return producedMessages
-        } catch {
-            guard operationID == token, !shouldStop else { return [] }
-            roundsExecuted = Int(operation.roundsExecuted)
-            throw ChatTurnErrorConversion.restore(error, errors: host.errors)
-        }
+        messageMapping = mapping
     }
 
     func isCurrentOperation(_ token: UUID) -> Bool {
@@ -239,46 +154,53 @@ final class AgenticChatLoop {
         roundsExecuted = Int(activeOperation?.roundsExecuted ?? 0)
     }
 
-    func receive(_ event: EiginSDK.Experimental.Agent.ChatEvent, host: ChatTurnHost) async {
+    func receive(_ event: EiginSDK.Experimental.Agent.ChatEvent) async {
         roundsExecuted = Int(activeOperation?.roundsExecuted ?? 0)
         switch event {
         case .draft(let id):
-            throttler.resetKeepingPhase(.waiting)
-            contentBuffer = ""
-            hasToolCalls = false
-            currentMessageID = "msg-\(UUID().uuidString)"
-            messageMapping.draft(id, localID: currentMessageID)
-            if roundsExecuted > 0 { chatPhase = .streamingProse }
+            beginDraft(id)
         case .requestOpened:
             chatPhase = .streamingProse
-        case .modelSelected(let model, let retry):
-            if model != activeModel {
-                activeModel = model
-                if retry,
-                   host.request.agent.providerID == host.request.provider
-                   .id { host.request.agent.model = model }
-            }
+        case .modelSelected(let model, _):
+            activeModel = model
         case .inference(let event):
-            contentBuffer = activeOperation?.partialContent ?? ""
-            switch event {
-            case .contentDelta(let delta):
-                chatPhase = .streamingProse
-                throttler.feed(delta)
-                onContentDelta?(delta)
-            case .toolCall:
-                hasToolCalls = true
-                chatPhase = .streamingTools
-            case .finished(let reason):
-                chatPhase = reason == .toolCalls && hasToolCalls ? .readyToExecute : .streamingProse
-            default: break
-            }
+            receiveInference(event)
         case .requestReported: break
         case .output:
-            committedMessages = messageMapping.messages(activeOperation?.retainedOutput() ?? [])
-            if chatPhase == .executingTools,
-               !contentBuffer.isEmpty { throttler.resetKeepingPhase(.waiting) }
+            presentOutput()
         case .finished:
             chatPhase = .done
+        }
+    }
+
+    private func beginDraft(_ id: UInt64) {
+        throttler.resetKeepingPhase(.waiting)
+        contentBuffer = ""
+        hasToolCalls = false
+        currentMessageID = "msg-\(UUID().uuidString)"
+        messageMapping.draft(id, localID: currentMessageID)
+        if roundsExecuted > 0 { chatPhase = .streamingProse }
+    }
+
+    private func presentOutput() {
+        committedMessages = messageMapping.messages(activeOperation?.retainedOutput() ?? [])
+        if chatPhase == .executingTools,
+           !contentBuffer.isEmpty { throttler.resetKeepingPhase(.waiting) }
+    }
+
+    private func receiveInference(_ event: EiginSDK.Experimental.Inference.Event) {
+        contentBuffer = activeOperation?.partialContent ?? ""
+        switch event {
+        case .contentDelta(let delta):
+            chatPhase = .streamingProse
+            throttler.feed(delta)
+            onContentDelta?(delta)
+        case .toolCall:
+            hasToolCalls = true
+            chatPhase = .streamingTools
+        case .finished(let reason):
+            chatPhase = reason == .toolCalls && hasToolCalls ? .readyToExecute : .streamingProse
+        default: break
         }
     }
 
@@ -301,15 +223,6 @@ final class AgenticChatLoop {
         await waitForThrottlerDrain()
     }
 
-    /// Commits the current round: captures produced messages and settles streaming
-    /// state. Call synchronously before appending to the display message list so
-    /// SwiftUI batches both changes in one update cycle.
-    func completeRound() -> [ChatMessage] {
-        let messages = producedMessages
-        settle()
-        return messages
-    }
-
     /// Clears streaming state after the caller has committed produced messages.
     /// Call this synchronously after appending to `displayMessages` so SwiftUI
     /// batches both changes (committed messages appear + streaming item disappears).
@@ -318,10 +231,11 @@ final class AgenticChatLoop {
         activeOperation?.cancel()
         activeOperation = nil
         contentBuffer = ""
+        releaseInteractions()
         renewToolExecution()
+        startingTurn = false
         operationID = UUID()
         messageMapping = TurnMessageMapping()
-        producedMessages = []
         committedMessages = []
     }
 
@@ -332,20 +246,10 @@ final class AgenticChatLoop {
 
     /// Resets all state for a new turn.
     func reset() {
-        throttler.reset()
-        renewToolExecution()
+        settle()
         chatPhase = .idle
-        activeOperation?.cancel()
-        activeOperation = nil
-        contentBuffer = ""
-        operationID = UUID()
-        messageMapping = TurnMessageMapping()
-        producedMessages = []
-        committedMessages = []
         shouldStop = false
-        pendingBrowsing = nil
-        pendingOptions = nil
-        pendingConnection = nil
+        roundsExecuted = 0
         currentMessageID = ""
     }
 
@@ -367,7 +271,8 @@ final class AgenticChatLoop {
     }
 
     /// Resolves a pending browsing request from the UI.
-    func resolveBrowsing(_ result: BrowsingResult) {
+    func resolveBrowsing(_ result: BrowsingResult, requestID: UUID) {
+        guard pendingBrowsing?.id == requestID else { return }
         browsingContinuation?.resume(returning: result)
         browsingContinuation = nil
         pendingBrowsing = nil
@@ -384,7 +289,8 @@ final class AgenticChatLoop {
     }
 
     /// Resolves a pending connection request from the UI.
-    func resolveConnection(_ result: CapabilityConnectResult) {
+    func resolveConnection(_ result: CapabilityConnectResult, requestID: UUID) {
+        guard pendingConnection?.id == requestID else { return }
         connectionContinuation?.resume(returning: result)
         connectionContinuation = nil
         pendingConnection = nil
@@ -400,7 +306,8 @@ final class AgenticChatLoop {
     }
 
     /// Resolves a pending options request from the UI.
-    func resolveOptions(_ selection: OptionSelection) {
+    func resolveOptions(_ selection: OptionSelection, requestID: UUID) {
+        guard pendingOptions?.responseID == requestID else { return }
         optionsContinuation?.resume(returning: selection)
         optionsContinuation = nil
         pendingOptions = nil
@@ -408,33 +315,29 @@ final class AgenticChatLoop {
 
     /// Force-dismiss any pending options (e.g. when user sends a text message).
     func dismissPendingOptions() {
-        if pendingOptions != nil {
-            resolveOptions(.dismissed)
+        if let request = pendingOptions {
+            resolveOptions(.dismissed, requestID: request.responseID)
         }
     }
 
     /// Stops the stream and returns a checkpoint of safe messages.
     /// Returns only messages that were safely committed before the stop point.
     func stop() -> [ChatMessage] {
-        guard chatPhase != .idle || toolExecution.activeCalls > 0 || pendingPermission != nil
+        guard startingTurn || activeOperation != nil || chatPhase != .idle || toolExecution
+            .activeCalls > 0 || pendingPermission != nil
         else { return [] }
         shouldStop = true
         let checkpoint = activeOperation?.stop() ?? []
         throttler.abort()
         toolExecution.stop()
-        // Cancel any pending browsing request
-        browsingContinuation?.resume(returning: .cancelled)
-        browsingContinuation = nil
-        pendingBrowsing = nil
-        // Cancel any pending connection: stopping isn't an answer
-        connectionContinuation?.resume(returning: .cancelled)
-        connectionContinuation = nil
-        pendingConnection = nil
-        // Cancel any pending interactive tool
-        optionsContinuation?.resume(returning: .dismissed)
-        optionsContinuation = nil
-        pendingOptions = nil
+        releaseInteractions()
         return messageMapping.messages(checkpoint)
+    }
+
+    private func releaseInteractions() {
+        if let request = pendingBrowsing { resolveBrowsing(.cancelled, requestID: request.id) }
+        if let request = pendingConnection { resolveConnection(.cancelled, requestID: request.id) }
+        dismissPendingOptions()
     }
 
     // MARK: - Private
@@ -453,20 +356,6 @@ final class AgenticChatLoop {
             }
             try? await Task.sleep(for: .milliseconds(50))
         }
-    }
-
-    /// Runs a host-supplied initial call under the chat’s current permission policy.
-    func executeToolCall(
-        _ call: ToolCall,
-        agent: Agent,
-        executor: ToolExecutor
-    ) async -> ToolResult {
-        await toolExecution.execute(
-            call,
-            agent: agent,
-            executor: executor,
-            approval: toolExecution.requestPermission
-        )
     }
 
     /// Captures completed work and partial prose for persistence after a failure.

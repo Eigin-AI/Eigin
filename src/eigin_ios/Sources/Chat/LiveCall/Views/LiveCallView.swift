@@ -86,31 +86,31 @@ struct LiveCallView: View {
         }
         .onChange(of: scenePhase) { _, newPhase in
             service.isForegrounded = newPhase == .active
-            if newPhase == .background, let request = service.chatLoop.pendingPermission {
-                service.chatLoop.resolvePermission(.deny, requestID: request.id)
+            if newPhase == .background, let request = service.turnPresentation.pendingPermission {
+                service.turnPresentation.resolvePermission(.deny, requestID: request.id)
             }
             // Leaving the call isn't an answer to a connect request.
-            if newPhase == .background, service.chatLoop.pendingConnection != nil {
-                service.chatLoop.resolveConnection(.cancelled)
+            if newPhase == .background, let request = service.turnPresentation.pendingConnection {
+                service.turnPresentation.resolveConnection(.cancelled, requestID: request.id)
             }
         }
-        .onChange(of: service.chatLoop.pendingPermission) { _, request in
+        .onChange(of: service.turnPresentation.pendingPermission) { _, request in
             if request != nil { service.playPermissionSound() }
         }
         .sheet(item: Binding(
-            get: { service.chatLoop.pendingConnection },
-            set: { if $0 == nil { service.chatLoop.resolveConnection(.declined) } }
+            get: { service.turnPresentation.pendingConnection },
+            set: { _ in }
         )) { request in
             ConnectCapabilitySheet(request: request) { result in
-                service.chatLoop.resolveConnection(result)
+                service.turnPresentation.resolveConnection(result, requestID: request.id)
             }
             .interactiveDismissDisabled()
         }
         .modifier(PermissionSheet(
-            request: service.chatLoop.pendingPermission,
+            request: service.turnPresentation.pendingPermission,
             agentName: agent.name,
             onResponse: { response, requestID in
-                service.chatLoop.resolvePermission(response, requestID: requestID)
+                service.turnPresentation.resolvePermission(response, requestID: requestID)
             }
         ))
     }

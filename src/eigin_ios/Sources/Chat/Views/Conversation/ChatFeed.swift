@@ -33,11 +33,10 @@ struct FeedInteractions {
     var permissionRequest: PermissionRequest?
     var onPermissionResponse: ((PermissionResponse, String) -> Void)?
     var browsingRequest: BrowsingRequest?
-    var onBrowsingComplete: ((BrowsingResult) -> Void)?
-    var onOptionSelected: ((String) -> Void)?
-    var onOptionDismissed: (() -> Void)?
+    var onBrowsingComplete: ((BrowsingResult, UUID) -> Void)?
+    var onOptionSelected: ((String, UUID) -> Void)?
     var connectionRequest: CapabilityRequest?
-    var onConnectionResolved: ((CapabilityConnectResult) -> Void)?
+    var onConnectionResolved: ((CapabilityConnectResult, UUID) -> Void)?
 }
 
 /// What the feed measures of its scroll view to size the viewport.

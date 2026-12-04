@@ -136,3 +136,26 @@ fn explicit_termination_after_tools_skips_refresh_and_another_request() {
         assert_eq!(host.contexts.lock().unwrap().len(), 1);
     });
 }
+
+#[test]
+fn exhausted_recovery_checkpoints_prose_without_executing_partial_tool_calls() {
+    block_on(async {
+        let host = Arc::new(Host::default());
+        host.scripts.lock().unwrap().extend([
+            Script::events(vec![finish()]),
+            Script::events(vec![
+                text("partial"),
+                InferenceEvent::ToolCall {
+                    call: call("pending"),
+                },
+            ]),
+        ]);
+        let turn = operation(host.clone());
+        assert!(turn.run().await.is_err());
+        assert!(host.calls.lock().unwrap().is_empty());
+        let checkpoint = turn.checkpoint();
+        assert_eq!(checkpoint.len(), 1);
+        assert_eq!(checkpoint[0].message.content.as_deref(), Some("partial"));
+        assert!(checkpoint[0].message.tool_calls.is_none());
+    });
+}

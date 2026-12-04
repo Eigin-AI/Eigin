@@ -1,10 +1,13 @@
+import Factory
 import Foundation
 import SwiftData
 
-extension AgenticChatLoop {
+extension ChatTurnHost {
     /// Refreshes host inventory while the SDK retains dispatch and replacement ownership.
-    func catalogRefresh(agent: Agent) -> @MainActor @Sendable (UUID) async -> RoutingProvider? {
-        { [modelRefresher] hostID in
+    static func catalogRefresh(agent: Agent)
+        -> @MainActor @Sendable (UUID) async -> RoutingProvider?
+    {
+        { [modelRefresher = Container.shared.providerModelRefresher()] hostID in
             guard let context = agent.modelContext,
                   let record = try? context.fetch(FetchDescriptor<Provider>())
                   .first(where: { $0.id == hostID }) else { return nil }

@@ -194,12 +194,12 @@ struct ChatView: View {
             } else {
                 ChatFeed(
                     items: viewModel.chatItems,
-                    throttler: viewModel.chatLoop.throttler,
-                    streamingItemID: viewModel.chatLoop.streamingItemID,
-                    chatPhase: viewModel.chatLoop.chatPhase,
+                    throttler: viewModel.turnPresentation.throttler,
+                    streamingItemID: viewModel.turnPresentation.streamingItemID,
+                    chatPhase: viewModel.turnPresentation.chatPhase,
                     messageText: $viewModel.messageText,
                     isInputDisabled: !canSend ||
-                        (viewModel.isTurnInProgress && !viewModel.chatLoop
+                        (viewModel.isTurnInProgress && !viewModel.turnPresentation
                             .isAwaitingUserInteraction),
                     autoStartDictation: opening == .dictation,
                     autoShowCamera: opening == .camera,
@@ -217,7 +217,7 @@ struct ChatView: View {
                             )
                         }
                     },
-                    onStop: (viewModel.isStreaming && !viewModel.chatLoop
+                    onStop: (viewModel.isStreaming && !viewModel.turnPresentation
                         .isAwaitingUserInteraction) ? { viewModel.handleStop() } : nil,
                     pagination: FeedPagination(
                         hasOlderMessages: viewModel.window.hasOlderMessages,
@@ -230,23 +230,26 @@ struct ChatView: View {
                         }
                     ),
                     interactions: FeedInteractions(
-                        permissionRequest: viewModel.chatLoop.pendingPermission,
+                        permissionRequest: viewModel.turnPresentation.pendingPermission,
                         onPermissionResponse: { response, requestID in
-                            viewModel.chatLoop.resolvePermission(response, requestID: requestID)
+                            viewModel.turnPresentation.resolvePermission(
+                                response,
+                                requestID: requestID
+                            )
                         },
-                        browsingRequest: viewModel.chatLoop.pendingBrowsing,
-                        onBrowsingComplete: { result in
-                            viewModel.chatLoop.resolveBrowsing(result)
+                        browsingRequest: viewModel.turnPresentation.pendingBrowsing,
+                        onBrowsingComplete: { result, id in
+                            viewModel.turnPresentation.resolveBrowsing(result, requestID: id)
                         },
-                        onOptionSelected: { label in
-                            viewModel.chatLoop.resolveOptions(.selected(label: label))
+                        onOptionSelected: { label, id in
+                            viewModel.turnPresentation.resolveOptions(
+                                .selected(label: label),
+                                requestID: id
+                            )
                         },
-                        onOptionDismissed: {
-                            viewModel.chatLoop.resolveOptions(.dismissed)
-                        },
-                        connectionRequest: viewModel.chatLoop.pendingConnection,
-                        onConnectionResolved: { result in
-                            viewModel.chatLoop.resolveConnection(result)
+                        connectionRequest: viewModel.turnPresentation.pendingConnection,
+                        onConnectionResolved: { result, id in
+                            viewModel.turnPresentation.resolveConnection(result, requestID: id)
                         }
                     ),
                     context: FeedContext(

@@ -12,7 +12,7 @@ struct ChatFeedRow: View {
     /// Action for the trailing user-message footer; shown when
     /// `showsUserMessageFooter` is true.
     var onUserMessageFooterAction: (() -> Void)?
-    var onOptionSelected: ((String) -> Void)?
+    var onOptionSelected: ((String, UUID) -> Void)?
     var onFocusInput: (() -> Void)?
     var onContinue: (() -> Void)?
     var onSelectError: ((ConnectionError) -> Void)?
@@ -63,7 +63,7 @@ struct ChatFeedRow: View {
         case .options(_, let set):
             OptionsGroupView(
                 set: set,
-                onSelect: { onOptionSelected?($0) },
+                onSelect: { onOptionSelected?($0, set.responseID) },
                 onFocusInput: { onFocusInput?() }
             )
         case .compaction(_, let progress, let summary):

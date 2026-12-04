@@ -616,10 +616,11 @@ struct ChatViewModelTests {
         vm.send(agent: agent, provider: provider, space: nil, spaces: [], mcpServers: [])
         let firstTask = vm.streamTask
         let deadline = ContinuousClock.now + .seconds(5)
-        while vm.chatLoop.pendingOptions?.id != "original", ContinuousClock.now < deadline {
+        while vm.turnPresentation.pendingOptions?.id != "original", ContinuousClock.now < deadline {
             try await Task.sleep(for: .milliseconds(10))
         }
-        try #require(vm.chatLoop.pendingOptions?.id == "original")
+        try #require(vm.turnPresentation.pendingOptions?.id == "original")
+        let oldInteractions = vm.turnInteractions
         vm.messageText = "Something else"
         if retry {
             service.throwOnEventStream(OpenAICompatibleClientError.httpError(400, body: nil))
@@ -639,16 +640,23 @@ struct ChatViewModelTests {
         }
         #expect(vm.isTurnInProgress)
         let replacementDeadline = ContinuousClock.now + .seconds(5)
-        while vm.chatLoop.pendingOptions?.id != "replacement",
+        while vm.turnPresentation.pendingOptions?.id != "replacement",
               ContinuousClock.now < replacementDeadline
         {
             try await Task.sleep(for: .milliseconds(10))
         }
-        try #require(vm.chatLoop.pendingOptions?.id == "replacement")
-        #expect(vm.chatLoop.isAwaitingUserInteraction)
+        try #require(vm.turnPresentation.pendingOptions?.id == "replacement")
+        let late = await oldInteractions.options(.init(id: "late", question: nil, options: []))
+        guard case .dismissed = late
+        else { Issue.record("Stale tool opened an interaction"); return }
+        #expect(vm.turnPresentation.pendingOptions?.id == "replacement")
+        #expect(vm.turnPresentation.isAwaitingUserInteraction)
         #expect(vm.window.allPersisted.count { $0.toolCallID == "original" } == 1)
         #expect(service.capturedEventMessages.count { $0.toolCallID == "original" } == 1)
-        vm.chatLoop.resolveOptions(.selected(label: "Continue"))
+        try vm.turnPresentation.resolveOptions(
+            .selected(label: "Continue"),
+            requestID: #require(vm.turnPresentation.pendingOptions).responseID
+        )
         await vm.streamTask?.value
         #expect(vm.chatError == nil)
         #expect(!vm.isTurnInProgress)
@@ -793,10 +801,10 @@ struct ChatViewModelTests {
         vm.continueTurn(agent: agent, provider: provider, space: nil, spaces: [], mcpServers: [])
         // A broken gate waits on a sheet here; stop it so the regression fails without hanging.
         for _ in 0 ..< 1000 {
-            if !vm.isTurnInProgress || vm.chatLoop.pendingConnection != nil { break }
+            if !vm.isTurnInProgress || vm.turnPresentation.pendingConnection != nil { break }
             try await Task.sleep(for: .milliseconds(10))
         }
-        let openedOnRetry = vm.chatLoop.pendingConnection != nil
+        let openedOnRetry = vm.turnPresentation.pendingConnection != nil
         if vm.isTurnInProgress { vm.handleStop() }
         await vm.streamTask?.value
         #expect(!openedOnRetry)
@@ -811,12 +819,15 @@ struct ChatViewModelTests {
         vm.messageText = "Yes, open it"
         vm.send(agent: agent, provider: provider, space: nil, spaces: [], mcpServers: [])
         for _ in 0 ..< 1000 {
-            if !vm.isTurnInProgress || vm.chatLoop.pendingConnection != nil { break }
+            if !vm.isTurnInProgress || vm.turnPresentation.pendingConnection != nil { break }
             try await Task.sleep(for: .milliseconds(10))
         }
-        #expect(vm.chatLoop.pendingConnection?.capabilities == [.health])
-        vm.chatLoop.resolveConnection(.cancelled)
-        if vm.isTurnInProgress, vm.chatLoop.pendingConnection != nil { vm.handleStop() }
+        #expect(vm.turnPresentation.pendingConnection?.capabilities == [.health])
+        try vm.turnPresentation.resolveConnection(
+            .cancelled,
+            requestID: #require(vm.turnPresentation.pendingConnection).id
+        )
+        if vm.isTurnInProgress, vm.turnPresentation.pendingConnection != nil { vm.handleStop() }
         await vm.streamTask?.value
     }
 
@@ -846,7 +857,7 @@ struct ChatViewModelTests {
         await vm.streamTask?.value
         #expect(vm.chatError?.recovery == (credits ? .purchaseEiginRelayCredits : .continueTurn))
         #expect(vm.window.messages.count(where: { $0.toolCallID == "completed" }) == 1)
-        #expect(vm.chatLoop.committedMessages.isEmpty)
+        #expect(vm.turnPresentation.committedMessages.isEmpty)
         let userCount = vm.window.messages.count(where: { $0.role == "user" })
         service.enqueueEventStream([.contentDelta("Done."), .finished(.stop)])
         vm.continueTurn(
@@ -1349,7 +1360,7 @@ extension ChatViewModelTests {
         first.release()
         await predecessor?.value
         #expect(vm.isTurnInProgress)
-        #expect(vm.chatLoop.throttler.fullText == "Second answer")
+        #expect(vm.turnPresentation.throttler.fullText == "Second answer")
         second.release()
         await vm.streamTask?.value
         #expect(vm.window.messages.compactMap(\.content) == [

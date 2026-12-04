@@ -2,7 +2,7 @@ import Foundation
 
 /// A request to browse a URL in a visible WKWebView.
 struct BrowsingRequest: Identifiable, Equatable {
-    let id: String // tool call ID
+    let id = UUID()
     let url: URL
     let toolDisplayName: String
 }

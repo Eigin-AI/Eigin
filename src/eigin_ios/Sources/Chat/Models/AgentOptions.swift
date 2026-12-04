@@ -4,6 +4,7 @@ import SwiftUI
 
 /// A set of options presented to the user by the agent.
 struct OptionSet: Identifiable, Equatable {
+    let responseID = UUID()
     let id: String // tool call ID
     let question: String?
     let options: [OptionItem]

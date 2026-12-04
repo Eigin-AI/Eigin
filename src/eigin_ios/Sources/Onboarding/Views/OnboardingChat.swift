@@ -27,7 +27,7 @@ struct OnboardingChat: View {
     let onComplete: () -> Void
     let onBack: () -> Void
 
-    @State private var chatLoop = AgenticChatLoop(isBootstrap: true)
+    @State private var turnPresentation = ChatTurnPresentation()
     @State private var agent: Agent
     @State private var displayedMessages: [ChatMessage] = []
     @State private var messageText = ""
@@ -61,13 +61,13 @@ struct OnboardingChat: View {
     }
 
     private var isStreaming: Bool {
-        chatLoop.phase == .waiting || chatLoop.phase == .streaming || isFinishing
+        turnPresentation.phase == .waiting || turnPresentation.phase == .streaming || isFinishing
     }
 
     private var chatItems: [ChatItem] {
         ChatItem.buildItems(
-            from: displayedMessages + chatLoop.committedMessages,
-            chatLoop: chatLoop,
+            from: displayedMessages + turnPresentation.committedMessages,
+            turnPresentation: turnPresentation,
             chatError: chatError
         )
     }
@@ -77,9 +77,9 @@ struct OnboardingChat: View {
             VStack(spacing: 0) {
                 ChatFeed(
                     items: chatItems,
-                    throttler: chatLoop.throttler,
-                    streamingItemID: chatLoop.streamingItemID,
-                    chatPhase: chatLoop.chatPhase,
+                    throttler: turnPresentation.throttler,
+                    streamingItemID: turnPresentation.streamingItemID,
+                    chatPhase: turnPresentation.chatPhase,
                     isPreparing: isFinishing,
                     messageText: $messageText,
                     isInputDisabled: isStreaming,
@@ -153,7 +153,7 @@ struct OnboardingChat: View {
             assessInBackground(model: turnModel)
         }
 
-        chatLoop.throttler.start()
+        turnPresentation.throttler.start()
 
         let language = languageManager.currentLanguage.displayName
         let trimmedName = name.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -195,10 +195,11 @@ struct OnboardingChat: View {
             commit = committed
         }
         // Nothing is said after the commit: the reveal speaks for the agent.
-        chatLoop.shouldTerminate = { commit != nil }
         do {
             let routing = routingContext(turnModel)
-            _ = try await chatLoop.run(
+            let completed = try await ChatTurnHost.run(
+                presenting: turnPresentation,
+                shouldTerminate: { commit != nil },
                 messages: apiMessages,
                 tools: registry.definitions,
                 agent: agent,
@@ -208,7 +209,8 @@ struct OnboardingChat: View {
                 model: turnModel,
                 routing: routing
             )
-            let completed = chatLoop.completeRound()
+            guard !Task.isCancelled else { return }
+            turnPresentation.settle()
             displayedMessages.append(contentsOf: completed)
 
             if commit != nil || pacing.shouldForceFinish(turnsTaken: userTurns) {
@@ -216,7 +218,7 @@ struct OnboardingChat: View {
             }
         } catch {
             chatError = ConnectionError(from: error)
-            chatLoop.abort()
+            turnPresentation.abort()
         }
     }
 

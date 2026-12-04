@@ -14,9 +14,9 @@ struct DoneTool: Tool {
     }
 
     /// Optional callback fired on execution — used by background prompts to signal completion.
-    let onDone: (@Sendable () -> Void)?
+    let onDone: (@MainActor @Sendable () -> Void)?
 
-    init(onDone: (@Sendable () -> Void)? = nil) {
+    init(onDone: (@MainActor @Sendable () -> Void)? = nil) {
         self.onDone = onDone
     }
 

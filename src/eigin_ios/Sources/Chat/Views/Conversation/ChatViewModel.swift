@@ -40,8 +40,28 @@ final class ChatViewModel {
     var messageText = ""
     var window = MessageWindow()
     private let skillConnectionGate = SkillConnectionGate()
-    var chatLoop = AgenticChatLoop(isBootstrap: false)
+    var turnPresentation = ChatTurnPresentation()
     var streamTask: Task<Void, Never>?
+    typealias TurnInteractions = (
+        browse: BrowseHandler,
+        options: OptionsHandler,
+        connect: ConnectCapabilityHandler
+    )
+
+    /// Binds native interaction requests to the turn that created its tool registry.
+    var turnInteractions: TurnInteractions {
+        let owner = activeTurnID
+        let active: @MainActor @Sendable () -> ChatTurnPresentation? = { [weak self] in
+            guard let self, let owner, activeTurnID == owner, !Task.isCancelled else { return nil }
+            return turnPresentation
+        }
+        return (
+            { await active()?.requestBrowsing($0) ?? .cancelled },
+            { await active()?.presentOptions($0) ?? .dismissed },
+            { await active()?.requestConnection($0) ?? .cancelled }
+        )
+    }
+
     private var activeTurnID: UUID?
     private(set) var chatError: ConnectionError?
     /// True from the moment a turn is kicked off (user send or retry) until the
@@ -70,13 +90,13 @@ final class ChatViewModel {
     }
 
     var isStreaming: Bool {
-        chatLoop.phase == .waiting || chatLoop.phase == .streaming
+        turnPresentation.phase == .waiting || turnPresentation.phase == .streaming
     }
 
     var chatItems: [ChatItem] {
         ChatItem.buildItems(
-            from: window.messages + chatLoop.committedMessages,
-            chatLoop: chatLoop,
+            from: window.messages + turnPresentation.committedMessages,
+            turnPresentation: turnPresentation,
             chatError: chatError
         )
     }
@@ -236,7 +256,7 @@ final class ChatViewModel {
         mcpServers: [MCPServer],
         integrations: [Integration] = []
     ) {
-        guard !isTurnInProgress || chatLoop.isAwaitingUserInteraction else { return }
+        guard !isTurnInProgress || turnPresentation.isAwaitingUserInteraction else { return }
         let sentAt = ContinuousClock.now
         let text = messageText.trimmingCharacters(in: .whitespaces)
         let pendingAttachments = stagedAttachments
@@ -245,7 +265,7 @@ final class ChatViewModel {
         // If an interactive tool is waiting (e.g. options are showing), stop the current
         // turn cleanly before starting the new user-message turn. handleStop() cancels
         // the pending options continuation via stop(), so no double-resume.
-        if chatLoop.isAwaitingUserInteraction {
+        if turnPresentation.isAwaitingUserInteraction {
             handleStop()
         }
 
@@ -388,12 +408,7 @@ final class ChatViewModel {
                 mcpServers: servers
             )
 
-            // A chat on screen can ask the person to connect what a skill needs.
-            let connectHandler: ConnectCapabilityHandler = { [weak self] request in
-                guard let self else { return .cancelled }
-                return await chatLoop.requestConnection(request)
-            }
-
+            let interactions = self.turnInteractions
             let turn: MessagePipeline.TurnInputs
             do { turn = try await MessagePipeline.prepareTurn(
                 messages: msgs,
@@ -406,15 +421,8 @@ final class ChatViewModel {
                 hintComposer: hintComposer,
                 mode: context,
                 hasSpaces: hasSpaces,
-                onBrowse: { [weak self] browsingRequest in
-                    guard let self else { return .cancelled }
-                    return await chatLoop.requestBrowsing(browsingRequest)
-                },
-                onPresentOptions: { [weak self] optionSet in
-                    guard let self else { return .dismissed }
-                    return await chatLoop.presentOptions(optionSet)
-                },
-                onConnectCapability: connectHandler,
+                onBrowse: interactions.browse, onPresentOptions: interactions.options,
+                onConnectCapability: interactions.connect,
                 skillConnectionGate: self.skillConnectionGate,
                 userMessageID: initiatingUserMessageID
             ) } catch {
@@ -434,18 +442,20 @@ final class ChatViewModel {
                   existingChat() != nil else { return }
             let registry = turn.registry
 
-            installToolRefresh(
+            let refreshTools = toolRefresh(
                 turn: turn, agent: agent, policy: policy,
                 scope: TurnToolScope(
                     chatID: chatID,
                     spaceID: spaceID,
                     userMessageID: initiatingUserMessageID
                 ),
-                connect: connectHandler
+                interactions: interactions
             )
 
             do {
-                let produced = try await chatLoop.run(
+                let produced = try await ChatTurnHost.run(
+                    presenting: turnPresentation,
+                    refreshTools: refreshTools,
                     messages: apiMessages,
                     tools: registry.definitions,
                     agent: agent,
@@ -497,24 +507,15 @@ final class ChatViewModel {
         let userMessageID: String?
     }
 
-    private func installToolRefresh(
+    private func toolRefresh(
         turn: MessagePipeline.TurnInputs,
         agent: Agent,
         policy: AgentPermissionPolicy,
         scope: TurnToolScope,
-        connect: @escaping ConnectCapabilityHandler
-    ) {
+        interactions: TurnInteractions
+    ) -> ChatTurnHost.ToolRefresh {
         let registry = turn.registry
-        // Rebuild tool registry mid-turn when skills are activated.
-        let browseHandler: BrowseHandler? = { [weak self] browsingRequest in
-            guard let self else { return .cancelled }
-            return await chatLoop.requestBrowsing(browsingRequest)
-        }
-        let optionsHandler: OptionsHandler? = { [weak self] optionSet in
-            guard let self else { return .dismissed }
-            return await chatLoop.presentOptions(optionSet)
-        }
-        chatLoop.onToolsChanged = { [weak self] in
+        return { [weak self] in
             guard let self else { return (tools: registry.definitions, executor: registry) }
             await turn.skillSession.prepareActiveSkills(agent: agent)
             let updatedSkills = turn.skillSession.activeSkills
@@ -528,9 +529,9 @@ final class ChatViewModel {
                     + updatedSkills.filter { !$0.alwaysActive },
                 skillSession: turn.skillSession,
                 mcpSkills: turn.skillSession.mcpSkills(context: agent.modelContext),
-                onBrowse: turn.compactToolRefresh ? nil : browseHandler,
-                onPresentOptions: optionsHandler,
-                onConnectCapability: connect,
+                onBrowse: turn.compactToolRefresh ? nil : interactions.browse,
+                onPresentOptions: interactions.options,
+                onConnectCapability: interactions.connect,
                 skillConnectionGate: skillConnectionGate,
                 userMessageID: scope.userMessageID
             )
@@ -545,7 +546,7 @@ final class ChatViewModel {
         guard activeTurnID == turnID else { return nil }
         try Task.checkCancellation()
         guard existingChat() != nil else {
-            chatLoop.abort()
+            turnPresentation.abort()
             return nil
         }
         // Keep streaming state checkpointable while metadata is encoded off main.
@@ -553,21 +554,21 @@ final class ChatViewModel {
         guard activeTurnID == turnID else { return nil }
         try Task.checkCancellation()
         guard existingChat() != nil else {
-            chatLoop.abort()
+            turnPresentation.abort()
             return nil
         }
-        let completed = chatLoop.completeRound()
-        window.messages.append(contentsOf: completed)
+        turnPresentation.settle()
+        window.messages.append(contentsOf: produced)
         window.trimIfNeeded()
         persistPreparedMessages(prepared)
-        return completed
+        return produced
     }
 
     private func failTurn(_ turnID: UUID, with error: Error) {
         // A stopped predecessor must leave the replacement turn untouched.
         guard activeTurnID == turnID else { return }
         if !(Task.isCancelled || error is CancellationError) {
-            let checkpoint = chatLoop.buildCheckpoint()
+            let checkpoint = turnPresentation.buildCheckpoint()
             if existingChat() != nil {
                 window.messages.append(contentsOf: checkpoint)
                 window.trimIfNeeded()
@@ -575,8 +576,8 @@ final class ChatViewModel {
             }
             chatError = ConnectionError(from: error)
         }
-        chatLoop.settle()
-        chatLoop.abort()
+        turnPresentation.settle()
+        turnPresentation.abort()
     }
 
     /// Asks the router where this turn should run and applies the answer.
@@ -620,9 +621,9 @@ final class ChatViewModel {
         activeTurnID = nil
         isTurnInProgress = false
         endBackgroundGrace()
-        let checkpoint = chatLoop.stop()
+        let checkpoint = turnPresentation.stop()
         window.messages.append(contentsOf: checkpoint)
-        chatLoop.settle()
+        turnPresentation.settle()
         window.trimIfNeeded()
         chatError = nil
         streamTask?.cancel()
@@ -646,7 +647,7 @@ final class ChatViewModel {
               !content.isEmpty
         else { return }
 
-        if chatLoop.isAwaitingUserInteraction { handleStop() }
+        if turnPresentation.isAwaitingUserInteraction { handleStop() }
 
         let storedMessage: Message?
         do { storedMessage = try persistedRetryMessage(last) }
@@ -828,9 +829,9 @@ final class ChatViewModel {
     }
 
     private func wirePermissionCallbacks(policy: AgentPermissionPolicy, chatID: UUID) {
-        chatLoop.permissionPolicy = policy
+        turnPresentation.permissionPolicy = policy
         let context = modelContext!
-        chatLoop.onChatGrant = { capabilities in
+        turnPresentation.onChatGrant = { capabilities in
             for capability in capabilities {
                 let grant = ChatToolGrant(chatID: chatID, capability: capability)
                 context.insert(grant)

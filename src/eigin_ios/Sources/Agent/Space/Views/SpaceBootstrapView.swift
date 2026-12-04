@@ -14,7 +14,7 @@ struct SpaceBootstrapView: View {
 
     @State private var messageText = ""
     @State private var displayMessages: [ChatMessage] = []
-    @State private var chatLoop = AgenticChatLoop(isBootstrap: true)
+    @State private var turnPresentation = ChatTurnPresentation()
     @State private var streamTask: Task<Void, Never>?
     @State private var chatError: ConnectionError?
     @State private var didAppear = false
@@ -22,7 +22,7 @@ struct SpaceBootstrapView: View {
     @State private var backgroundGuard: BackgroundTaskGuard?
 
     private var isStreaming: Bool {
-        chatLoop.phase == .waiting || chatLoop.phase == .streaming
+        turnPresentation.phase == .waiting || turnPresentation.phase == .streaming
     }
 
     @State private var doneCalled = false
@@ -37,7 +37,8 @@ struct SpaceBootstrapView: View {
 
     private var chatItems: [ChatItem] {
         ChatItem.buildItems(
-            from: displayMessages + chatLoop.committedMessages, chatLoop: chatLoop,
+            from: displayMessages + turnPresentation.committedMessages,
+            turnPresentation: turnPresentation,
             chatError: chatError
         )
     }
@@ -50,9 +51,9 @@ struct SpaceBootstrapView: View {
         VStack(spacing: 0) {
             ChatFeed(
                 items: chatItems,
-                throttler: chatLoop.throttler,
-                streamingItemID: chatLoop.streamingItemID,
-                chatPhase: chatLoop.chatPhase,
+                throttler: turnPresentation.throttler,
+                streamingItemID: turnPresentation.streamingItemID,
+                chatPhase: turnPresentation.chatPhase,
                 messageText: $messageText,
                 isInputDisabled: isStreaming,
                 onSend: { _ in send() },
@@ -115,9 +116,9 @@ struct SpaceBootstrapView: View {
 
     private func handleStop() {
         endBackgroundGrace()
-        let checkpoint = chatLoop.stop()
+        let checkpoint = turnPresentation.stop()
         displayMessages.append(contentsOf: checkpoint)
-        chatLoop.settle()
+        turnPresentation.settle()
         chatError = nil
         streamTask?.cancel()
     }
@@ -152,30 +153,7 @@ struct SpaceBootstrapView: View {
             ChatMessage(role: "user", content: "I'd like to create a new space."),
         ]
 
-        let voiceNames = voiceService.recommendedVoices.map(\.name)
-        let registry = ToolRegistry.spaceBootstrap(
-            voiceNames: voiceNames,
-            onDone: { Task { @MainActor in doneCalled = true } }
-        )
-
-        streamTask = Task {
-            defer { self.endBackgroundGrace() }
-            do {
-                _ = try await chatLoop.run(
-                    messages: messages,
-                    tools: registry.definitions,
-                    agent: agent,
-                    provider: provider,
-                    chatService: chatService,
-                    toolExecutor: registry
-                )
-                let completed = chatLoop.completeRound()
-                displayMessages.append(contentsOf: completed)
-            } catch {
-                chatError = ConnectionError(from: error)
-                chatLoop.abort()
-            }
-        }
+        startTurn(messages)
     }
 
     private func send() {
@@ -187,29 +165,29 @@ struct SpaceBootstrapView: View {
         messageText = ""
         chatError = nil
 
-        let apiMessages = buildAPIMessages()
-        let voiceNames = voiceService.recommendedVoices.map(\.name)
-        let registry = ToolRegistry.spaceBootstrap(
-            voiceNames: voiceNames,
-            onDone: { Task { @MainActor in doneCalled = true } }
-        )
+        startTurn(buildAPIMessages())
+    }
 
+    private func startTurn(_ messages: [ChatMessage]) {
+        let voiceNames = voiceService.recommendedVoices.map(\.name)
         streamTask = Task {
             defer { self.endBackgroundGrace() }
             do {
-                _ = try await chatLoop.run(
-                    messages: apiMessages,
-                    tools: registry.definitions,
+                let completed = try await SpaceBootstrapTurn.run(
+                    presenting: turnPresentation,
+                    messages: messages,
                     agent: agent,
                     provider: provider,
                     chatService: chatService,
-                    toolExecutor: registry
+                    voiceNames: voiceNames,
+                    onDone: { doneCalled = true }
                 )
-                let completed = chatLoop.completeRound()
+                guard !Task.isCancelled else { return }
+                turnPresentation.settle()
                 displayMessages.append(contentsOf: completed)
             } catch {
                 chatError = ConnectionError(from: error)
-                chatLoop.abort()
+                turnPresentation.abort()
             }
         }
     }
@@ -236,5 +214,33 @@ struct SpaceBootstrapView: View {
     private func finishSetup() {
         Haptics.light()
         dismiss()
+    }
+}
+
+/// Runs one bootstrap prompt. The finish button outlives the turn’s completion signal.
+@MainActor
+enum SpaceBootstrapTurn {
+    static func run(
+        presenting: ChatTurnPresentation,
+        messages: [ChatMessage],
+        agent: Agent,
+        provider: Provider,
+        chatService: ChatService,
+        voiceNames: [String],
+        onDone: @escaping @MainActor @Sendable () -> Void
+    ) async throws -> [ChatMessage] {
+        var completed = false
+        let registry = ToolRegistry
+            .spaceBootstrap(voiceNames: voiceNames) { completed = true; onDone() }
+        return try await ChatTurnHost.run(
+            presenting: presenting,
+            shouldTerminate: { completed },
+            messages: messages,
+            tools: registry.definitions,
+            agent: agent,
+            provider: provider,
+            chatService: chatService,
+            toolExecutor: registry
+        )
     }
 }

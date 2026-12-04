@@ -7,7 +7,7 @@ import UIKit
 @Observable @MainActor
 final class ChatFeedSheetState {
     var selectedError: ConnectionError?
-    var browsingRequest: BrowsingRequest?
+    let browsing = RequestSheetPresentation<BrowsingRequest>()
     var browsingPageReady = false
     var showActionSheet = false
     var showSpacePicker = false
@@ -27,11 +27,8 @@ struct ChatFeedSheets: ViewModifier {
     func body(content: Content) -> some View {
         content
             // Mirror incoming interaction requests into local presentation state.
-            .onChange(of: interactions.browsingRequest) { _, new in
-                if let new {
-                    state.browsingRequest = new
-                    state.browsingPageReady = false
-                }
+            .onChange(of: interactions.browsingRequest, initial: true) { _, new in
+                state.browsing.update(new)
             }
             .appSheet(
                 isPresented: Binding(
@@ -57,17 +54,17 @@ struct ChatFeedSheets: ViewModifier {
             // closing a sheet that just connected.
             .sheet(item: Binding(
                 get: { interactions.connectionRequest },
-                set: { if $0 == nil { interactions.onConnectionResolved?(.declined) } }
+                set: { _ in }
             )) { request in
                 ConnectCapabilitySheet(request: request) { result in
-                    interactions.onConnectionResolved?(result)
+                    interactions.onConnectionResolved?(result, request.id)
                 }
                 .interactiveDismissDisabled()
             }
             .appSheet(
                 isPresented: Binding(
-                    get: { state.browsingRequest != nil },
-                    set: { if !$0 { state.browsingRequest = nil } }
+                    get: { state.browsing.isPresented },
+                    set: { state.browsing.isPresented = $0 }
                 ),
                 title: Localized.Browsing.title,
                 description: state.browsingPageReady
@@ -76,16 +73,27 @@ struct ChatFeedSheets: ViewModifier {
                 detents: [.medium],
                 showsDismissButton: false,
                 onDismiss: {
-                    dismissBrowsing(
-                        result: .error("User dismissed the browser before request completed.")
-                    )
+                    state.browsingPageReady = false
+                    if let request = state.browsing.didDismiss() {
+                        interactions.onBrowsingComplete?(
+                            .error("User dismissed the browser before request completed."),
+                            request.id
+                        )
+                    }
                 }
             ) {
-                if let request = state.browsingRequest {
+                if let request = state.browsing.active {
                     WebBrowsingSheetContent(
                         request: request,
-                        onComplete: dismissBrowsing,
-                        onPageReadyChanged: { ready in state.browsingPageReady = ready }
+                        onComplete: { result in
+                            guard state.browsing.active?.id == request.id else { return }
+                            state.browsing.isPresented = false
+                            interactions.onBrowsingComplete?(result, request.id)
+                        },
+                        onPageReadyChanged: { ready in
+                            if state.browsing.active?.id == request
+                                .id { state.browsingPageReady = ready }
+                        }
                     )
                 }
             }
@@ -196,10 +204,5 @@ struct ChatFeedSheets: ViewModifier {
         }
 
         return items
-    }
-
-    private func dismissBrowsing(result: BrowsingResult) {
-        state.browsingRequest = nil
-        interactions.onBrowsingComplete?(result)
     }
 }
