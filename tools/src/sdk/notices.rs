@@ -457,6 +457,9 @@ fn missing_license_notice(
     license: &str,
 ) -> Result<(String, (String, String))> {
     let source = match (name, version, license) {
+        ("selectors", "0.41.0", "MPL-2.0") => {
+            "https://github.com/servo/stylo/tree/34d25f741765a0bdb894f8271852e633299352d8/selectors"
+        }
         ("uniffi" | "uniffi_core" | "uniffi_pipeline", "0.31.0", "MPL-2.0") => {
             "https://github.com/mozilla/uniffi-rs/tree/v0.31.0"
         }

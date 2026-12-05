@@ -1,3 +1,4 @@
+import { htmlToMarkdown, initialize, truncateMarkdown } from "../src";
 import { diagnostics } from "./diagnostics";
 import { knowledgeWorkspaceContract } from "./knowledge";
 import {
@@ -26,6 +27,41 @@ async function rejection(operation: Promise<unknown>): Promise<unknown> {
 
 export const contracts = {
   knowledgeWorkspaceContract,
+  async markdownConversion() {
+    await initialize();
+    const html = '<p><a href="/guide">Guide</a></p><p>More words here</p>';
+    const first = "[Guide](https://example.org/guide)";
+    const limit = first.length + 4;
+    const result = htmlToMarkdown(html, "https://example.org/page", limit);
+    assert(
+      result.markdown === first,
+      "Relative link or paragraph boundary changed",
+    );
+    assert(
+      result.warnings[0] === `Content truncated to ${limit} characters.`,
+      "Missing warning",
+    );
+    for (const tag of ["div", "article"]) {
+      const nested =
+        `<${tag}>`.repeat(1024) +
+        '<h2><a href="/guide"><strong>Guide</strong></a></h2>' +
+        `</${tag}>`.repeat(1024);
+      assert(
+        htmlToMarkdown(nested, "https://example.org", undefined).markdown ===
+          "## [**Guide**](https://example.org/guide)",
+        `Deep ${tag} semantics changed`,
+      );
+    }
+    const wide = "<tr>" + "<td>field</td>".repeat(512) + "</tr>";
+    const sparse =
+      "<table>" + wide + "<tr><td>value</td></tr>".repeat(512) + "</table>";
+    const table = htmlToMarkdown(sparse, undefined, undefined).markdown;
+    assert(
+      table.endsWith("| value |") && table.length < sparse.length,
+      "Sparse rows expanded",
+    );
+    assert(truncateMarkdown("a👩🏽‍💻b", 2).markdown === "a👩🏽‍💻", "Split grapheme");
+  },
   async performanceEventsPreserveOptionalMeasurements() {
     const events = performanceEventsFixture();
     assert(events.length === 3, "Expected three operational events");

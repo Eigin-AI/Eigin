@@ -1,3 +1,4 @@
+import EiginSDK
 import Foundation
 
 /// Errors specific to web tools (fetch / search).
@@ -38,6 +39,7 @@ enum HTMLSanitizer {
     /// - Parameter session: Injectable for tests; defaults to the shared session.
     static func fetchAndSanitize(
         url: URL,
+        limit: Int = maxOutputLength,
         session: URLSession = .shared
     ) async throws -> (text: String, warnings: [String]) {
         var request = URLRequest(url: url)
@@ -72,7 +74,7 @@ enum HTMLSanitizer {
             throw WebToolError.decodingFailed
         }
 
-        let result = sanitize(html, baseURL: url)
+        let result = sanitize(html, baseURL: url, limit: limit)
         if result.text.isEmpty {
             throw WebToolError.emptyContent
         }
@@ -94,12 +96,13 @@ enum HTMLSanitizer {
     /// `baseURL` resolves relative link and image URLs against the page URL.
     static func sanitize(
         _ html: String,
-        baseURL: URL? = nil
+        baseURL: URL? = nil,
+        limit: Int = maxOutputLength
     ) -> (text: String, warnings: [String]) {
-        let outcome = MarkdownTruncation.truncateWithWarning(
-            HTMLToMarkdownConverter.convert(html, baseURL: baseURL),
-            limit: maxOutputLength
+        let outcome = EiginSDK.Markdown.convert(
+            html, baseURL: baseURL,
+            limit: limit
         )
-        return (outcome.text, outcome.warnings)
+        return (outcome.markdown, outcome.warnings)
     }
 }

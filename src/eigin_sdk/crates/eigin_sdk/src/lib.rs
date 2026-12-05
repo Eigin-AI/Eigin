@@ -19,6 +19,8 @@ pub mod http;
 pub mod inference;
 /// Experimental source-backed knowledge workspaces.
 pub mod knowledge;
+/// HTML conversion and structural Markdown truncation.
+pub mod markdown;
 /// Curated model knowledge and preference policy.
 pub mod model_catalog;
 /// Relay API client operations.

@@ -188,6 +188,25 @@ struct WebToolTests {
         }
     }
 
+    @Test func fetchReportsEffectiveLimitAfterParagraphCut() async throws {
+        let url = try #require(URL(string: "https://example.org/long-page"))
+        let html = "<p>Intro</p><p>" + String(repeating: "a", count: 25000) + "</p>"
+        let session = FakeURLProtocol.fakeSession()
+        FakeURLProtocol.stubResponse(
+            for: url.absoluteString,
+            data: Data(html.utf8),
+            statusCode: 200,
+            headers: ["Content-Type": "text/html"]
+        )
+        let result = try await HTMLSanitizer.fetchAndSanitize(
+            url: url,
+            limit: 100,
+            session: session
+        )
+        #expect(result.text == "Intro")
+        #expect(result.warnings == ["Content truncated to 100 characters."])
+    }
+
     /// Textual content types still pass the check and get sanitized.
     @Test func fetchAcceptsTextualContentType() async throws {
         let session = FakeURLProtocol.fakeSession()
