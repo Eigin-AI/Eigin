@@ -7,7 +7,10 @@ final class URLSessionHTTPTransport: HttpTransport, @unchecked Sendable {
     private let lock = NSLock()
     private var exchanges: [UInt64: URLSessionExchange] = [:]
 
-    init(session: URLSession) {
+    private let timeout: TimeInterval?
+
+    init(session: URLSession, timeout: TimeInterval? = nil) {
+        self.timeout = timeout
         self.session = session
     }
 
@@ -17,6 +20,7 @@ final class URLSessionHTTPTransport: HttpTransport, @unchecked Sendable {
             return
         }
         var native = URLRequest(url: url)
+        if let timeout { native.timeoutInterval = timeout }
         native.httpMethod = request.method
         native.httpBody = request.body.isEmpty ? nil : request.body
         for (key, value) in request.headers {

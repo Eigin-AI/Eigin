@@ -1,0 +1,141 @@
+use super::{
+    RelayApiError, RelayAssetManifest, RelayBalanceResponse, RelayCreditProduct,
+    RelayModelStatusResponse, RelayRedeemResponse, RelaySearchQuery, http, requests::RedeemRequest,
+    responses::ProductCatalog,
+};
+use crate::http::{HttpOperation, HttpRequest};
+use std::{collections::HashMap, sync::Arc};
+use url::Url;
+
+/// Authenticated Relay API client. Each call uses a separate cancellable request.
+#[derive(uniffi::Object)]
+pub struct RelayApiClient {
+    base_url: Url,
+    api_key: String,
+}
+
+#[uniffi::export]
+impl RelayApiClient {
+    /// Validate the host-provided base URL and Relay key.
+    #[uniffi::constructor]
+    pub fn new(base_url: String, api_key: String) -> Result<Arc<Self>, RelayApiError> {
+        if api_key.trim().is_empty() {
+            return Err(RelayApiError::NotConfigured);
+        }
+        let base = url::Url::parse(&base_url)
+            .ok()
+            .filter(|url| url.scheme() == "https")
+            .filter(|url| url.host().is_some())
+            .filter(|url| url.query().is_none() && url.fragment().is_none())
+            .ok_or(RelayApiError::NotConfigured)?;
+        Ok(Arc::new(Self {
+            base_url: base,
+            api_key,
+        }))
+    }
+
+    /// Read shared model health observations.
+    pub async fn model_status(
+        &self,
+        operation: Arc<HttpOperation>,
+    ) -> Result<RelayModelStatusResponse, RelayApiError> {
+        http::json(
+            operation,
+            self.request("GET", self.endpoint(&["models", "status"])),
+        )
+        .await
+    }
+
+    /// Get raw search results with optional regional and site filters.
+    pub async fn search(
+        &self,
+        operation: Arc<HttpOperation>,
+        query: RelaySearchQuery,
+    ) -> Result<String, RelayApiError> {
+        let mut url = self.endpoint(&["search"]);
+        query.apply_to(&mut url);
+        let bytes = http::bytes(operation, self.request("GET", url)).await?;
+        Ok(String::from_utf8(bytes).unwrap_or_default())
+    }
+
+    /// List credit products before a wallet exists.
+    pub async fn products(
+        &self,
+        operation: Arc<HttpOperation>,
+    ) -> Result<Vec<RelayCreditProduct>, RelayApiError> {
+        let catalog: ProductCatalog = http::json(
+            operation,
+            self.request("GET", self.endpoint(&["credits", "products"])),
+        )
+        .await?;
+        Ok(catalog.products)
+    }
+
+    /// Exchange an entitlement proof for a wallet.
+    pub async fn redeem(
+        &self,
+        operation: Arc<HttpOperation>,
+        kind: String,
+        proof: String,
+    ) -> Result<RelayRedeemResponse, RelayApiError> {
+        let mut request = self.request("POST", self.endpoint(&["credits", "redeem"]));
+        request
+            .headers
+            .insert("Content-Type".into(), "application/json".into());
+        request.body =
+            serde_json::to_vec(&RedeemRequest { kind, proof }).expect("strings serialize to JSON");
+        http::json(operation, request).await
+    }
+
+    /// Read the balance of a single wallet.
+    pub async fn balance(
+        &self,
+        operation: Arc<HttpOperation>,
+        token: String,
+    ) -> Result<RelayBalanceResponse, RelayApiError> {
+        let mut request = self.request("GET", self.endpoint(&["credits", "balance"]));
+        request
+            .headers
+            .insert("Authorization".into(), format!("Bearer {token}"));
+        http::json(operation, request).await
+    }
+
+    /// Fetch the versioned download manifest for a model asset.
+    pub async fn asset(
+        &self,
+        operation: Arc<HttpOperation>,
+        id: String,
+    ) -> Result<RelayAssetManifest, RelayApiError> {
+        if matches!(id.as_str(), "" | "." | "..") {
+            return Err(RelayApiError::InvalidRequest {
+                message: Some("Invalid asset ID".into()),
+            });
+        }
+        http::json(
+            operation,
+            self.request("GET", self.endpoint(&["assets", &id])),
+        )
+        .await
+    }
+}
+
+impl RelayApiClient {
+    fn endpoint(&self, segments: &[&str]) -> Url {
+        let mut url = self.base_url.clone();
+        url.path_segments_mut()
+            .expect("HTTPS URLs have path segments")
+            .pop_if_empty()
+            .push("v1")
+            .extend(segments);
+        url
+    }
+
+    fn request(&self, method: &str, url: Url) -> HttpRequest {
+        HttpRequest {
+            method: method.into(),
+            url: url.into(),
+            headers: HashMap::from([("X-Eigin-Key".into(), self.api_key.clone())]),
+            body: Vec::new(),
+        }
+    }
+}

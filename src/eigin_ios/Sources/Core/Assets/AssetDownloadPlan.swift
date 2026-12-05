@@ -21,7 +21,23 @@ struct AssetPart: Codable, Hashable, Sendable {
 struct AssetDownloadPlan: Codable, Sendable {
     let assetID: String
     let version: String
-    var files: [AssetManifest.File]
+    var files: [File]
+
+    /// Persisted file details used to resume a background download.
+    struct File: Codable, Sendable, Equatable {
+        let path: String
+        let size: Int64
+        let sha256: String
+        let url: String
+
+        init(_ file: SDKRelay.AssetFile) {
+            path = file.path
+            size = file.size
+            sha256 = file.sha256
+            url = file.url
+        }
+    }
+
     /// On-disk path of each file, relative to the asset directory.
     let localPaths: [String]
     let parts: [AssetPart]
@@ -74,7 +90,7 @@ struct AssetDownloadPlan: Codable, Sendable {
         return AssetDownloadPlan(
             assetID: assetID,
             version: manifest.version,
-            files: manifest.files,
+            files: manifest.files.map(File.init),
             localPaths: manifest.files.map { localPath($0.path) },
             parts: parts,
             chunking: chunking
@@ -100,7 +116,7 @@ struct AssetDownloadPlan: Codable, Sendable {
 
     /// Replace presigned URLs with a fresh manifest of the same version.
     func refreshingURLs(from manifest: AssetManifest) -> AssetDownloadPlan {
-        let byPath = Dictionary(uniqueKeysWithValues: manifest.files.map { ($0.path, $0) })
+        let byPath = Dictionary(uniqueKeysWithValues: manifest.files.map { ($0.path, File($0)) })
         var copy = self
         copy.files = files.map { byPath[$0.path] ?? $0 }
         return copy

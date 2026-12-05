@@ -36,10 +36,7 @@ struct RelayModelStatusCacheTests {
         client.modelStatusHandler = {
             await count.increment()
             try await Task.sleep(for: .milliseconds(30))
-            return try JSONDecoder().decode(
-                RelayModelStatusResponse.self,
-                from: Data(#"{"generated_at":"2026-11-16T00:00:00Z","models":[]}"#.utf8)
-            )
+            return RelayModelStatusResponse(generatedAt: Date(), models: [])
         }
         let cache = DefaultRelayModelStatusCache(client: client)
         async let first: Void = cache.prepare(for: request())
