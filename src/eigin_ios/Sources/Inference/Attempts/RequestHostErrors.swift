@@ -21,14 +21,22 @@ final class RequestHostErrors: @unchecked Sendable {
         guard let failure = error as? SDK.RequestFailure else { return error }
         switch failure {
         case .Host(let id, _, _):
-            return lock.withLock { errors[id] } ?? error
+            return lock.withLock { errors[id] } ?? failure
         case .Inference(let underlying), .Classified(let underlying, _):
             return InferenceSDKConversion.error(underlying)
-        case .FirstEventTimeout: return FirstEventTimeout()
-        case .NoUsefulOutput: return StreamEndedWithoutUsefulOutput()
-        case .BufferOverflow: return PreWinnerBufferOverflow()
-        case .InvalidToolCall: return StreamCompletionError.invalidToolCall
-        case .MissingReply: return TurnCompletionError.missingReply
+        default: return Self.executionError(failure)
+        }
+    }
+
+    private static func executionError(_ failure: SDK.RequestFailure) -> any Error {
+        switch failure {
+        case .Host, .Inference, .Classified: failure
+        case .NoEligibleModel: NoEligibleRelayModel()
+        case .FirstEventTimeout: FirstEventTimeout()
+        case .NoUsefulOutput: StreamEndedWithoutUsefulOutput()
+        case .BufferOverflow: PreWinnerBufferOverflow()
+        case .InvalidToolCall: StreamCompletionError.invalidToolCall
+        case .MissingReply: TurnCompletionError.missingReply
         }
     }
 }

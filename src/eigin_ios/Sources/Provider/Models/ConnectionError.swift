@@ -35,6 +35,7 @@ struct ConnectionError: Equatable {
     /// mapper, not another branch here.
     init(from error: Error) {
         let mappers: [@Sendable (Error) -> ConnectionError?] = [
+            Self.relayProfileCard,
             Self.toolHistoryCard,
             Self.missingReplyCard,
             Self.streamCompletionCard,
@@ -51,6 +52,14 @@ struct ConnectionError: Equatable {
     }
 
     // MARK: - Mappers
+
+    private static func relayProfileCard(for error: Error) -> ConnectionError? {
+        guard error is NoEligibleRelayModel else { return nil }
+        return ConnectionError(
+            title: Localized.Relay.Preference.label,
+            suggestion: Localized.Relay.Preference.unavailable
+        )
+    }
 
     private static func toolHistoryCard(for error: Error) -> ConnectionError? {
         guard error is ToolHistoryError else { return nil }

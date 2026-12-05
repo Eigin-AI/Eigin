@@ -5142,6 +5142,110 @@ enum Localized {
         }
     }
 
+    enum Relay {
+        enum Credits {
+            static func balance(_ p1: String) -> String {
+                String(format: Localized.get("relay.credits.balance"), p1)
+            }
+
+            static var get: String {
+                Localized.get("relay.credits.get")
+            }
+
+            static var notSpendable: String {
+                Localized.get("relay.credits.notSpendable")
+            }
+
+            static var pending: String {
+                Localized.get("relay.credits.pending")
+            }
+
+            static var ready: String {
+                Localized.get("relay.credits.ready")
+            }
+        }
+
+        enum Preference {
+            static var chatgpt: String {
+                Localized.get("relay.preference.chatgpt")
+            }
+
+            static var chatgptDetail: String {
+                Localized.get("relay.preference.chatgptDetail")
+            }
+
+            static var claude: String {
+                Localized.get("relay.preference.claude")
+            }
+
+            static var claudeDetail: String {
+                Localized.get("relay.preference.claudeDetail")
+            }
+
+            static var empty: String {
+                Localized.get("relay.preference.empty")
+            }
+
+            static var european: String {
+                Localized.get("relay.preference.european")
+            }
+
+            static var europeanDetail: String {
+                Localized.get("relay.preference.europeanDetail")
+            }
+
+            static var goEuropean: String {
+                Localized.get("relay.preference.goEuropean")
+            }
+
+            static var label: String {
+                Localized.get("relay.preference.label")
+            }
+
+            static var loadFailed: String {
+                Localized.get("relay.preference.loadFailed")
+            }
+
+            static var text: String {
+                Localized.get("relay.preference.text")
+            }
+
+            static var title: String {
+                Localized.get("relay.preference.title")
+            }
+
+            static var unavailable: String {
+                Localized.get("relay.preference.unavailable")
+            }
+        }
+
+        enum Privacy {
+            static var retention: String {
+                Localized.get("relay.privacy.retention")
+            }
+
+            static var retentionDetail: String {
+                Localized.get("relay.privacy.retentionDetail")
+            }
+
+            static var text: String {
+                Localized.get("relay.privacy.text")
+            }
+
+            static var title: String {
+                Localized.get("relay.privacy.title")
+            }
+
+            static var training: String {
+                Localized.get("relay.privacy.training")
+            }
+
+            static var trainingDetail: String {
+                Localized.get("relay.privacy.trainingDetail")
+            }
+        }
+    }
+
     enum Schedule {
         enum EmptyState {
             /// A message displayed when there are no events logged in the background prompt log.

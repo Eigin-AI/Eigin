@@ -23,12 +23,6 @@ struct EiginRelayInfoSheetContent: View {
                 )
                 RowHairline()
                 point(
-                    icon: Iconography.Functional.sparkles,
-                    title: Localized.Provider.Eigin.modelsTitle,
-                    body: Localized.Provider.Eigin.modelsBody
-                )
-                RowHairline()
-                point(
                     icon: Iconography.Functional.euro,
                     title: Localized.Provider.Eigin.creditTitle,
                     body: Localized.Provider.Eigin.creditBody

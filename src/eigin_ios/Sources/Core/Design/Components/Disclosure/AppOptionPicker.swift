@@ -26,6 +26,7 @@ struct AppOption<Value: Hashable>: Identifiable {
 /// convention: it reflects `selection` and reports taps through `onSelect`,
 /// leaving state to the caller.
 struct AppOptionPicker<Value: Hashable>: View {
+    let variant: AppDisclosureVariant
     let title: String
     let description: String?
     let options: [AppOption<Value>]
@@ -36,11 +37,13 @@ struct AppOptionPicker<Value: Hashable>: View {
 
     init(
         title: String,
+        variant: AppDisclosureVariant = .card,
         description: String? = nil,
         options: [AppOption<Value>],
         selection: Value,
         onSelect: @escaping (Value) -> Void
     ) {
+        self.variant = variant
         self.title = title
         self.description = description
         self.options = options
@@ -55,7 +58,7 @@ struct AppOptionPicker<Value: Hashable>: View {
     }
 
     var body: some View {
-        AppDisclosure(title, description: summaryText) {
+        AppDisclosure(title, description: summaryText, variant: variant) {
             VStack(spacing: Spacing.n16) {
                 ForEach(options) { option in
                     row(option)

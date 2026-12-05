@@ -191,11 +191,11 @@ const content: HomeContent = {
     items: [
       {
         question: "Hvad koster det?",
-        answer: `<p>Appen er gratis. Vores cloud-AI betales efter forbrug. Ud fra vores eget forbrug koster en typisk måned 10–20 €, alt efter hvor meget du bruger den.</p><p>En lokal model eller en udbyder, du allerede betaler for, koster ikke ekstra.</p>`,
+        answer: `<p>Appen er gratis. Vores cloud-AI betales efter forbrug. Ud fra vores eget forbrug koster en typisk måned 10–20 €, alt efter hvor meget du bruger den.</p><p>Din første samtale på iOS kræver Relay-credits. Efter opsætningen bruger lokale chats ingen credits.</p>`,
       },
       {
         question: "Hvordan vælger jeg en AI-model?",
-        answer: `<p>Det behøver du ikke. Eigin vælger automatisk en egnet model hos din udbyder, så du ikke behøver vide, hvilken du skal vælge.</p><p>Start med vores cloud-AI. Den er hurtig, dygtig og europæisk. Betaler du allerede for ChatGPT Plus eller en anden udbyder, kan du også tilslutte den.</p><p>Du kan også hente en lokal model i appen og chatte offline.</p>`,
+        answer: `<p>Det behøver du ikke. Eigin vælger automatisk en egnet model hos din udbyder, så du ikke behøver vide, hvilken du skal vælge.</p><p>Start med vores cloud-AI. Den er hurtig, dygtig og europæisk.</p><p>Du kan også hente en lokal model i appen og chatte offline.</p>`,
       },
       {
         question: "Bliver alt på min enhed?",

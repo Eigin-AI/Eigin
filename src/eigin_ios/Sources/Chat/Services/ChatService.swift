@@ -116,6 +116,10 @@ struct DefaultChatService: ChatService {
         guard !consentStore.needsConsent(baseURL: baseURL) else {
             throw AIConsentError.notAllowed
         }
+        if ProviderPreset.isRelay(baseURL) { try await ModelProfile.validate(
+            providerID: providerID,
+            model: model
+        ) }
         guard let apiKey = await ProviderCredentials.apiToken(
             baseURL: baseURL,
             providerID: providerID,
@@ -203,6 +207,10 @@ struct DefaultChatService: ChatService {
         guard !consentStore.needsConsent(baseURL: baseURL) else {
             throw AIConsentError.notAllowed
         }
+        if ProviderPreset.isRelay(baseURL) { try await ModelProfile.validate(
+            providerID: providerID,
+            model: model
+        ) }
         guard let apiKey = await ProviderCredentials.apiToken(
             baseURL: baseURL,
             providerID: providerID,

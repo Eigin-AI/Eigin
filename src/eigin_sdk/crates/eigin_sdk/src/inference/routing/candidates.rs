@@ -89,7 +89,7 @@ impl RoutingState {
                     .map(|model| (id, model, self.score(request, model, reasoning, now)))
             })
             .collect();
-        let mut requirements = request.requirements;
+        let mut requirements = request.requirements.clone();
         let mut step = 0;
         loop {
             let matching: Vec<_> = ranked

@@ -1,13 +1,14 @@
 import Foundation
 
 /// Keychain-backed persistence for the credit-wallet collection.
-/// Collection updates are read/modify/write operations; concurrent writers can overwrite snapshots.
+/// Mutations of the shared keychain blob are serialized across store instances.
 ///
 /// The whole collection is stored as a single JSON blob under
 /// `KeychainService.creditWalletsKey` (the keychain holds only strings). This is an internal
 /// helper of ``DefaultCreditWalletManager``, not a DI-registered service — it is constructed
 /// from the injected `KeychainService` and unit-tested directly with a fake keychain.
 struct CreditWalletStore: Sendable {
+    private static let lock = NSLock()
     private let keychain: any KeychainService
 
     init(keychain: any KeychainService) {
@@ -16,6 +17,10 @@ struct CreditWalletStore: Sendable {
 
     /// All stored wallets, in insertion order. Empty if none or if the blob is unreadable.
     func all() -> [CreditWallet] {
+        Self.lock.withLock { read() }
+    }
+
+    private func read() -> [CreditWallet] {
         guard let json = keychain.read(key: keychain.creditWalletsKey),
               let data = json.data(using: .utf8),
               let wallets = try? JSONDecoder().decode([CreditWallet].self, from: data)
@@ -27,6 +32,18 @@ struct CreditWalletStore: Sendable {
 
     /// Overwrite the entire collection.
     func replaceAll(_ wallets: [CreditWallet]) {
+        Self.lock.withLock { write(wallets) }
+    }
+
+    func update(_ change: (inout [CreditWallet]) -> Void) {
+        Self.lock.withLock {
+            var wallets = read()
+            change(&wallets)
+            write(wallets)
+        }
+    }
+
+    private func write(_ wallets: [CreditWallet]) {
         guard let data = try? JSONEncoder().encode(wallets),
               let json = String(data: data, encoding: .utf8)
         else {
@@ -37,17 +54,17 @@ struct CreditWalletStore: Sendable {
 
     /// Insert a wallet, or update the existing one with the same token (dedupe by token).
     func upsert(_ wallet: CreditWallet) {
-        var wallets = all()
-        if let index = wallets.firstIndex(where: { $0.token == wallet.token }) {
-            wallets[index] = wallet
-        } else {
-            wallets.append(wallet)
+        update { wallets in
+            if let index = wallets.firstIndex(where: { $0.token == wallet.token }) {
+                wallets[index] = wallet
+            } else {
+                wallets.append(wallet)
+            }
         }
-        replaceAll(wallets)
     }
 
     /// Remove the wallet with the given token, if present.
     func remove(token: String) {
-        replaceAll(all().filter { $0.token != token })
+        update { $0.removeAll { $0.token == token } }
     }
 }

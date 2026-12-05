@@ -17,6 +17,7 @@ enum RoutingSDKConversion {
             turnId: value.turnID.uuidString,
             interactionId: value.interactionID?.uuidString,
             requirements: SDK.Requirements(
+                modelFamilies: value.requirements.modelProfile?.families,
                 needsTools: value.requirements.needsToolCalling,
                 needsVision: value.requirements.needsVision,
                 promptTokens: value.requirements.promptTokens.map(Int64.init)

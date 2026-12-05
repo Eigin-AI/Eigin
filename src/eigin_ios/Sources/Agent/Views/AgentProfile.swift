@@ -228,6 +228,13 @@ struct AgentProfile: View {
 
     // MARK: - Provider Card (provider picker + model row)
 
+    private var effectivelyAuto: Bool {
+        guard !agent.autoModel, let provider = currentProvider,
+              ProviderPreset.isRelay(provider.baseURL) else { return agent.autoModel }
+        let eligible = ModelProfile.active.eligibleModels(in: RoutingProvider(provider))
+        return ModelProfile.active.servedPin(agent.model, in: eligible) == nil
+    }
+
     private var providerCard: some View {
         VStack(spacing: Sizing.PageLayout.ContentGrouping.gap) {
             sectionLabel(Localized.Provider.modelLabel)
@@ -259,7 +266,7 @@ struct AgentProfile: View {
                                     .foregroundStyle(colors.text.standard.base)
                                 Spacer()
                                 Text(
-                                    agent.autoModel
+                                    effectivelyAuto
                                         ? Localized.Model.Picker.Auto.title
                                         : modelDisplayName(agent.model)
                                 )
@@ -342,7 +349,9 @@ struct AgentProfile: View {
                     // stale ID; the router owns the real choice right after.
                     let served = Set(newProvider.availableModels)
                     let selectable = newProvider.enabledModels.filter { served.contains($0) }
-                    let seeded = selectable.isEmpty ? newProvider.availableModels : selectable
+                    let seeded = ProviderPreset.isRelay(newProvider.baseURL) ? ModelProfile
+                        .active.eligibleModels(in: RoutingProvider(newProvider)) :
+                        (selectable.isEmpty ? newProvider.availableModels : selectable)
                     if let best = KnownModelCatalog.bestModel(from: seeded) {
                         agent.model = best
                     }

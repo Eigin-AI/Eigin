@@ -27,6 +27,7 @@ pub(super) fn request() -> RoutingRequest {
         turn_id: "turn-1".into(),
         interaction_id: None,
         requirements: RoutingRequirements {
+            model_families: None,
             needs_tools: true,
             needs_vision: false,
             prompt_tokens: None,

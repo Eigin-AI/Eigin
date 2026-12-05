@@ -10,6 +10,7 @@ struct GetCreditsSheetContent: View {
     @Environment(\.colors) private var colors
     @Environment(\.horizontalSizeClass) private var sizeClass
     let model: EiginCreditsModel
+    var onlyIfNeeded = false
     let onPurchased: () -> Void
 
     /// The packs card runs to the same page inset as every other card on
@@ -21,7 +22,14 @@ struct GetCreditsSheetContent: View {
     var body: some View {
         ScrollView {
             VStack(spacing: Spacing.n12) {
-                if model.products.isEmpty {
+                if model.awaitingApproval {
+                    Text(Localized.Relay.Credits.pending).typography(Typography.description)
+                    AppButton(Localized.Common.Actions.retry, variant: .secondary) {
+                        Task { await model.refresh(); if !model.awaitingApproval,
+                                                         model.hasUsableCredits { onPurchased() }
+                        }
+                    }
+                } else if model.products.isEmpty {
                     emptyState
                 } else {
                     packs
@@ -54,7 +62,7 @@ struct GetCreditsSheetContent: View {
     private func productRow(_ product: PurchasableCredit) -> some View {
         Button {
             Task {
-                if await model.purchase(product.id) { onPurchased() }
+                if await model.purchase(product.id, onlyIfNeeded: onlyIfNeeded) { onPurchased() }
             }
         } label: {
             HStack(spacing: Spacing.n16) {

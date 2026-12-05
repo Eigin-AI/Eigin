@@ -1,6 +1,390 @@
 {
   "sourceLanguage": "en",
   "strings": {
+    "relay.preference.empty": {
+      "localizations": {
+        "da": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Der er ingen AI-modeller til opsætning lige nu. Prøv igen senere. Du beholder dine kreditter."
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No AI models are available for setup right now. Try again later. Your credits are safe."
+          }
+        }
+      }
+    },
+    "relay.preference.loadFailed": {
+      "localizations": {
+        "da": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Kunne ikke hente AI-valg. Tjek forbindelsen, og prøv igen."
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Couldn’t load AI preferences. Check your connection and try again."
+          }
+        }
+      }
+    },
+    "relay.credits.ready": {
+      "localizations": {
+        "da": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Du kan fortsætte uden at købe mere."
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "You’re ready to continue. No purchase needed."
+          }
+        }
+      }
+    },
+    "relay.credits.balance": {
+      "localizations": {
+        "da": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Du har %@ kreditter"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "You have %@ credits"
+          }
+        }
+      }
+    },
+    "relay.credits.get": {
+      "localizations": {
+        "da": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Få kreditter"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Get credits"
+          }
+        }
+      }
+    },
+    "relay.credits.notSpendable": {
+      "localizations": {
+        "da": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Der blev ikke fundet nogen tilgængelige kreditter. Tjek din saldo, eller vælg en kreditpakke."
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No spendable credits were found. Check your balance or choose a credit pack."
+          }
+        }
+      }
+    },
+    "relay.credits.pending": {
+      "localizations": {
+        "da": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Afventer godkendelse af købet. Vend tilbage efter godkendelsen for at se dine kreditter."
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Awaiting purchase approval. Return here after approval to check your credits."
+          }
+        }
+      }
+    },
+    "relay.privacy.trainingDetail": {
+      "localizations": {
+        "da": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Dine chats bruges ikke til at træne AI-modeller."
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Your chats aren’t used to train AI models."
+          }
+        }
+      }
+    },
+    "relay.privacy.training": {
+      "localizations": {
+        "da": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ingen AI-træning"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No AI training"
+          }
+        }
+      }
+    },
+    "relay.privacy.retentionDetail": {
+      "localizations": {
+        "da": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Cloududbydere gemmer ikke dine chats."
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Cloud providers don’t keep your chats."
+          }
+        }
+      }
+    },
+    "relay.privacy.retention": {
+      "localizations": {
+        "da": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ingen opbevaring af chats"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No chat retention"
+          }
+        }
+      }
+    },
+    "relay.privacy.text": {
+      "localizations": {
+        "da": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Det samme løfte om privatliv, uanset hvilken AI du vælger."
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The same privacy promise, whichever AI you choose."
+          }
+        }
+      }
+    },
+    "relay.privacy.title": {
+      "localizations": {
+        "da": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Privat fra starten"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Private by design"
+          }
+        }
+      }
+    },
+    "relay.preference.chatgptDetail": {
+      "localizations": {
+        "da": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Brug OpenAI’s GPT-modeller gennem Eigin."
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Use OpenAI’s GPT models through Eigin."
+          }
+        }
+      }
+    },
+    "relay.preference.claudeDetail": {
+      "localizations": {
+        "da": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Brug Anthropics Claude-modeller gennem Eigin."
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Use Anthropic’s Claude models through Eigin."
+          }
+        }
+      }
+    },
+    "relay.preference.europeanDetail": {
+      "localizations": {
+        "da": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Brug AI-modeller fra europæisk ejede cloududbydere."
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Use cloud AI models from European-owned providers."
+          }
+        }
+      }
+    },
+    "relay.preference.chatgpt": {
+      "localizations": {
+        "da": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ChatGPT"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ChatGPT"
+          }
+        }
+      }
+    },
+    "relay.preference.claude": {
+      "localizations": {
+        "da": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Claude"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Claude"
+          }
+        }
+      }
+    },
+    "relay.preference.goEuropean": {
+      "localizations": {
+        "da": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Vælg europæisk"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Go European"
+          }
+        }
+      }
+    },
+    "relay.preference.european": {
+      "localizations": {
+        "da": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Europæisk"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "European"
+          }
+        }
+      }
+    },
+    "relay.preference.text": {
+      "localizations": {
+        "da": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Vælg europæisk eller en AI, du allerede kender. Du kan ændre det senere."
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Go European, or choose an AI you already know. You can change this later."
+          }
+        }
+      }
+    },
+    "relay.preference.title": {
+      "localizations": {
+        "da": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Har du en præference?"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Any preference?"
+          }
+        }
+      }
+    },
+    "relay.preference.label": {
+      "localizations": {
+        "da": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "AI-valg"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "AI preference"
+          }
+        }
+      }
+    },
+    "relay.preference.unavailable": {
+      "localizations": {
+        "da": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ingen modeller er tilgængelige for dette AI-valg. Prøv igen, eller vælg en anden mulighed under Forbindelser → Eigin Relay."
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No models are available for this AI preference. Retry or choose another preference in Connections → Eigin Relay."
+          }
+        }
+      }
+    },
     "model.unsupported": {
       "comment": "Error for a saved local model that is no longer supported; ask the user to select a supported model.",
       "localizations": {
@@ -10014,13 +10398,13 @@
         "da": {
           "stringUnit": {
             "state": "translated",
-            "value": "Jeg kan tænke i skyen, på servere i Europa, eller jeg kan køre lige her på din enhed.\n\nDu kan skifte når som helst."
+            "value": "Jeg kan bruge privat AI i skyen eller køre på din enhed. Få kreditter til vores første chat."
           }
         },
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "I can think in the cloud, on servers in Europe, or I can run right here on your device.\n\nYou can switch anytime."
+            "value": "I can use private cloud AI or run on your device. Get credits for our first chat."
           }
         }
       }
@@ -10031,13 +10415,13 @@
         "da": {
           "stringUnit": {
             "state": "translated",
-            "value": "Jeg skal have en “hjerne”."
+            "value": "Lad os få forbindelse."
           }
         },
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Let’s give me a “brain”."
+            "value": "Let’s connect."
           }
         }
       }
@@ -10218,13 +10602,13 @@
         "da": {
           "stringUnit": {
             "state": "translated",
-            "value": "Du kan downloade en lokal model for at bruge Eigin offline."
+            "value": "Chat lokalt uden at bruge kreditter."
           }
         },
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "You can download a local model to use Eigin offline."
+            "value": "Chat locally without using credits."
           }
         }
       }
@@ -10235,13 +10619,13 @@
         "da": {
           "stringUnit": {
             "state": "translated",
-            "value": "Den downloades i baggrunden, mens du kommer i gang. Efter opsætningen kan du skifte til den lokale model, når den er klar."
+            "value": "Download en lokal model til senere brug. Du skal stadig bruge kreditter for at afslutte opsætningen."
           }
         },
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "It downloads in the background while you get started. After onboarding, you can switch to the local model once it’s ready."
+            "value": "Download a local model to use later. You’ll still need credits to finish setup."
           }
         }
       }
@@ -13125,13 +13509,13 @@
         "da": {
           "stringUnit": {
             "state": "translated",
-            "value": "AI-modeller hostes i Europa af europæisk-ejede virksomheder."
+            "value": "Uanset hvilken profil du vælger, behandles dine AI-forespørgsler i Europa."
           }
         },
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "AI models are hosted in Europe by European-owned companies."
+            "value": "Whichever profile you choose, your AI requests are processed in Europe."
           }
         }
       }
@@ -13363,13 +13747,13 @@
         "da": {
           "stringUnit": {
             "state": "translated",
-            "value": "Der er ingen Eigin-konto, og samtaler bliver aldrig gemt eller logget."
+            "value": "Cloududbydere gemmer ikke dine chats eller bruger dem til at træne AI."
           }
         },
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "There's no Eigin account, and conversations are never stored or logged."
+            "value": "Cloud providers don’t retain your chats or use them to train AI."
           }
         }
       }

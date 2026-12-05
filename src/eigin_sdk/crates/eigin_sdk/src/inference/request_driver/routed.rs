@@ -32,7 +32,7 @@ impl RoutedRequestEffects {
         local: bool,
         request: Option<RoutingRequest>,
     ) -> Arc<Self> {
-        let request = if local { None } else { request };
+        let request = request.filter(|_| !local);
         Arc::new(Self {
             router,
             platform,
@@ -87,8 +87,20 @@ impl RoutedRequestEffects {
     /// Starts a request using existing foreground limits and the shared router.
     pub async fn start(self: Arc<Self>, model: String) -> Result<InferenceRequest, RequestError> {
         let started = crate::clock::now();
+        let model = self
+            .router
+            .starting_model(self.initial.clone(), model, self.platform.wall_time())
+            .ok_or(RequestError::NoEligibleModel)?;
         let options = self.options(model);
         InferenceRequest::open_at(options, self, started).await
+    }
+
+    fn profile_excludes(&self, model: &str) -> bool {
+        self.initial.as_ref().is_some_and(|request| {
+            request
+                .requirements
+                .excludes(model, self.inventory.lock().unwrap().as_ref())
+        })
     }
 
     fn record(&self, model: String, result: RoutingResult) {
@@ -127,6 +139,9 @@ impl RequestEffects for RoutedRequestEffects {
         model: String,
     ) -> BoxFuture<'_, Result<Option<CatalogReasoningEffort>, RequestError>> {
         async move {
+            if self.profile_excludes(&model) {
+                return Err(RequestError::NoEligibleModel);
+            }
             self.platform.validate(id, model.clone()).await?;
             // Dispatch effort uses the original request, even after catalog refresh.
             Ok(self
@@ -143,6 +158,9 @@ impl RequestEffects for RoutedRequestEffects {
         model: String,
         effort: Option<CatalogReasoningEffort>,
     ) -> BoxFuture<'_, Result<Arc<dyn RequestCandidate>, RequestError>> {
+        if self.profile_excludes(&model) {
+            return async { Err(RequestError::NoEligibleModel) }.boxed();
+        }
         self.platform.open(id, model, effort)
     }
 
@@ -189,6 +207,7 @@ impl RequestEffects for RoutedRequestEffects {
         async move {
             let now = self.platform.wall_time();
             let mut request = self.initial.clone()?;
+            request.automatic = request.effective_auto();
             request.current_model = model;
             request.inventory = self.inventory.lock().unwrap().clone();
             // Capture demand before host health work can interleave another turn.

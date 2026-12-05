@@ -11,17 +11,12 @@
     {
       icon: "functional/lock",
       title: "Always private",
-      body: "There is no account and conversations are never stored.",
+      body: "Cloud providers don’t retain your chats or use them to train AI.",
     },
     {
       icon: "functional/globe",
-      title: "Made in Europe",
-      body: "AI models are hosted in Europe by European-owned companies.",
-    },
-    {
-      icon: "functional/sparkles",
-      title: "Curated models",
-      body: "We've hand-picked the AI models that feel right in Eigin.",
+      title: "Hosted in Europe",
+      body: "Whichever profile you choose, your AI requests are processed in Europe.",
     },
     {
       icon: "functional/euro",
@@ -32,8 +27,8 @@
 </script>
 
 <!--
-  How the relay works, in plain language: privacy, European hosting, curated
-  models, and what a credit buys.
+  How the relay works, in plain language: privacy, European hosting,
+  and what a credit buys.
 
   The points are rows in a card, the same as the facts on the screen that
   opens this sheet. They answer the same kind of question, so they are told

@@ -10,12 +10,31 @@ struct OnboardingPriorityScreen: View {
     var body: some View {
         // The carousel's GeometryReader owns the whole content area and centers
         // its carousel block inside it, so the block always fits the viewport.
-        PriorityCarousel(onSelect: onSelect)
+        OnboardingCardCarousel(items: OnboardingPriority.allCases) { priority, width, height in
+            AppVisualCard(
+                priority.title,
+                explainer: priority.explainer,
+                symbol: priority.illustration,
+                variant: variant(for: priority),
+                width: width,
+                height: height
+            ) { onSelect(priority) }
+        }
+    }
+
+    private func variant(for priority: OnboardingPriority) -> AppVisualCardVariant {
+        switch priority {
+        case .stayOnTop: .brand
+        case .getStuffDone: .warm
+        case .clarity: .soft
+        case .somethingElse: .neutral
+        }
     }
 }
 
-private struct PriorityCarousel: View {
-    let onSelect: (OnboardingPriority) -> Void
+struct OnboardingCardCarousel<Item: Identifiable, Card: View>: View {
+    let items: [Item]
+    @ViewBuilder let card: (Item, CGFloat, CGFloat) -> Card
 
     var body: some View {
         GeometryReader { geometry in
@@ -34,28 +53,19 @@ private struct PriorityCarousel: View {
 
             ScrollView(.horizontal) {
                 HStack(spacing: Spacing.n16) {
-                    ForEach(OnboardingPriority.allCases) { priority in
-                        AppVisualCard(
-                            priority.title,
-                            explainer: priority.explainer,
-                            symbol: priority.illustration,
-                            variant: variant(for: priority),
-                            width: cardWidth,
-                            height: cardHeight
-                        ) {
-                            onSelect(priority)
-                        }
-                        .scrollTransition(.interactive) { content, phase in
-                            // Scale outward from the peeking edge, so the
-                            // sliver that reaches the screen edge stays full
-                            // size — a center anchor pulls it offscreen.
-                            content
-                                .scaleEffect(
-                                    phase.isIdentity ? 1 : 0.96,
-                                    anchor: phase.value < 0 ? .trailing : .leading
-                                )
-                                .opacity(phase.isIdentity ? 1 : 0.7)
-                        }
+                    ForEach(items) { item in
+                        card(item, cardWidth, cardHeight)
+                            .scrollTransition(.interactive) { content, phase in
+                                // Scale outward from the peeking edge, so the
+                                // sliver that reaches the screen edge stays full
+                                // size — a center anchor pulls it offscreen.
+                                content
+                                    .scaleEffect(
+                                        phase.isIdentity ? 1 : 0.96,
+                                        anchor: phase.value < 0 ? .trailing : .leading
+                                    )
+                                    .opacity(phase.isIdentity ? 1 : 0.7)
+                            }
                     }
                 }
                 .scrollTargetLayout()
@@ -74,15 +84,8 @@ private struct PriorityCarousel: View {
         .frame(minHeight: Self.minimumHeight)
     }
 
-    private static let minimumHeight: CGFloat = 300
-
-    private func variant(for priority: OnboardingPriority) -> AppVisualCardVariant {
-        switch priority {
-        case .stayOnTop: .brand
-        case .getStuffDone: .warm
-        case .clarity: .soft
-        case .somethingElse: .neutral
-        }
+    private static var minimumHeight: CGFloat {
+        300
     }
 }
 

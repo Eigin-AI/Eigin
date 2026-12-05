@@ -26,7 +26,8 @@ struct ModelPicker: View {
                     AppEmptyState(
                         icon: Iconography.Functional.sparkles,
                         title: Localized.Model.Picker.noModels,
-                        description: Localized.Model.Picker.emptyHint
+                        description: ProviderPreset.isRelay(provider.baseURL) ? Localized.Relay
+                            .Preference.unavailable : Localized.Model.Picker.emptyHint
                     )
                 } else {
                     AppLoadingState(title: Localized.Model.Picker.loading)
@@ -58,14 +59,19 @@ struct ModelPicker: View {
     @ViewBuilder
     private var content: some View {
         if searchText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+            let effectiveAuto = isAuto ||
+                (ProviderPreset.isRelay(provider.baseURL) && ModelProfile.active.servedPin(
+                    selectedModel,
+                    in: selectableModels
+                ) == nil)
             AppRowsGroup(footnote: Localized.Model.Picker.Auto.footnote, rows: [AppRowSpec(
                 title: Localized.Model.Picker.Auto.title,
                 description: isAuto && !selectedModel.isEmpty
                     ? displayName(for: selectedModel) : Localized.Model.Picker.Auto.description,
-                accessory: isAuto ? .check : .none,
+                accessory: effectiveAuto ? .check : .none,
                 action: { isAuto = true; dismiss() }
             )])
-            .accessibilityAddTraits(isAuto ? .isSelected : [])
+            .accessibilityAddTraits(effectiveAuto ? .isSelected : [])
         }
         if !rankedModels.isEmpty {
             AppContentGroup(label: Localized.Model.Picker.otherRecommended) {
@@ -106,7 +112,11 @@ struct ModelPicker: View {
     private func modelRows(_ models: [String]) -> some View {
         ForEach(Array(models.enumerated()), id: \.element) { index, modelID in
             if index > 0 { RowHairline() }
-            let selected = !isAuto && selectedModel == modelID
+            let selected = !isAuto &&
+                (ProviderPreset.isRelay(provider.baseURL) ? ModelProfile.active.servedPin(
+                    selectedModel,
+                    in: selectableModels
+                ) : selectedModel) == modelID
             AppRow(AppRowSpec(
                 id: modelID,
                 title: displayName(for: modelID),
@@ -124,6 +134,10 @@ struct ModelPicker: View {
     /// What the picker offers: the models the provider screens left enabled,
     /// minus anything the provider has retired since.
     private var selectableModels: [String] {
+        if ProviderPreset.isRelay(provider.baseURL) { return ModelProfile.active.models(
+            available: provider.availableModels,
+            enabled: provider.enabledModels
+        ) }
         let available = Set(provider.availableModels)
         return provider.availableModels.isEmpty
             ? provider.enabledModels

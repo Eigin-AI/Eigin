@@ -1,6 +1,6 @@
 fact eigin_ai_providers {
     name = "AI Providers"
-    claim = "Your AI can come from wherever you like. Use Eigin Relay's cloud AI, sign in with a subscription you already have (such as ChatGPT Plus or Pro), or set up an API key with an inference provider you trust. Eigin supports both the big labs and a host of European providers out of the box, and you can add any other OpenAI-compatible provider by its address. You can also run a model right on your device. They're all valid choices, and because the agent doesn't care which is behind it, you can switch whenever you want."
+    claim = "You can choose among European and American AI models through Eigin Relay, including open-weight models. European is the default; you can also choose Claude or ChatGPT. Change your preference in Settings > Connections > Eigin Relay. You can also use an on-device model after setup."
     source = enum"stated"
     describes = [thing.eigin]
     relates_to = [fact.eigin_bring_your_own_key, fact.eigin_relay, fact.eigin_local_model]

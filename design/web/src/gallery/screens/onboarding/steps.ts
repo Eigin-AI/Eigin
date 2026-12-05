@@ -1,15 +1,16 @@
 import type { IconName, VisualCardVariant } from "@lib";
 
-/** Steps in the first-launch flow, in order. Mirrors `OnboardingStep`. */
+/** Steps in the gallery’s first-launch flow, in order. */
 export type OnboardingStep =
-  "welcome" | "name" | "priority" | "inference" | "conversation" | "reveal";
+  "welcome" | "name" | "priority" | "relay-setup" | "relay-profile" | "conversation" | "reveal";
 
 /** Coarse avatar fill per setup step. The conversation drives the rest. */
 export const avatarProgress: Record<OnboardingStep, number> = {
   welcome: 0.05,
-  name: 0.18,
-  priority: 0.3,
-  inference: 0.4,
+  name: 0.14,
+  priority: 0.23,
+  "relay-setup": 0.32,
+  "relay-profile": 0.41,
   conversation: 0.5,
   reveal: 1,
 };
@@ -32,11 +33,6 @@ export function speech(step: OnboardingStep, name: string): { title: string; tex
       return {
         title: name ? `Nice to meet you, ${name}.` : "Nice to meet you.",
         text: "What would you like my help with?\n\nI’ll shape myself around it.",
-      };
-    case "inference":
-      return {
-        title: "Let’s give me a “brain”.",
-        text: "I can think in the cloud, on servers in Europe, or I can run right here on your device.\n\nYou can switch anytime.",
       };
     default:
       return { title: "", text: "" };

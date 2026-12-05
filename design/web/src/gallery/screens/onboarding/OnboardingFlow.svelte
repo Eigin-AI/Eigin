@@ -2,8 +2,7 @@
   import { Button, OptionsCarousel } from "@lib";
   import OptionSelector from "@gallery/catalog/OptionSelector.svelte";
   import { useStageControls } from "@gallery/screens/stageControls.svelte";
-  import InferenceStep from "@gallery/screens/onboarding/InferenceStep.svelte";
-  import { downloadStates, type DownloadStage } from "@gallery/screens/localModel";
+  import RelaySetupScreen from "@gallery/screens/relay/RelaySetupScreen.svelte";
   import NameStep from "@gallery/screens/onboarding/NameStep.svelte";
   import OnboardingChat from "@gallery/screens/onboarding/OnboardingChat.svelte";
   import OnboardingScaffold from "@gallery/screens/onboarding/OnboardingScaffold.svelte";
@@ -23,7 +22,8 @@
     "welcome",
     "name",
     "priority",
-    "inference",
+    "relay-setup",
+    "relay-profile",
     "conversation",
     "reveal",
   ];
@@ -36,9 +36,6 @@
   let step = $state<OnboardingStep>(start);
   let name = $state(startsPastName ? "Alex" : "");
   let priority = $state(priorities[0].title);
-  let credits = $state<"has credits" | "no credits">("has credits");
-  let hardware = $state("supported device");
-  let downloadStage = $state<DownloadStage>("not installed");
   const speeds = { "1×": 1, "½×": 0.5, "¼×": 0.25 };
   let speed = $state<keyof typeof speeds>("1×");
   let introduction = $state<IntroductionLength>("typical");
@@ -47,7 +44,8 @@
 
   const line = $derived(speech(step, name.trim()));
 
-  useStageControls(() => controls);
+  const isRelayStep = $derived(step === "relay-setup" || step === "relay-profile");
+  useStageControls(() => (isRelayStep ? undefined : controls));
 
   function replay() {
     step = start;
@@ -63,13 +61,6 @@
     <OptionSelector options={Object.keys(speeds)} bind:value={speed} />
     <OptionSelector options={Object.keys(introductions)} bind:value={introduction} />
   {/if}
-  {#if step === "inference"}
-    <OptionSelector options={["has credits", "no credits"]} bind:value={credits} />
-    <OptionSelector options={["supported device", "unsupported device"]} bind:value={hardware} />
-    {#if hardware === "supported device"}
-      <OptionSelector options={Object.keys(downloadStates)} bind:value={downloadStage} />
-    {/if}
-  {/if}
 {/snippet}
 
 <!--
@@ -79,7 +70,13 @@
 -->
 <!-- A new speed or introduction replays the reveal with it. -->
 {#key `${run}-${speed}-${introduction}`}
-  {#if isSetupStep(step)}
+  {#if isRelayStep}
+    <RelaySetupScreen
+      start={step === "relay-profile" ? "profiles" : "credits"}
+      onComplete={() => (step = "conversation")}
+      onReplay={replay}
+    />
+  {:else if isSetupStep(step)}
     <OnboardingScaffold
       progress={avatarProgress[step]}
       showsProgress={step !== "welcome"}
@@ -113,21 +110,14 @@
             gap="var(--spacing-n16)"
             onSelect={(label) => {
               priority = label;
-              step = "inference";
+              step = "relay-setup";
             }}
             onSomethingElse={() => {
               priority = priorities[3].title;
-              step = "inference";
+              step = "relay-setup";
             }}
           />
         </div>
-      {:else if step === "inference"}
-        <InferenceStep
-          hasCredits={credits === "has credits"}
-          isSupported={hardware === "supported device"}
-          bind:downloadStage
-          onUseCloud={() => (step = "conversation")}
-        />
       {/if}
     </OnboardingScaffold>
   {:else}
@@ -138,7 +128,7 @@
       speed={speeds[speed]}
       introduction={introductions[introduction]}
       onFinish={() => (step = "reveal")}
-      onBack={() => (step = "inference")}
+      onBack={() => (step = "relay-profile")}
     />
   {/if}
 {/key}

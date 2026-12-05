@@ -115,7 +115,7 @@ Eigin ships no content of its own. Text in the App is written by the user or gen
 |---|---|---|
 | 2.3 | Met | Description, subtitle, screenshots, and privacy answers describe the shipped App. The App Privacy answers match the [GDPR assessment](./gdpr.md) |
 | 2.3.1 | Met | No hidden or dormant features. Developer tooling is compiled out of release builds ([`SettingsView.swift`](https://code.eigin.ai/dev/eigin/-/blob/main/src/eigin_ios/Sources/App/Settings/SettingsView.swift)). Marketing claims match behaviour: conversations stay on the device unless the user chooses a hosted model |
-| 2.3.2 | Met | The description and review notes say hosted AI through Eigin is paid with credits, and that the user can instead connect their own provider or run a model on-device |
+| 2.3.2 | Met | The App Review notes describe the purchase or restore step before the first iOS conversation. |
 | 2.3.3, 2.3.4 | Met | Screenshots show the App in use. No preview video at launch |
 | 2.3.5 | Met | Productivity |
 | 2.3.6 | Met | Age rating questionnaire answered honestly: the AI fetches content from the open web and generates text. Result: 18+ |
@@ -156,7 +156,7 @@ Eigin ships no content of its own. Text in the App is written by the user or gen
 
 ## 3. Business
 
-The App is free. Hosted AI through Eigin is paid with prepaid credits bought as in-app purchases. Users may instead connect their own AI provider or run a model on-device at no charge. This is stated in the review notes.
+The App is free to download. Fresh setup requires spendable Relay credits, purchased or restored through in-app purchase. An optional local download is for later use.
 
 ### 3.1 Payments
 
@@ -165,7 +165,7 @@ The App is free. Hosted AI through Eigin is paid with prepaid credits bought as 
 | 3.1.1 In-app purchase | Met | Credits are sold only through in-app purchase. No other unlock mechanism exists. Purchased credits do not expire. A "Restore credits" action re-redeems the Apple ID's purchase history so credits survive a reinstall. No loot boxes, gifting, or trials |
 | 3.1.1(a) | N/A | No external purchase links |
 | 3.1.2 Subscriptions | N/A | No subscriptions |
-| 3.1.3 Other purchase methods | Met | The user may connect an AI provider they already have a relationship with by entering their own API key. The App does not sell or promote those providers' plans and contains no calls to action to purchase outside the App |
+| 3.1.3 Other purchase methods | Met | Eigin sells cloud AI inference in the iOS app through Relay credits purchased with Apple’s in-app purchase system. |
 | 3.1.4, 3.1.5 | N/A | No hardware-unlocked content, no cryptocurrency |
 
 ### 3.2 Other business model issues
@@ -192,7 +192,7 @@ The App is free. Hosted AI through Eigin is paid with prepaid credits bought as 
 | 4.2.1, 4.2.6, 4.2.7 | N/A | No ARKit, no template, no remote desktop |
 | 4.2.2 | Met | Not marketing material or a link collection |
 | 4.2.3 (i) | Met | Works on its own. Connected accounts and third-party tool servers are optional |
-| 4.2.3 (ii) | Met | No download is required to start. In onboarding the user picks an AI source: Eigin's hosted AI, their own provider, or an on-device model. The on-device model is opt-in; the offer shows the download size and needs a tap to start. Voice models are offered the same way |
+| 4.2.3 (ii) | Met | No download is required to start. Fresh onboarding uses Relay credits. The optional local download does not advance setup. Voice model downloads are also optional |
 
 ### 4.3 Spam
 

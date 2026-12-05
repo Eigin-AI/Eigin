@@ -1,4 +1,5 @@
 enum StorageKey {
+    static let relayProfile = "relayProfile"
     static let selectedTheme = "selectedThemeID"
     static let appLanguage = "appLanguage"
     static let logSinkToFile = "logSinkToFile"

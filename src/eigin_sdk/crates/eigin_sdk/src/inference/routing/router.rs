@@ -58,6 +58,7 @@ impl ModelRouter {
         state: &RoutingState,
         extra: Option<&str>,
     ) {
+        request.constrain_inventory();
         if self.catalog.is_none() {
             return;
         }

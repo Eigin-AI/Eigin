@@ -1,5 +1,5 @@
 use super::scoring::{RankingEvidence, RankingLanguage};
-use crate::model_catalog::CatalogReasoningControl;
+use crate::model_catalog::{CatalogModelFamily, CatalogReasoningControl};
 
 /// Interaction context controls ranking and latency budgets.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, uniffi::Enum)]
@@ -35,8 +35,11 @@ pub struct RoutingInventory {
 }
 
 /// Turn constraints before or after prompt preparation.
-#[derive(Clone, Copy, Debug, uniffi::Record)]
+#[derive(Clone, Debug, uniffi::Record)]
 pub struct RoutingRequirements {
+    /// Optional allowlist for this provider. An empty list authorizes no model.
+    #[uniffi(default = None)]
+    pub model_families: Option<Vec<CatalogModelFamily>>,
     pub needs_tools: bool,
     pub needs_vision: bool,
     pub prompt_tokens: Option<i64>,

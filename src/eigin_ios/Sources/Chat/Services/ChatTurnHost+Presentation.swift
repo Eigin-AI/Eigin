@@ -19,10 +19,16 @@ struct ChatTurnPresentationScope {
 }
 
 extension ChatTurnHost: EiginSDK.Experimental.Agent.TurnPresentation {
+    private var canPersistRetryModel: Bool {
+        guard request.agent.providerID == request.provider.id else { return false }
+        if ProviderPreset.isRelay(request.provider.baseURL) { return request.agent.autoModel }
+        return true
+    }
+
     func observe(_ event: SDK.ChatEvent) async {
         if case .modelSelected(let model, let retry) = event, retry,
            presentation == nil || presentation?.active != nil,
-           request.agent.providerID == request.provider.id
+           canPersistRetryModel
         {
             request.agent.model = model
         }

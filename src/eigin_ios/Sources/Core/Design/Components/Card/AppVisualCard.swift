@@ -10,6 +10,7 @@ enum AppVisualCardVariant {
     /// Taupe/accent impact background — muted text and symbol
     case soft
     /// Neutral elevated background — muted text and symbol
+    case european
     case neutral
 }
 
@@ -172,6 +173,7 @@ struct AppVisualCard: View {
 
     private var backgroundColor: Color {
         switch variant {
+        case .european: colors.surface.impact.european
         case .brand: colors.surface.impact.base
         case .warm: colors.surface.impact.alternative
         case .soft: colors.surface.impact.subtle
@@ -180,7 +182,7 @@ struct AppVisualCard: View {
     }
 
     private var foregroundColor: Color {
-        colors.text.button.onPrimary
+        variant == .european ? .white : colors.text.button.onPrimary
     }
 }
 

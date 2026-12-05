@@ -29,13 +29,20 @@ extension ProviderModelRefresher {
 @MainActor
 struct DefaultProviderModelRefresher: ProviderModelRefresher {
     let keychainService: any KeychainService
+    var fetchModels: @MainActor @Sendable (String, String) async throws -> [String] = { url, key in
+        try await LLMClientFactory.client(baseURL: url, apiToken: key).fetchModels()
+    }
 
     @discardableResult
     func refresh(_ provider: Provider, apiKeyOverride: String?) async throws -> [String] {
         let apiKey = apiKeyOverride ?? resolveKey(for: provider)
-        let client = LLMClientFactory.client(baseURL: provider.baseURL, apiToken: apiKey)
-        let models = try await client.fetchModels()
+        let models = try await fetchModels(provider.baseURL, apiKey)
         provider.availableModels = models
+        if ProviderPreset
+            .isRelay(provider.baseURL)
+        {
+            provider.enabledModels = KnownModelCatalog.knownModels(in: models)
+        }
         provider.updatedAt = .now
         return models
     }

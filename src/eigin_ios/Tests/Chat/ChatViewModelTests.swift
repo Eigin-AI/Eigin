@@ -11,7 +11,7 @@ struct ChatViewModelTests {
     // MARK: - Helpers
 
     @MainActor
-    private func makeContext() throws -> (Chat, Agent, Provider, ModelContainer) {
+    func makeContext() throws -> (Chat, Agent, Provider, ModelContainer) {
         let config = ModelConfiguration(isStoredInMemoryOnly: true)
         let container = try ModelContainer(
             for: Schema(SchemaV16.models, version: SchemaV16.versionIdentifier),
@@ -388,7 +388,7 @@ struct ChatViewModelTests {
     // MARK: - Cancellation vs. errors
 
     @MainActor
-    private func makeViewModel(
+    func makeViewModel(
         chat: Chat,
         agent: Agent,
         container: ModelContainer,

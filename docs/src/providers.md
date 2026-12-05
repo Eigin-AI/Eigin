@@ -8,7 +8,7 @@ A built-in provider backed by Eigin's cloud inference proxy. It's the easiest wa
 
 ## Cloud providers
 
-Third-party providers connect in three ways: a manual API key, an OAuth sign-in that issues you a provider API key (OpenRouter, EUrouter), or a full account sign-in where the app holds refreshable OAuth tokens — a subscription (ChatGPT) or a provider account (Infercom). Built-in presets: OpenAI, Anthropic, Google (AI Studio), Mistral, OpenRouter, EUrouter, Berget, Infercom, Corti. Each preset bundles a base URL, logo, help text, and a link to get an API key where one applies. You can also add a custom provider with any OpenAI-compatible base URL, and every sign-in provider may also accept a manual key.
+We plan to support new direct-provider connections in a future version. Today we cannot offer this setup on iOS under Apple’s current enforcement of the App Store guidelines. You can still manage existing connections in Settings → Connections.
 
 ## Local providers
 
@@ -44,7 +44,7 @@ A curated list of known models with metadata: display names, context windows, co
 
 ## Model routing
 
-When **Automatic** model selection is enabled, a router picks which of the provider's models runs each turn. Picking a specific model turns routing off.
+When **Automatic** model selection is enabled, a router picks which of the provider's models runs each turn. Picking a specific model uses it whenever it’s eligible.
 
 The router is asked before a turn is built, since the prompt budget and tool registry are sized from the model that runs. The chat loop sends requirements (like whether the turn needs vision), relaxed progressively until some model fits, and reports back how the turn went. The result is best-effort, not a guarantee.
 

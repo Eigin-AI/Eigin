@@ -9,18 +9,25 @@ extension ChatTurnHost {
         routing: RouteRequest? = nil,
         conversationID: UUID? = nil, propagatesStreamCancellation: Bool = false
     ) async throws -> ChatTurnHost {
+        let (initialModel, route) = try await startingRoute(
+            agent: agent,
+            provider: provider,
+            messages: messages,
+            model: model,
+            routing: routing
+        )
         let paging = try conversationID.map { try ContextPagingSession(agent: agent, chatID: $0) }
             ?? ContextPagingSession()
         return await ChatTurnHost(
             request: .init(
                 messages: messages, tools: registry.definitions, agent: agent, provider: provider,
-                model: model ?? agent.model, cacheKey: conversationID?.uuidString, sentAt: nil,
-                routing: routing, conversationID: conversationID, initialInstruction: nil,
+                model: initialModel, cacheKey: conversationID?.uuidString, sentAt: nil,
+                routing: route, conversationID: conversationID, initialInstruction: nil,
                 propagatesStreamCancellation: propagatesStreamCancellation
             ), environment: .init(
                 paging: paging, routing: Container.shared.modelRouter().inferenceContext(),
                 chatService: chatService, executor: registry,
-                refreshCatalog: catalogRefresh(agent: agent)
+                refreshCatalog: catalogRefresh(provider: provider)
             ), toolExecution: NativeToolExecution(permissionPolicy: permissionPolicy)
         )
     }

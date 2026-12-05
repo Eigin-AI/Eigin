@@ -21,6 +21,13 @@ extension ChatTurnHost {
         continuationInstruction: String? = nil
     ) async throws -> [ChatMessage] {
         let scope = presentation.begin(model: model ?? agent.model)
+        let (initialModel, route) = try await startingRoute(
+            agent: agent,
+            provider: provider,
+            messages: messages,
+            model: model,
+            routing: routing
+        )
         let paging = try presentation.paging.session(
             for: messages,
             agent: agent,
@@ -34,10 +41,10 @@ extension ChatTurnHost {
                 tools: tools,
                 agent: agent,
                 provider: provider,
-                model: model ?? agent.model,
+                model: initialModel,
                 cacheKey: cacheKey,
                 sentAt: sentAt,
-                routing: routing,
+                routing: route,
                 conversationID: conversationID,
                 initialInstruction: continuationInstruction,
                 propagatesStreamCancellation: false
@@ -47,22 +54,29 @@ extension ChatTurnHost {
                 routing: context,
                 chatService: chatService,
                 executor: toolExecutor,
-                refreshCatalog: ChatTurnHost.catalogRefresh(agent: agent)
+                refreshCatalog: ChatTurnHost.catalogRefresh(provider: provider)
             ), toolExecution: presentation.toolExecution
         )
         host.shouldTerminate = shouldTerminate
         host.onToolsChanged = refreshTools
-        let operation = host.makeTurn(presentation: scope)
-        presentation.attach(operation, mapping: host.mapping)
+        return try await host.runOperation(presenting: presentation, scope: scope)
+    }
+
+    private func runOperation(
+        presenting presentation: ChatTurnPresentation, scope: ChatTurnPresentationScope
+    ) async throws -> [ChatMessage] {
+        let operation = makeTurn(presentation: scope)
+        presentation.attach(operation, mapping: mapping)
         do {
-            let entries = try await operation.run()
+            let entries = try await ModelProfile.$turn
+                .withValue(preference) { try await operation.run() }
             guard scope.active != nil else { return [] }
             presentation.preparingRequest()
-            return host.messages(entries)
+            return messages(entries)
         } catch {
             guard scope.active != nil else { return [] }
             presentation.preparingRequest()
-            throw ChatTurnErrorConversion.restore(error, errors: host.errors)
+            throw ChatTurnErrorConversion.restore(error, errors: errors)
         }
     }
 }

@@ -349,8 +349,6 @@ final class ChatViewModel {
 
         wirePermissionCallbacks(policy: policy, chatID: chatID)
 
-        let servers = mcpServers
-
         guard let hintComposer else {
             AppLogger.warning(
                 "ChatViewModel turn started before hintComposer was constructed", category: .chat
@@ -358,65 +356,41 @@ final class ChatViewModel {
             return
         }
 
-        let turnID = UUID()
-        activeTurnID = turnID
-        isTurnInProgress = true
+        let turnID = beginStreaming()
         streamTask = Task {
-            defer {
-                if self.activeTurnID == turnID {
-                    self.activeTurnID = nil
-                    self.endBackgroundGrace()
-                    self.isTurnInProgress = false
-                }
-            }
+            defer { finishStreaming(turnID) }
             guard existingChat() != nil else { return }
             guard let msgs = try? await turnMessages(chatID: chatID, userMessage: userMessage)
             else { return }
-            guard activeTurnID == turnID, !Task.isCancelled,
-                  existingChat() != nil else { return }
-            let initiativeExecution: Bool
-            do {
-                initiativeExecution = try InitiativeConversationService.beginExecution(
-                    chatID: chatID,
-                    messages: msgs,
-                    context: modelContext
-                )
-            } catch {
-                chatError = ConnectionError(from: error)
-                return
-            }
+            guard canContinueTurn(turnID) else { return }
+            guard let initiativeExecution = beginInitiative(chatID: chatID, messages: msgs)
+            else { return }
             var initiativeCompleted = false
             defer {
-                if initiativeExecution {
-                    do { try InitiativeConversationService.finishExecution(
-                        chatID: chatID,
-                        completed: initiativeCompleted,
-                        context: modelContext
-                    ) } catch { chatError = ConnectionError(from: error) }
-                }
+                if initiativeExecution { finishInitiative(
+                    chatID: chatID,
+                    completed: initiativeCompleted
+                ) }
             }
             // Route before the turn is built: the prompt budget and tool registry are
             // sized from the model that ends up running.
-            let (provider, routedModel, routing) = await self.applyRoute(
+            let route = await self.applyRoute(
                 agent: agent, provider: provider, messages: msgs, conversationID: chatID
             )
 
-            guard activeTurnID == turnID, !Task.isCancelled,
-                  existingChat() != nil else { return }
-            let activeSkills = self.resolvedActiveSkills(
-                integrations: integrations,
-                mcpServers: servers
-            )
-
+            guard canContinueTurn(turnID) else { return }
             let interactions = self.turnInteractions
             let turn: MessagePipeline.TurnInputs
             do { turn = try await MessagePipeline.prepareTurn(
                 messages: msgs,
-                agent: agent, model: routedModel, space: space,
+                agent: agent, model: route.model, space: space,
                 permissionPolicy: policy,
                 spaceID: spaceID, chatID: chatID,
                 integrations: integrations,
-                activeSkills: activeSkills,
+                activeSkills: resolvedActiveSkills(
+                    integrations: integrations,
+                    mcpServers: mcpServers
+                ),
                 activeFlow: activeFlow,
                 hintComposer: hintComposer,
                 mode: context,
@@ -430,57 +404,108 @@ final class ChatViewModel {
                 chatError = ConnectionError(from: error)
                 return
             }
-            guard activeTurnID == turnID, !Task.isCancelled else { return }
-
             // Persist the current request before selecting durable context boundaries.
-            guard existingChat() != nil else { return }
+            guard canContinueTurn(turnID) else { return }
             if let userMessage { persistMessage(userMessage) }
 
-            let apiMessages = turn.apiMessages
-
-            guard activeTurnID == turnID, !Task.isCancelled,
-                  existingChat() != nil else { return }
-            let registry = turn.registry
-
-            let refreshTools = toolRefresh(
-                turn: turn, agent: agent, policy: policy,
-                scope: TurnToolScope(
-                    chatID: chatID,
-                    spaceID: spaceID,
-                    userMessageID: initiatingUserMessageID
-                ),
-                interactions: interactions
-            )
-
+            guard canContinueTurn(turnID) else { return }
             do {
-                let produced = try await ChatTurnHost.run(
-                    presenting: turnPresentation,
-                    refreshTools: refreshTools,
-                    messages: apiMessages,
-                    tools: registry.definitions,
-                    agent: agent,
-                    provider: provider,
-                    chatService: Container.shared.chatService(),
-                    toolExecutor: registry,
-                    cacheKey: chatID.uuidString,
-                    model: routedModel,
-                    sentAt: sentAt,
-                    routing: routing,
-                    conversationID: chatID,
+                initiativeCompleted = try await runPreparedTurn(
+                    turn, turnID: turnID, agent: agent, route: route, policy: policy,
+                    scope: TurnToolScope(
+                        chatID: chatID,
+                        spaceID: spaceID,
+                        userMessageID: initiatingUserMessageID
+                    ),
+                    interactions: interactions, sentAt: sentAt,
                     continuationInstruction: continuationInstruction
                 )
-                guard let completed = try await commitTurnOutput(produced, turnID: turnID)
-                else { return }
-                initiativeCompleted = completed
-                    .contains { $0.role == "assistant" && !($0.content ?? "").isEmpty }
+            } catch { failTurn(turnID, with: error) }
+        }
+    }
 
-                let assistantCount = window.messages.count(where: { $0.role == "assistant" })
-                if assistantCount >= ChatTitleGenerator.titleGenerationThreshold {
-                    generateTitle(agent: agent, provider: provider, model: routedModel)
-                }
-            } catch {
-                failTurn(turnID, with: error)
-            }
+    private func canContinueTurn(_ turnID: UUID) -> Bool {
+        activeTurnID == turnID && !Task.isCancelled && existingChat() != nil
+    }
+
+    private func runPreparedTurn(
+        _ turn: MessagePipeline.TurnInputs, turnID: UUID, agent: Agent, route: TurnRoute,
+        policy: AgentPermissionPolicy, scope: TurnToolScope, interactions: TurnInteractions,
+        sentAt: ContinuousClock.Instant, continuationInstruction: String?
+    ) async throws -> Bool {
+        let produced = try await ChatTurnHost.run(
+            presenting: turnPresentation,
+            refreshTools: toolRefresh(
+                turn: turn,
+                agent: agent,
+                policy: policy,
+                scope: scope,
+                interactions: interactions
+            ),
+            messages: turn.apiMessages, tools: turn.registry.definitions,
+            agent: agent, provider: route.provider, chatService: Container.shared.chatService(),
+            toolExecutor: turn.registry, cacheKey: scope.chatID.uuidString, model: route.model,
+            sentAt: sentAt, routing: route.routing, conversationID: scope.chatID,
+            continuationInstruction: continuationInstruction
+        )
+        guard let completed = try await commitTurnOutput(produced, turnID: turnID)
+        else { return false }
+        generateTitleIfNeeded(
+            agent: agent,
+            provider: route.provider,
+            model: route.model,
+            preference: route.routing?.requirements.modelProfile
+        )
+        return completed.contains { $0.role == "assistant" && !($0.content ?? "").isEmpty }
+    }
+
+    private func beginStreaming() -> UUID {
+        let turnID = UUID()
+        activeTurnID = turnID
+        isTurnInProgress = true
+        return turnID
+    }
+
+    private func finishStreaming(_ turnID: UUID) {
+        guard activeTurnID == turnID else { return }
+        activeTurnID = nil
+        endBackgroundGrace()
+        isTurnInProgress = false
+    }
+
+    private func beginInitiative(chatID: UUID, messages: [ChatMessage]) -> Bool? {
+        do {
+            return try InitiativeConversationService.beginExecution(
+                chatID: chatID,
+                messages: messages,
+                context: modelContext
+            )
+        } catch {
+            chatError = ConnectionError(from: error)
+            return nil
+        }
+    }
+
+    private func finishInitiative(chatID: UUID, completed: Bool) {
+        do {
+            try InitiativeConversationService.finishExecution(
+                chatID: chatID,
+                completed: completed,
+                context: modelContext
+            )
+        } catch { chatError = ConnectionError(from: error) }
+    }
+
+    private func generateTitleIfNeeded(
+        agent: Agent,
+        provider: Provider,
+        model: String,
+        preference: ModelProfile?
+    ) {
+        let count = window.messages.count(where: { $0.role == "assistant" })
+        guard count >= ChatTitleGenerator.titleGenerationThreshold else { return }
+        ModelProfile.$turn.withValue(preference) {
+            _ = generateTitle(agent: agent, provider: provider, model: model)
         }
     }
 
@@ -580,6 +605,8 @@ final class ChatViewModel {
         turnPresentation.abort()
     }
 
+    private typealias TurnRoute = (provider: Provider, model: String, routing: RouteRequest?)
+
     /// Asks the router where this turn should run and applies the answer.
     ///
     /// A route that stays on the user's provider is written back to the agent, so the
@@ -588,7 +615,7 @@ final class ChatViewModel {
     /// the next online turn returns there on its own.
     private func applyRoute(
         agent: Agent, provider: Provider, messages: [ChatMessage], conversationID: UUID
-    ) async -> (provider: Provider, model: String, routing: RouteRequest?) {
+    ) async -> TurnRoute {
         guard let request = RouteRequest(
             agent: agent,
             provider: provider,
@@ -603,7 +630,8 @@ final class ChatViewModel {
         let route = await Container.shared.modelRouter().resolve(request)
 
         guard !route.staysOn(providerID: provider.id) else {
-            agent.model = route.model
+            if agent.autoModel || !ProviderPreset
+                .isRelay(provider.baseURL) { agent.model = route.model }
             return (provider, route.model, request)
         }
         let routedID = route.providerID

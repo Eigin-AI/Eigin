@@ -14,6 +14,8 @@
   import { untrack } from "svelte";
   import GetCreditsSheet from "@gallery/screens/GetCreditsSheet.svelte";
   import OptionSelector from "@gallery/catalog/OptionSelector.svelte";
+  import type { Profile } from "@gallery/screens/relay/profiles";
+  import RelayProfileDisclosure from "@gallery/screens/relay/RelayProfileDisclosure.svelte";
   import RelayInfoSheet from "@gallery/screens/RelayInfoSheet.svelte";
   import ScreenScroll from "@gallery/screens/ScreenScroll.svelte";
   import { useStageControls } from "@gallery/screens/stageControls.svelte";
@@ -29,6 +31,8 @@
   const kinds = ["in credit", "running low", "empty", "unavailable"] as const;
   let kind = $state<(typeof kinds)[number]>("in credit");
 
+  let catalog = $state("All three profiles");
+  let selected = $state<Profile>("European");
   useStageControls(() => balance);
 
   const totals = { "in credit": "480", "running low": "84", empty: "0", unavailable: "480" };
@@ -50,6 +54,7 @@
 <!-- The balance is read from the account; here it is driven by hand. -->
 {#snippet balance()}
   <OptionSelector options={kinds} bind:value={kind} />
+  <OptionSelector options={["All three profiles", "European only"]} bind:value={catalog} />
 {/snippet}
 
 <!--
@@ -65,7 +70,13 @@
     {#snippet header()}
       <NavigationHeader title="Eigin Relay">
         {#snippet leading()}
-          <ActionButton icon="functional/arrow/left" variant="open" size="medium" label="Back" />
+          <ActionButton
+            icon="functional/arrow/left"
+            variant="open"
+            size="medium"
+            label="Back"
+            onclick={() => (location.hash = "#/screens/connections")}
+          />
         {/snippet}
       </NavigationHeader>
     {/snippet}
@@ -107,10 +118,9 @@
     <!-- The balance is the first fact, not a headline. It belongs with the
          other things worth knowing about the account, and reads the same way
          a model count does on any other provider. -->
-    <ContentGroup footnote="One credit is about one eurocent of AI usage.">
+    <ContentGroup>
       <Row title="Chat credits" value={totals[kind]} accessory="none" />
-      <Row title="Hosted in" value="Europe" accessory="none" />
-      <Row title="Conversations stored" value="Never" accessory="none" />
+      <RelayProfileDisclosure {catalog} {selected} onSelect={(profile) => (selected = profile)} />
       <!-- Muted, like any row that defers to somewhere else: the card above
            already said what you needed, and this is the longer version. -->
       <Row title="How it works" onclick={() => (showInfo = true)} tone="muted" />
@@ -122,7 +132,17 @@
     </div>
   </ScreenScroll>
 
-  <GetCreditsSheet bind:open={showCredits} />
+  <GetCreditsSheet
+    bind:open={showCredits}
+    onPurchase={() => {
+      showCredits = false;
+      kind = "in credit";
+    }}
+    onRestore={() => {
+      showCredits = false;
+      kind = "in credit";
+    }}
+  />
   <RelayInfoSheet bind:open={showInfo} />
 </div>
 

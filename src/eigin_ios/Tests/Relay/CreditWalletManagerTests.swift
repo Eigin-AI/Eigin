@@ -25,6 +25,19 @@ struct CreditWalletManagerTests {
         )
     }
 
+    @Test func foregroundRefreshPreservesWalletRedeemedWhileAwaitingRelay() async {
+        let relay = FakeRelayClient()
+        let manager = makeManager(relay: relay)
+        manager.add(wallet("old", credits: 5))
+        let purchased = wallet("purchase", credits: 500)
+        relay.balanceHandler = { _ in
+            manager.add(purchased)
+            throw RelayClientError.authentication(nil)
+        }
+        await manager.refreshBalances()
+        #expect(manager.spendableWallet() == purchased)
+    }
+
     @Test func spendableWalletSkipsNonSpendable() {
         let manager = makeManager()
         manager.add(wallet("refunded", credits: 100, status: .refunded))
