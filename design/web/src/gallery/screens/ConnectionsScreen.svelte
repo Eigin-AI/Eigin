@@ -34,7 +34,11 @@
     <!-- Descriptions say what a connection gives you. Only one that needs
          something from you carries a status. -->
     <ContentGroup label="AI providers">
-      <Row title="Eigin Relay" description="Private cloud AI" onclick={() => {}} />
+      <Row
+        title="Eigin Relay"
+        description="Private cloud AI"
+        onclick={() => (location.hash = "#/screens/eigin-provider")}
+      />
       <Row title="Anthropic" description="7 models" onclick={() => {}} />
       {#if hardware === "supported device"}
         <Row
@@ -49,7 +53,6 @@
           accessory="none"
         />
       {/if}
-      <Row title="Add provider" onclick={() => {}} accessory="plus" tone="accent" />
     </ContentGroup>
 
     <ContentGroup label="Integrations">

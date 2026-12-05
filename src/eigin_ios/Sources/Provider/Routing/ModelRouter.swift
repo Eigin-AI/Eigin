@@ -107,7 +107,7 @@ struct RouteRequest: Sendable {
     let currentModel: String
     /// False when the user pinned a model, making routing a no-op.
     let isAuto: Bool
-    let requirements: RouteRequirements
+    private(set) var requirements: RouteRequirements
     let providers: [RoutingProvider]
     let conversationID: UUID?
     let lastUserMessage: String?
@@ -147,11 +147,46 @@ struct RouteRequest: Sendable {
         self.interactionID = interactionID
     }
 
+    /// Carries the captured constraint to dispatch even when discovery supplied no inventory.
+    @MainActor static func forDispatch(
+        _ input: Self?,
+        hostID: UUID,
+        baseURL: String,
+        requirements: RouteRequirements
+    ) -> Self? {
+        if var input {
+            if input.requirements.modelProfile == nil {
+                input.requirements.modelProfile = ModelProfile.configured(for: baseURL)
+            }
+            return input
+        }
+        guard let profile = ModelProfile.configured(for: baseURL) else { return nil }
+        var requirements = requirements
+        requirements.modelProfile = profile
+        return Self(
+            currentProviderID: hostID,
+            currentModel: "",
+            isAuto: false,
+            requirements: requirements,
+            providers: []
+        )
+    }
+
     /// Refreshes dispatch constraints while preserving the user's turn context.
-    func forPreparedTurn(model: String, requirements: RouteRequirements) -> RouteRequest {
-        RouteRequest(
-            currentProviderID: currentProviderID, currentModel: model, isAuto: isAuto,
-            requirements: requirements, providers: providers, conversationID: conversationID,
+    func forPreparedTurn(
+        model: String,
+        requirements: RouteRequirements,
+        refreshed: RoutingProvider? = nil
+    ) -> RouteRequest {
+        let inventory = refreshed
+            .map { latest in providers.map { $0.id == latest.id ? latest : $0 } } ?? providers
+        var requirements = requirements
+        requirements.modelProfile = self.requirements.modelProfile
+        return RouteRequest(
+            currentProviderID: currentProviderID, currentModel: model,
+            isAuto: isAuto,
+            requirements: requirements, providers: inventory,
+            conversationID: conversationID,
             lastUserMessage: lastUserMessage, turnContext: turnContext,
             interaction: interaction, responseLanguage: responseLanguage, turnID: turnID,
             interactionID: interactionID
@@ -166,6 +201,8 @@ struct RouteRequest: Sendable {
 /// What a turn needs from a model. Also where a request-type hint would go if we later
 /// route quick requests differently from thoughtful ones.
 struct RouteRequirements: Sendable, Equatable {
+    var modelProfile: ModelProfile?
+
     /// Hard: a model that cannot call tools is not an agent.
     var needsToolCalling: Bool = true
     /// Soft: preferred when the turn carries images. A text-only model still works, since
@@ -175,7 +212,13 @@ struct RouteRequirements: Sendable, Equatable {
     /// used by dispatch validation, including generation and estimator headroom.
     var promptTokens: Int?
 
-    init(needsToolCalling: Bool = true, needsVision: Bool = false, promptTokens: Int? = nil) {
+    init(
+        needsToolCalling: Bool = true,
+        needsVision: Bool = false,
+        promptTokens: Int? = nil,
+        modelProfile: ModelProfile? = nil
+    ) {
+        self.modelProfile = modelProfile
         self.needsToolCalling = needsToolCalling
         self.needsVision = needsVision
         self.promptTokens = promptTokens

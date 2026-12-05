@@ -208,3 +208,18 @@ fn relay_sonnet_offer_keeps_its_id_and_displays_the_exact_version() {
         "Claude Sonnet 5"
     );
 }
+
+#[test]
+fn saved_pin_requires_an_exact_offer_or_an_unambiguous_revision_match() {
+    let c = catalog(vec![fixture("original", &["alias", "other"])], &[]);
+    let pin = "original-20260101";
+    let resolve =
+        |ids: &[&str]| c.served_pin(pin.into(), ids.iter().map(|s| s.to_string()).collect());
+    assert_eq!(resolve(&["alias-20260101", pin]).as_deref(), Some(pin));
+    assert_eq!(
+        resolve(&["alias-20260101"]).as_deref(),
+        Some("alias-20260101")
+    );
+    assert_eq!(resolve(&["alias-20260102"]), None);
+    assert_eq!(resolve(&["alias-20260101", "other-20260101"]), None);
+}

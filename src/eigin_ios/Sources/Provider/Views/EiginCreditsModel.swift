@@ -5,23 +5,38 @@ import SwiftUI
 ///
 /// The relay client, ``CreditsService``, and ``CreditWalletManager`` do no caching or request
 /// deduplication, so this model owns it. The catalog loads once per screen lifetime and the balance
-/// refreshes only on entry, on deliberate pull-to-refresh, and once after a purchase.
+/// refreshes only on entry, on deliberate pull-to-refresh, or foregrounding. A redemption already
+/// carries the current wallet balance.
 @Observable @MainActor
 final class EiginCreditsModel {
-    private var creditsService: any CreditsService {
-        Container.shared.creditsService()
-    }
-
-    private var walletManager: any CreditWalletManager {
-        Container.shared.creditWalletManager()
-    }
+    private let creditsService: any CreditsService
+    private let walletManager: any CreditWalletManager
 
     /// Summed balance across wallets. Local-first: seeded immediately from the locally persisted
     /// wallets on init, then reconciled against the relay on refresh.
     private(set) var totalCredits = 0
+    private(set) var hasUsableCredits = false
+
+    @discardableResult
+    func checkSpendability() -> Bool {
+        hasUsableCredits = walletManager.spendableWallet() != nil
+        if let pendingWallets = approval.wallets,
+           walletManager.wallets()
+           .contains(where: { $0.isSpendable && !pendingWallets.contains($0.token) })
+        {
+            approval.wallets = nil
+        }
+        return hasUsableCredits
+    }
+
     private(set) var products: [PurchasableCredit] = []
     private(set) var hasLoadedProducts = false
     private(set) var isRefreshing = false
+    private let approval: RelayPurchaseApproval
+    var awaitingApproval: Bool {
+        approval.wallets != nil
+    }
+
     private(set) var purchasingID: String?
     private(set) var isRestoring = false
     var error: String?
@@ -30,9 +45,17 @@ final class EiginCreditsModel {
         purchasingID != nil
     }
 
-    init() {
+    init(
+        creditsService: any CreditsService = Container.shared.creditsService(),
+        walletManager: any CreditWalletManager = Container.shared.creditWalletManager(),
+        approval: RelayPurchaseApproval = Container.shared.relayPurchaseApproval()
+    ) {
+        self.approval = approval
+        self.creditsService = creditsService
+        self.walletManager = walletManager
         // Show the last-known balance instantly; the network refresh on entry corrects it.
         totalCredits = cachedBalance()
+        checkSpendability()
     }
 
     /// Called once when the screen appears: refresh the balance and load the catalog.
@@ -49,6 +72,7 @@ final class EiginCreditsModel {
         defer { isRefreshing = false }
         await walletManager.refreshBalances()
         totalCredits = cachedBalance()
+        checkSpendability()
     }
 
     /// Sum of the locally persisted wallet balances — the last value reconciled from the relay.
@@ -102,18 +126,25 @@ final class EiginCreditsModel {
         }
     }
 
-    /// Buy a product and refresh the balance. Returns `true` on success so the caller can dismiss.
+    /// Buy a product and read the redeemed balance. Returns `true` on success so the caller can
+    /// dismiss.
     /// Guarded so only one operation runs at a time — a purchase and a restore must not interleave.
-    func purchase(_ productID: String) async -> Bool {
-        guard purchasingID == nil, !isRestoring else { return false }
+    func purchase(_ productID: String, onlyIfNeeded: Bool = false) async -> Bool {
+        if onlyIfNeeded, checkSpendability() { return true }
+        guard purchasingID == nil, !isRestoring, !awaitingApproval else { return false }
+        let previousWallets = Set(walletManager.wallets().map(\.token))
         purchasingID = productID
         error = nil
         defer { purchasingID = nil }
         do {
             _ = try await creditsService.purchaseCredits(productID: productID)
-            await refresh()
+            totalCredits = cachedBalance()
+            checkSpendability()
             return true
-        } catch CreditsError.purchaseCancelled, CreditsError.purchasePending {
+        } catch CreditsError.purchasePending {
+            approval.wallets = previousWallets
+            return false
+        } catch CreditsError.purchaseCancelled {
             // Expected user outcomes, not failures worth surfacing.
             return false
         } catch {
@@ -143,4 +174,9 @@ final class EiginCreditsModel {
             fallback
         }
     }
+}
+
+/// Shared while StoreKit approval is pending, including across screen navigation.
+@MainActor @Observable final class RelayPurchaseApproval {
+    var wallets: Set<String>?
 }

@@ -8,6 +8,8 @@ mod observations;
 mod offline;
 pub use offline::{RoutingOfflineInput, RoutingOfflineRoute};
 mod policy;
+mod profile;
+pub use profile::*;
 mod ranking;
 mod reasoning;
 mod remote_health;

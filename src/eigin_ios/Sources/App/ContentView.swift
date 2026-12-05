@@ -135,16 +135,7 @@ struct ContentView: View {
             modelContext.insert(provider)
         }
         Task { @MainActor in
-            guard let models = try? await LLMClientFactory.client(
-                baseURL: provider.baseURL,
-                apiToken: "",
-                providerID: provider.id
-            ).fetchModels(), !models.isEmpty else { return }
-            provider.availableModels = models
-            // The Eigin relay is the user's own provider, and its models come and go
-            // with the relay — there is no per-model toggle for it — so every known
-            // served model is always on.
-            provider.enabledModels = KnownModelCatalog.knownModels(in: models)
+            _ = try? await Container.shared.providerModelRefresher().refresh(provider)
         }
     }
 }

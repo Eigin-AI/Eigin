@@ -6,6 +6,77 @@ import Testing
 @Suite("Inference attempt coordination")
 @MainActor
 struct InferenceAttemptCoordinatorTests {
+    @Test func relayRefreshRetriesWithinTheTurnPreference() async throws {
+        let router = DefaultModelRouter(
+            reachability: FakeNetworkReachability(),
+            localModelReadiness: { false }
+        )
+        let service = FakeChatService(), id = UUID(), host = ProviderPreset.relayBaseURL
+        let preference = ModelProfile(profile: .european)
+        let first = "mistral/mistral-large-4-0", replacement = "mistral/mistral-medium-2604"
+        func inventory(_ models: [String]) -> RoutingProvider {
+            RoutingProvider(
+                id: id,
+                name: "Relay",
+                baseURL: host,
+                availableModels: models,
+                enabledModels: models
+            )
+        }
+        let initial = inventory([first])
+        let updated = inventory(["claude-sonnet-5", "gpt-5.6", replacement])
+        service.enqueueEventStream(
+            [],
+            endingWith: OpenAICompatibleClientError.httpError(
+                404,
+                body: "The model `mistral/mistral-large-4-0` does not exist"
+            )
+        )
+        service.enqueueEventStream([.contentDelta("answer"), .finished(.stop)])
+        let attempt = try await InferenceAttemptCoordinator(modelRouter: router).open(
+            chatService: service,
+            host: host,
+            hostID: id,
+            model: first,
+            messages: [],
+            tools: nil,
+            cacheKey: nil,
+            routing: { requirements in
+                var requirements = requirements
+                requirements.modelProfile = preference
+                return RouteRequest(
+                    currentProviderID: id,
+                    currentModel: first,
+                    isAuto: true,
+                    requirements: requirements,
+                    providers: [initial]
+                )
+            },
+            refreshCatalog: { _ in updated }
+        )
+        for try await _ in attempt.stream {}
+        #expect(service.lastModel == replacement)
+    }
+
+    @Test func missingRouteCannotOpenRelayTransport() async {
+        let service = FakeChatService()
+        await #expect(throws: NoEligibleRelayModel.self) {
+            let attempt = try await InferenceAttemptCoordinator(modelRouter: FakeModelRouter())
+                .open(
+                    chatService: service,
+                    host: ProviderPreset.relayBaseURL,
+                    hostID: UUID(),
+                    model: "z-ai/glm-5.3",
+                    messages: [],
+                    tools: nil,
+                    cacheKey: nil,
+                    routing: { _ in nil }
+                )
+            for try await _ in attempt.stream {}
+        }
+        #expect(service.lastModel == nil)
+    }
+
     @Test(arguments: ["same-model", "retry", "hedge"], [false, true])
     @MainActor func dispatchesSessionEffortAcrossTurnsAndFallbacks(
         mode: String,

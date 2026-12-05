@@ -136,6 +136,11 @@ struct OnboardingChat: View {
     /// Runs one agent turn. `userText` is the user's message, or `nil` for the
     /// opening greeting.
     private func generate(userText: String?) async {
+        await ModelProfile.$turn
+            .withValue(ModelProfile.active) { await generateTurn(userText: userText) }
+    }
+
+    private func generateTurn(userText: String?) async {
         chatError = nil
 
         if let userText {
@@ -196,7 +201,6 @@ struct OnboardingChat: View {
         }
         // Nothing is said after the commit: the reveal speaks for the agent.
         do {
-            let routing = routingContext(turnModel)
             let completed = try await ChatTurnHost.run(
                 presenting: turnPresentation,
                 shouldTerminate: { commit != nil },
@@ -248,16 +252,8 @@ struct OnboardingChat: View {
             currentProviderID: provider.id,
             currentModel: currentModel,
             isAuto: true,
-            requirements: RouteRequirements(),
-            providers: [
-                RoutingProvider(
-                    id: provider.id,
-                    name: provider.name,
-                    baseURL: provider.baseURL,
-                    availableModels: provider.availableModels,
-                    enabledModels: provider.enabledModels
-                ),
-            ],
+            requirements: RouteRequirements(modelProfile: .active),
+            providers: [RoutingProvider(provider)],
             lastUserMessage: displayedMessages.last(where: { $0.role == "user" })?.content,
             turnContext: RoutingTurnContext(messages: displayedMessages)
         )

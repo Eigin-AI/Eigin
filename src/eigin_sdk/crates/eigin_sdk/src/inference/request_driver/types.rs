@@ -23,6 +23,8 @@ pub enum RequestError {
         message: String,
         failure: RoutingFailure,
     },
+    #[error("No served model satisfies the selected profile")]
+    NoEligibleModel,
     #[error("No candidate produced useful output before the deadline")]
     FirstEventTimeout,
     #[error("Stream ended without useful output")]

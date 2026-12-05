@@ -267,8 +267,6 @@ export const screenEntries: ScreenEntry[] = [
     section: "onboarding",
     component: OnboardingFlow,
     props: { start: "welcome" },
-    about:
-      "First launch. The avatar lands big and centred at full power, holds a beat, then settles and speaks. Play on from here to walk the whole flow.",
   },
   {
     id: "onboarding-name",
@@ -276,8 +274,6 @@ export const screenEntries: ScreenEntry[] = [
     section: "onboarding",
     component: OnboardingFlow,
     props: { start: "name" },
-    about:
-      "Asks what to call you, and answers why a private app wants to know. The ring appears from here on and fills a little with each step.",
   },
   {
     id: "onboarding-priority",
@@ -285,17 +281,20 @@ export const screenEntries: ScreenEntry[] = [
     section: "onboarding",
     component: OnboardingFlow,
     props: { start: "priority" },
-    about:
-      "What you are hoping for, as a carousel of cards. The choice is seeded into the first conversation so the agent can shape itself around it.",
   },
   {
-    id: "onboarding-inference",
-    title: "Inference",
+    id: "relay-onboarding",
+    title: "Relay setup",
     section: "onboarding",
     component: OnboardingFlow,
-    props: { start: "inference" },
-    about:
-      "Preview supported and unsupported devices, plus local download states. The local-model sheet explains downloading now and switching after onboarding.",
+    props: { start: "relay-setup" },
+  },
+  {
+    id: "relay-profiles",
+    title: "Relay profile",
+    section: "onboarding",
+    component: OnboardingFlow,
+    props: { start: "relay-profile" },
   },
   {
     id: "onboarding-conversation",
@@ -303,8 +302,6 @@ export const screenEntries: ScreenEntry[] = [
     section: "onboarding",
     component: OnboardingFlow,
     props: { start: "conversation" },
-    about:
-      "The agent gets to know you and writes what it learns into its core, while the header avatar fills. Scripted here: your next reply waits in the composer. It ends when the agent calls done.",
   },
   {
     id: "onboarding-reveal",
@@ -312,8 +309,6 @@ export const screenEntries: ScreenEntry[] = [
     section: "onboarding",
     component: OnboardingFlow,
     props: { start: "reveal" },
-    about:
-      "The hero moment: the Eigin mark blooms into the agent's face, then it names itself and says what it is for. Tapping through hands off to the first chat.",
   },
 
   {

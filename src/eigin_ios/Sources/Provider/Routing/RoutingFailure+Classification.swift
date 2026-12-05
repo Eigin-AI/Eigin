@@ -6,42 +6,24 @@ extension RoutingFailure {
     /// ``notTheModelsFault`` is the distinction that matters: switching models on a bad
     /// key or an empty wallet just spends more of the user's money failing the same way.
     init(from error: Error) {
-        if error is PreWinnerBufferOverflow {
-            self = .preAnswerBufferLimit
-            return
+        switch error {
+        case is PreWinnerBufferOverflow: self = .preAnswerBufferLimit
+        case is FirstEventTimeout: self = .timedOut
+        case let error as OpenAICompatibleClientError: self = Self.from(error)
+        case let error as RelayClientError: self = Self.from(error)
+        case let error as URLError: self = Self.from(error)
+        default: self = .notTheModelsFault
         }
-        if error is FirstEventTimeout {
-            self = .timedOut
-            return
+    }
+
+    private static func from(_ error: URLError) -> RoutingFailure {
+        switch error.code {
+        case .notConnectedToInternet, .cannotFindHost, .networkConnectionLost,
+             .dataNotAllowed, .internationalRoamingOff: .offline
+        case .timedOut: .timedOut
+        case .cannotConnectToHost, .badServerResponse: .providerOverloaded
+        default: .notTheModelsFault
         }
-        if let clientError = error as? OpenAICompatibleClientError {
-            self = Self.from(clientError)
-            return
-        }
-        if let relayError = error as? RelayClientError {
-            self = Self.from(relayError)
-            return
-        }
-        // Buy credits, download the model, use a supported device.
-        if error is CreditsError || error is LocalClientError {
-            self = .notTheModelsFault
-            return
-        }
-        if let urlError = error as? URLError {
-            switch urlError.code {
-            case .notConnectedToInternet, .cannotFindHost, .networkConnectionLost,
-                 .dataNotAllowed, .internationalRoamingOff:
-                self = .offline
-            case .timedOut:
-                self = .timedOut
-            case .cannotConnectToHost, .badServerResponse:
-                self = .providerOverloaded
-            default:
-                self = .notTheModelsFault
-            }
-            return
-        }
-        self = .notTheModelsFault
     }
 
     private static func from(_ error: OpenAICompatibleClientError) -> RoutingFailure {

@@ -9,6 +9,7 @@ final class ChatTurnHost: EiginSDK.Experimental.Agent.TurnHost {
     let environment: ChatTurnEnvironment
     let mapping = TurnMessageMapping()
     nonisolated let errors = RequestHostErrors()
+    let preference: ModelProfile
     let factory: InferenceRequestFactory
     var presentation: ChatTurnPresentationScope?
     private var tools: [ToolDefinition]?
@@ -24,6 +25,7 @@ final class ChatTurnHost: EiginSDK.Experimental.Agent.TurnHost {
         environment: ChatTurnEnvironment,
         toolExecution: NativeToolExecution
     ) {
+        preference = request.routing?.requirements.modelProfile ?? ModelProfile.active
         self.toolExecution = toolExecution
         self.request = request
         self.environment = environment
@@ -137,7 +139,12 @@ final class ChatTurnHost: EiginSDK.Experimental.Agent.TurnHost {
                 },
                 routing: { requirements in
                     self.request.routing?
-                        .forPreparedTurn(model: context.model, requirements: requirements) ??
+                        .forPreparedTurn(
+                            model: context.model,
+                            requirements: requirements,
+                            refreshed: self.request.routing?.requirements
+                                .modelProfile != nil ? RoutingProvider(self.request.provider) : nil
+                        ) ??
                         RouteRequest(
                             agent: self.request.agent,
                             provider: self.request.provider,

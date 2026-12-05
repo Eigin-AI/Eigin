@@ -1,3 +1,5 @@
+import Factory
+import SwiftData
 import SwiftUI
 
 /// The Eigin Relay screen: the balance as the first fact, what the relay is,
@@ -10,36 +12,19 @@ import SwiftUI
 struct EiginProviderView: View {
     @Environment(\.colors) private var colors
     @Environment(\.dismiss) private var dismiss
+    @Query private var providers: [Provider]
+    @Injected(\.relayProfileStore) private var preference
+    @Injected(\.providerModelRefresher) private var refresher
+    private var relay: Provider? {
+        providers.first { ProviderPreset.isRelay($0.baseURL) }
+    }
+
     @State private var model = EiginCreditsModel()
     @State private var showPurchase = false
     @State private var showInfo = false
 
     var body: some View {
-        AppAnchoredScrollView {
-            VStack(spacing: Sizing.PageLayout.gap) {
-                AppIdentityHeader(
-                    name: Localized.Provider.Eigin.title,
-                    kind: Localized.Provider.Eigin.rowSubtitle,
-                    state: connectionState,
-                    status: statusLabel
-                ) {
-                    AppBrandAvatar(size: 64)
-                }
-
-                if let notice { notice }
-
-                facts
-
-                Spacer(minLength: 0)
-
-                AppButton(Localized.Provider.Eigin.getMoreCredits, variant: .spot) {
-                    showPurchase = true
-                }
-            }
-            .padding(.horizontal, Spacing.n16)
-            .padding(.top, Spacing.n8)
-            .padding(.bottom, Spacing.n32)
-        } header: {
+        VStack(spacing: 0) {
             AppNavigationHeader(
                 title: Localized.Provider.Eigin.title,
                 leading: {
@@ -51,12 +36,18 @@ struct EiginProviderView: View {
                     )
                 }
             )
+            GeometryReader { viewport in
+                SoftEdgeScrollView {
+                    relayContent.frame(minHeight: viewport.size.height)
+                }
+            }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .background(colors.surface.standard.base.ignoresSafeArea())
         .toolbar(.hidden, for: .navigationBar)
         .animation(Animations.smooth, value: model.totalCredits)
         .task { await model.onAppear() }
+        .task(id: relay?.id) { if let relay { _ = try? await refresher.refresh(relay) } }
         .appSheet(
             isPresented: $showPurchase,
             title: Localized.Provider.Eigin.getCreditsTitle,
@@ -73,6 +64,34 @@ struct EiginProviderView: View {
         ) {
             EiginRelayInfoSheetContent()
         }
+    }
+
+    private var relayContent: some View {
+        VStack(spacing: 0) {
+            VStack(spacing: Sizing.PageLayout.gap) {
+                AppIdentityHeader(
+                    name: Localized.Provider.Eigin.title,
+                    kind: Localized.Provider.Eigin.rowSubtitle,
+                    state: connectionState,
+                    status: statusLabel
+                ) {
+                    AppBrandAvatar(size: 64)
+                }
+
+                if let notice { notice }
+
+                facts
+            }
+
+            Spacer(minLength: Spacing.n16)
+
+            AppButton(Localized.Provider.Eigin.getMoreCredits, variant: .spot) {
+                showPurchase = true
+            }
+        }
+        .padding(.horizontal, Spacing.n16)
+        .padding(.top, Spacing.n8)
+        .padding(.bottom, Spacing.n16)
     }
 
     // MARK: - Credit state
@@ -128,31 +147,38 @@ struct EiginProviderView: View {
     // MARK: - Facts
 
     private var facts: some View {
-        AppRowsGroup(
-            footnote: Localized.Provider.Relay.factsFootnote,
-            rows: [
-                AppRowSpec(
-                    title: Localized.Provider.Relay.Facts.credits,
-                    value: "\(model.totalCredits)",
-                    accessory: .none
-                ),
-                AppRowSpec(
-                    title: Localized.Provider.Relay.Facts.hostedIn,
-                    value: Localized.Provider.Relay.Facts.hostedInValue,
-                    accessory: .none
-                ),
-                AppRowSpec(
-                    title: Localized.Provider.Relay.Facts.conversationsStored,
-                    value: Localized.Provider.Relay.Facts.conversationsStoredValue,
-                    accessory: .none
-                ),
-                AppRowSpec(
-                    title: Localized.Provider.Relay.Facts.howItWorks,
-                    tone: .muted,
-                    action: { showInfo = true }
-                ),
-            ]
-        )
+        let offered = RelayProfile.offered(by: relay)
+        return AppContentGroup {
+            AppRow(AppRowSpec(
+                title: Localized.Provider.Relay.Facts.credits,
+                value: "\(model.totalCredits)",
+                accessory: .none
+            ))
+            RowHairline()
+            AppOptionPicker(
+                title: Localized.Relay.Preference.label,
+                variant: .open,
+                description: preference.current?.label ?? preference.id,
+                options: offered.map { AppOption($0.label, value: $0.rawValue) },
+                selection: preference.id
+            ) { id in
+                if let profile = RelayProfile(rawValue: id),
+                   RelayProfile.offered(by: relay).contains(profile) { preference.select(profile) }
+            }
+            if !offered.contains(where: { $0 == preference.current }) {
+                AppRow(AppRowSpec(
+                    title: Localized.Common.Actions.retry,
+                    description: Localized.Relay.Preference.unavailable,
+                    action: { Task { if let relay { _ = try? await refresher.refresh(relay) } } }
+                ))
+            }
+            RowHairline()
+            AppRow(AppRowSpec(
+                title: Localized.Provider.Relay.Facts.howItWorks,
+                tone: .muted,
+                action: { showInfo = true }
+            ))
+        }
     }
 }
 

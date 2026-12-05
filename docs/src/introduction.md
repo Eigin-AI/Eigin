@@ -17,7 +17,7 @@ Technology this personal should belong to the people who use it. That's why we'r
 ## What it does
 
 - **Personal context.** An on-device knowledge graph of your people, goals and routines, with an editable agent character. See [The Agent](./agents/README.md).
-- **Model choice.** Use our European cloud AI, connect an OpenAI-compatible provider or run a local model. Your agent and memory stay with you. See [Inference providers](./providers.md) and [Eigin Relay](./relay.md).
+- **Model choice.** Choose a model through our private, European-hosted cloud AI, or run one on your device. Your agent and memory stay with you. See [Inference providers](./providers.md) and [Eigin Relay](./relay.md).
 - **Connected tools.** Native calendar, reminders and health, plus a library of useful integrations and MCP. See [Integrations](./integrations/README.md).
 - **Background tasks.** Goals tracked as intents, with scheduled sessions within the permissions you set. See [Initiative](./agents/initiative.md).
 - **Local voice.** On-device speech recognition and text-to-speech, with a hands-free call mode. See [Voice](./voice/README.md).

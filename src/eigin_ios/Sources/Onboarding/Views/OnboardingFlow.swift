@@ -2,15 +2,7 @@ import Factory
 import SwiftData
 import SwiftUI
 
-/// Coordinates the first-launch onboarding flow.
-///
-/// The setup screens (welcome, name, priority, inference) share one persistent
-/// ``OnboardingScaffold`` so the avatar and its fill stay continuous across
-/// transitions. Cloud is the default and always powers the conversation;
-/// "use offline" starts a background model download without blocking.
-///
-/// The conversation and reveal steps still use the previous implementation and
-/// are replaced in later stages.
+/// Carries setup choices into the first conversation and resumes the last valid step.
 struct OnboardingFlow: View {
     @Environment(\.modelContext) private var modelContext
 
@@ -19,6 +11,9 @@ struct OnboardingFlow: View {
     @AppStorage(StorageKey.onboardingUserName) private var userName = ""
     @AppStorage(StorageKey.onboardingPriority) private var priorityRaw = ""
 
+    @Injected(\.creditWalletManager) private var wallets
+    @Injected(\.aiConsentStore) private var consent
+    @Injected(\.relayProfileStore) private var preference
     @Query(sort: \Provider.createdAt) private var providers: [Provider]
     @Query private var agents: [Agent]
 
@@ -65,7 +60,7 @@ struct OnboardingFlow: View {
                     name: userName,
                     priority: priority,
                     onComplete: { onboardingComplete = true },
-                    onBack: { advanceTo(.inference) }
+                    onBack: { advanceTo(.relayProfile) }
                 )
             }
         }
@@ -96,14 +91,28 @@ struct OnboardingFlow: View {
         case .priority:
             OnboardingPriorityScreen { selected in
                 priorityRaw = selected.rawValue
-                advanceTo(.inference)
+                advanceTo(.relaySetup)
             }
 
-        case .inference:
-            OnboardingInference(
-                onUseCloud: { startCloud() },
-                onConnectOwn: { provider in startWithProvider(provider) }
-            )
+        case .relaySetup:
+            OnboardingRelaySetup { advanceTo(.relayProfile) }
+
+        case .relayProfile:
+            RelayProfileScreen(provider: ensureRelayProvider) { profile, provider in
+                guard wallets.spendableWallet() != nil,
+                      !consent.needsConsent(baseURL: provider.baseURL)
+                else { advanceTo(.relaySetup); return }
+                let eligible = ModelProfile(profile: profile).models(
+                    available: provider.availableModels,
+                    enabled: provider.enabledModels
+                )
+                guard let model = KnownModelCatalog.bestModel(from: eligible) ?? eligible.first
+                else { return }
+                preference.select(profile)
+                conversationProvider = provider
+                conversationModel = model
+                advanceTo(.conversation)
+            }
 
         case .conversation:
             EmptyView()
@@ -158,7 +167,9 @@ struct OnboardingFlow: View {
                 ? Localized.Onboarding.Flow.Priority.title
                 : Localized.Onboarding.Flow.Priority.titleWithName(name)
             return (title, Localized.Onboarding.Flow.Priority.text)
-        case .inference:
+        case .relayProfile:
+            return (Localized.Relay.Preference.title, Localized.Relay.Preference.text)
+        case .relaySetup:
             return (
                 Localized.Onboarding.Flow.Inference.title,
                 Localized.Onboarding.Flow.Inference.text
@@ -170,37 +181,6 @@ struct OnboardingFlow: View {
 
     // MARK: - Inference setup
 
-    /// Sets up the Eigin relay as the conversation provider, then advances.
-    /// Called after the user has obtained credits.
-    private func startCloud() {
-        let provider = ensureRelayProvider()
-        conversationProvider = provider
-
-        Task { @MainActor in
-            if let models = try? await LLMClientFactory.client(
-                baseURL: provider.baseURL,
-                apiToken: "",
-                providerID: provider.id
-            ).fetchModels(), !models.isEmpty {
-                provider.availableModels = models
-                // The Eigin relay is the user's own provider, and its models come and
-                // go with the relay — there is no per-model toggle for it — so every
-                // known served model is always on.
-                provider.enabledModels = KnownModelCatalog.knownModels(in: models)
-            }
-            conversationModel = KnownModelCatalog.bestModel(from: provider.enabledModels)
-                ?? provider.availableModels.first ?? ""
-            advanceTo(.conversation)
-        }
-    }
-
-    private func startWithProvider(_ provider: Provider) {
-        conversationProvider = provider
-        conversationModel = KnownModelCatalog.bestModel(from: provider.enabledModels)
-            ?? provider.availableModels.first ?? ""
-        advanceTo(.conversation)
-    }
-
     /// Returns the existing Eigin relay provider or creates one. Mirrors
     /// `ContentView.ensureEiginProvider`, which does not run during onboarding.
     @discardableResult
@@ -208,7 +188,7 @@ struct OnboardingFlow: View {
         if let existing = providers.first(where: { ProviderPreset.isRelay($0.baseURL) }) {
             return existing
         }
-        let provider = Provider(name: "Eigin", baseURL: "eigin-relay://")
+        let provider = Provider(name: "Eigin", baseURL: ProviderPreset.relayBaseURL)
         modelContext.insert(provider)
         return provider
     }
@@ -222,26 +202,23 @@ struct OnboardingFlow: View {
             return
         }
 
-        if priority == nil {
-            priorityRaw = ""
-            if step == .inference || step == .conversation {
-                stepRaw = OnboardingStep.priority.rawValue
-            }
-        }
-
-        switch step {
-        case .welcome, .name, .priority, .inference:
-            break
-        case .conversation:
-            if conversationProvider == nil {
-                if let relay = providers.first(where: { ProviderPreset.isRelay($0.baseURL) }) {
-                    conversationProvider = relay
-                    conversationModel = KnownModelCatalog.bestModel(from: relay.enabledModels)
-                        ?? relay.availableModels.first ?? ""
-                } else {
-                    stepRaw = OnboardingStep.inference.rawValue
-                }
-            }
+        let resumed = step.resumed(
+            name: userName,
+            hasPriority: priority != nil,
+            canUseRelay: wallets.spendableWallet() != nil && !consent
+                .needsConsent(baseURL: ProviderPreset.relayBaseURL)
+        )
+        guard step == resumed else { advanceTo(resumed); return }
+        if step == .conversation {
+            let relay = ensureRelayProvider()
+            let eligible = ModelProfile.active.models(
+                available: relay.availableModels,
+                enabled: relay.enabledModels
+            )
+            guard let model = KnownModelCatalog.bestModel(from: eligible) ?? eligible.first
+            else { advanceTo(.relayProfile); return }
+            conversationProvider = relay
+            conversationModel = model
         }
     }
 }

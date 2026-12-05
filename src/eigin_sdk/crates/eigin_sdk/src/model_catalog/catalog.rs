@@ -64,6 +64,21 @@ impl ModelCatalog {
         })
     }
 
+    /// Returns an exact offered pin, or its only offered alias at the same revision.
+    pub fn served_pin(&self, pin: String, offered: Vec<String>) -> Option<String> {
+        if offered.contains(&pin) {
+            return Some(pin);
+        }
+        let saved = self.lookup(pin)?;
+        let mut aliases = offered.into_iter().filter(|id| {
+            self.lookup(id.clone()).is_some_and(|m| {
+                m.entry.pattern == saved.entry.pattern && m.version_tag == saved.version_tag
+            })
+        });
+        let first = aliases.next()?;
+        aliases.next().is_none().then_some(first)
+    }
+
     /// Recognized offers, retaining order, duplicates, and original IDs.
     pub fn known_models(&self, available: Vec<String>) -> Vec<String> {
         available

@@ -23,10 +23,16 @@ struct InferenceRequestFactory {
         let errors = errors
         let context = context
         let local = ProviderPreset.isLocal(host)
-        let input = local ? nil : routing(RouteRequirements(
+        let requirements = RouteRequirements(
             needsVision: messages.contains { $0.attachments?.isEmpty == false },
             promptTokens: TokenEstimator.estimateRequest(messages: messages, toolDefinitions: tools)
-        ))
+        )
+        let input = local ? nil : RouteRequest.forDispatch(
+            routing(requirements),
+            hostID: hostID,
+            baseURL: host,
+            requirements: requirements
+        )
         let provider = RequestProviderContext(provider: input?.currentProvider)
         return .init(
             providerID: hostID.uuidString,
@@ -49,13 +55,19 @@ struct InferenceRequestFactory {
                 },
                 open: { candidate, effort in
                     do {
-                        let session = try await chatService.inferenceSession(
-                            baseURL: host, providerID: hostID, messages: messages,
-                            model: candidate,
-                            tools: tools, cacheKey: cacheKey,
-                            inlineToolRunner: inlineToolRunner,
-                            reasoningEffort: effort.map(ReasoningEffort.init)
-                        )
+                        let session = try await ModelProfile.$turn
+                            .withValue(input?.requirements.modelProfile) {
+                                try await chatService.inferenceSession(
+                                    baseURL: host,
+                                    providerID: hostID,
+                                    messages: messages,
+                                    model: candidate,
+                                    tools: tools,
+                                    cacheKey: cacheKey,
+                                    inlineToolRunner: inlineToolRunner,
+                                    reasoningEffort: effort.map(ReasoningEffort.init)
+                                )
+                            }
                         return .init(
                             next: {
                                 do { return try await session.next() }

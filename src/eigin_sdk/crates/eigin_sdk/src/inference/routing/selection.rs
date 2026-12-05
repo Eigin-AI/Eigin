@@ -9,6 +9,29 @@ use crate::clock::WallTime;
 
 #[uniffi::export]
 impl ModelRouter {
+    /// Keeps the requested starting model when permitted, or selects an eligible replacement.
+    /// A profiled request with no eligible offer cannot start.
+    pub fn starting_model(
+        &self,
+        request: Option<RoutingRequest>,
+        preferred: String,
+        now: f64,
+    ) -> Option<String> {
+        let Some(request) = request else {
+            return Some(preferred);
+        };
+        let eligible = |id: &str| {
+            !request
+                .requirements
+                .excludes(id, request.inventory.as_ref())
+        };
+        if eligible(&preferred) {
+            return Some(preferred);
+        }
+        let replacement = self.resolve(request.clone(), now, now).model;
+        eligible(&replacement).then_some(replacement)
+    }
+
     /// Chooses a cloud model using request-start `now` and post-refresh `decision_time`.
     /// Both timestamps are wall-clock seconds since the Unix epoch.
     pub fn resolve(

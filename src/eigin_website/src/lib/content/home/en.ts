@@ -191,11 +191,11 @@ const content: HomeContent = {
     items: [
       {
         question: "What does it cost?",
-        answer: `<p>The app is free. Our cloud AI is pay as you go. Based on our own usage, a typical month costs €10–20, depending on how much you use it.</p><p>A local model or a provider you already pay for costs nothing extra.</p>`,
+        answer: `<p>The app is free. Our cloud AI is pay as you go. Based on our own usage, a typical month costs €10–20, depending on how much you use it.</p><p>Your first conversation on iOS requires Relay credits. After setup, local chats use no credits.</p>`,
       },
       {
         question: "How do I choose an AI model?",
-        answer: `<p>You don't have to. Eigin automatically picks a suitable model from the provider you're using, so you don't need to know which one to choose.</p><p>Start with our cloud AI. It's fast, capable and European. If you already pay for ChatGPT Plus or another provider, you can connect that too.</p><p>You can also download a local model in the app to chat offline.</p>`,
+        answer: `<p>You don't have to. Eigin automatically picks a suitable model from the provider you're using, so you don't need to know which one to choose.</p><p>Start with our cloud AI. It's fast, capable and European.</p><p>You can also download a local model in the app to chat offline.</p>`,
       },
       {
         question: "Does everything stay on my device?",

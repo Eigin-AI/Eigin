@@ -8,7 +8,7 @@
 
 <!--
   Asks the user's name: a quiet link answering why a private app asks, the
-  field, and the button. Same three rows as the inference step.
+  field, and the button.
 -->
 <div class="actions">
   <button class="link t-navTab" type="button" onclick={() => (showPrivacy = true)}>

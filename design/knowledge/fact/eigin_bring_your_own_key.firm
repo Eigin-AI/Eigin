@@ -1,6 +1,6 @@
 fact eigin_bring_your_own_key {
     name = "Bring Your Own AI Model"
-    claim = "You can bring your own API key for any cloud AI provider you use, or sign in with a service you already pay for, such as a ChatGPT Plus or Pro subscription. It's just one more option: Eigin gives you all of them. A key lives on your device, and your billing relationship is with the provider directly, so Eigin isn't a middleman. Because Eigin works with any OpenAI-compatible provider, you're never tied to a single vendor."
+    claim = "To comply with Apple’s App Store guidelines, Eigin currently disables new direct API-key and provider subscription connections on iOS. We plan to offer direct setup again in a future version. Existing connections still work with your provider billing, and their credentials stay on your device. Manage them in Settings > Connections."
     source = enum"stated"
     describes = [thing.eigin]
     relates_to = [fact.eigin_ai_providers, fact.eigin_cost_model]

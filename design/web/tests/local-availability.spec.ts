@@ -7,58 +7,54 @@ const guidance =
 test("unsupported onboarding explains local availability without offering a download", async ({
   page,
 }) => {
-  await page.goto("/#/screens/onboarding-inference");
+  await page.goto("/#/screens/relay-onboarding");
   await page
     .locator(".device-picker")
     .getByRole("radio", { name: "unsupported device", exact: true })
     .click();
   const phone = page.locator(".device-viewport");
-  await expect(phone.getByText(/I can think in the cloud/)).toBeVisible();
+  await expect(phone.getByText(/I can use private cloud AI/)).toBeVisible();
   await phone.getByRole("button", { name: "Use Eigin offline" }).click();
   await expect(phone.getByText("This device isn’t supported.")).toBeVisible();
   await expect(phone.getByText(guidance)).toBeVisible();
   await expect(phone.getByRole("button", { name: "Download", exact: true })).toHaveCount(0);
   await expect(phone.getByRole("button", { name: "Retry", exact: true })).toHaveCount(0);
-  await phone.getByRole("button", { name: "Continue", exact: true }).click();
-  await expect(phone.getByRole("button", { name: "Use Eigin", exact: true })).toBeVisible();
-  await expect(phone.getByRole("button", { name: "Connect your own provider" })).toBeVisible();
+  await phone.getByRole("button", { name: "Back to setup", exact: true }).click();
+  await expect(phone.getByRole("button", { name: "Get credits", exact: true })).toBeVisible();
+  await expect(phone.getByRole("button", { name: "Connect your own provider" })).toHaveCount(0);
 });
 
 test("local download leaves the explanation accessible and explains when switching is possible", async ({
   page,
 }) => {
-  await page.goto("/#/screens/onboarding-inference");
+  await page.goto("/#/screens/relay-onboarding");
   const phone = page.locator(".device-viewport");
   await phone.getByRole("button", { name: "Use Eigin offline" }).click();
-  await expect(
-    phone.getByText("You can download a local model to use Eigin offline."),
-  ).toBeVisible();
-  await expect(
-    phone.getByText(/After onboarding, you can switch to the local model once it’s ready/),
-  ).toBeVisible();
+  await expect(phone.getByText("Chat locally without using credits.")).toBeVisible();
+  await expect(phone.getByText(/Download a local model to use later/)).toBeVisible();
   await phone.getByRole("button", { name: "Download", exact: true }).click();
   await expect(phone.getByRole("button", { name: "Download", exact: true })).toHaveCount(0);
-  await phone.getByRole("button", { name: "Continue", exact: true }).click();
+  await phone.getByRole("button", { name: "Back to setup", exact: true }).click();
   await phone.getByRole("button", { name: "Use Eigin offline" }).click();
-  await expect(phone.getByRole("button", { name: "Continue", exact: true })).toBeVisible();
+  await expect(phone.getByRole("button", { name: "Back to setup", exact: true })).toBeVisible();
 });
 
 for (const stage of ["failed", "storage blocked"]) {
   test(`${stage} local downloads remain retryable on supported devices`, async ({ page }) => {
-    await page.goto("/#/screens/onboarding-inference");
+    await page.goto("/#/screens/relay-onboarding");
     await page.evaluate(() => document.fonts.ready);
+    const phone = page.locator(".device-viewport");
+    await phone.getByRole("button", { name: "Use Eigin offline" }).click();
     const state = page.locator(".device-picker").getByRole("radio", { name: stage, exact: true });
     await state.click();
     await expect(state).toBeChecked();
-    const phone = page.locator(".device-viewport");
-    await phone.getByRole("button", { name: "Use Eigin offline" }).click();
     if (stage === "storage blocked") {
       await expect(
         phone.getByText("There isn’t enough free storage to download the local model."),
       ).toBeVisible();
     }
     await phone.getByRole("button", { name: "Retry", exact: true }).click();
-    await expect(phone.getByRole("button", { name: "Continue", exact: true })).toBeVisible();
+    await expect(phone.getByRole("button", { name: "Back to setup", exact: true })).toBeVisible();
   });
 }
 

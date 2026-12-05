@@ -127,6 +127,18 @@ extension Container {
 
     // MARK: - Chat & Provider
 
+    @MainActor
+    var relayPurchaseApproval: Factory<RelayPurchaseApproval> {
+        self { @MainActor in
+            RelayPurchaseApproval()
+        }.singleton
+    }
+
+    @MainActor
+    var relayProfileStore: Factory<RelayProfileStore> {
+        self { @MainActor in RelayProfileStore() }.singleton
+    }
+
     var chatService: Factory<any ChatService> {
         self {
             DefaultChatService(

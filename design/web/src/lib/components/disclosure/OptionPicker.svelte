@@ -1,7 +1,7 @@
 <script lang="ts">
   import Disclosure from "./Disclosure.svelte";
   import Icon from "../icon/Icon.svelte";
-  import type { Option } from "./types";
+  import type { DisclosureVariant, Option } from "./types";
 
   let {
     title,
@@ -9,6 +9,7 @@
     options,
     selection,
     initiallyExpanded = false,
+    variant = "card",
     onSelect,
   }: {
     title: string;
@@ -18,6 +19,7 @@
     selection: string;
     /** Forwarded to the disclosure; the picker always starts folded. */
     initiallyExpanded?: boolean;
+    variant?: DisclosureVariant;
     onSelect?: (value: string) => void;
   } = $props();
 
@@ -34,7 +36,7 @@
   A detail reads as part of the label — "Daniel (British)" — in one type, the
   way the app writes it, and sets it apart in `note` at the trailing edge.
 -->
-<Disclosure {title} description={summary} {initiallyExpanded}>
+<Disclosure {title} description={summary} {initiallyExpanded} {variant}>
   <div class="options" role="radiogroup">
     {#each options as option (option.value)}
       <button

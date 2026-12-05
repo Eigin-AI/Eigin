@@ -42,6 +42,11 @@ public extension EiginSDK {
             catalog.preferenceRank(modelId: model).map { Int(clamping: $0) }
         }
 
+        /// Resolves a saved model ID against the eligible offers for a request.
+        public static func servedPin(_ pin: String, in models: [String]) -> String? {
+            catalog.servedPin(pin: pin, offered: models)
+        }
+
         /// Recognized offers, retaining IDs and order.
         public static func knownModels(in available: [String]) -> [String] {
             catalog.knownModels(available: available)

@@ -19,13 +19,6 @@ struct ConnectionsView: View {
     @Query(sort: \Provider.createdAt) private var providers: [Provider]
     @Query(sort: \MCPServer.createdAt) private var mcpServers: [MCPServer]
     @Query(sort: \Integration.createdAt) private var integrations: [Integration]
-    @State private var showSelectSheet = false
-    @State private var showConnectSheet = false
-    @State private var selectedMode: ProviderConnectSheetContent.Mode?
-    /// Drives the connect sheet's header: the consent step asks its own
-    /// question, and setup copy reads as a leftover once the connection is up
-    /// (see `ProviderConnectSheetContent.Step`).
-    @State private var connectStep = ProviderConnectSheetContent.Step.start
     @State private var showAddIntegration = false
     /// The connect sheet stacks over the add sheet, as provider connect does
     /// over provider select.
@@ -40,10 +33,6 @@ struct ConnectionsView: View {
     private var cloudProviders: [Provider] {
         providers
             .filter { !ProviderPreset.isLocal($0.baseURL) && !ProviderPreset.isRelay($0.baseURL) }
-    }
-
-    private var connectedBaseURLs: [String] {
-        providers.map(\.baseURL)
     }
 
     var body: some View {
@@ -70,49 +59,6 @@ struct ConnectionsView: View {
         }
         .background(colors.surface.standard.base.ignoresSafeArea())
         .toolbar(.hidden, for: .navigationBar)
-        .appSheet(
-            isPresented: $showSelectSheet,
-            title: Localized.Provider.typeLabel,
-            description: Localized.Onboarding.Provider.cloudExplanation,
-            detents: [.large]
-        ) {
-            ProviderSelectSheetContent(connectedBaseURLs: connectedBaseURLs) { selection in
-                showSelectSheet = false
-                connectStep = .start
-                switch selection {
-                case .preset(let preset, let method):
-                    selectedMode = .preset(preset, method: method)
-                case .custom:
-                    selectedMode = .custom
-                }
-                showConnectSheet = true
-            }
-        }
-        .appSheet(
-            isPresented: $showConnectSheet,
-            title: connectStep.sheetTitle(connectSheetTitle),
-            description: connectStep.sheetDescription(connectSheetDescription),
-            detents: [.large],
-            fitsContent: true
-        ) {
-            if let mode = selectedMode {
-                ProviderConnectSheetContent(
-                    mode: mode,
-                    onComplete: { _ in
-                        showConnectSheet = false
-                        selectedMode = nil
-                        connectStep = .start
-                    },
-                    onBack: {
-                        showConnectSheet = false
-                        selectedMode = nil
-                        connectStep = .start
-                        showSelectSheet = true
-                    },
-                    onStepChange: { connectStep = $0 }
-                )
-            }
-        }
         .appSheet(
             isPresented: $showAddIntegration,
             title: Localized.Integration.Add.title,
@@ -202,17 +148,6 @@ struct ConnectionsView: View {
                     )
                 }
             }
-
-            RowHairline()
-            AppRow(
-                AppRowSpec(
-                    id: "add-provider",
-                    title: Localized.Settings.Action.addProvider,
-                    accessory: .plus,
-                    tone: .accent,
-                    action: { showSelectSheet = true }
-                )
-            )
         }
     }
 
@@ -323,24 +258,6 @@ struct ConnectionsView: View {
                     ? .status(.attention, Localized.Integration.Screen.Status.reconnectNeeded)
                     : nil
             )
-        }
-    }
-
-    // MARK: - Sheets
-
-    private var connectSheetTitle: String {
-        switch selectedMode {
-        case .preset(let preset, _): preset.name
-        case .custom: Localized.Provider.Connect.addressTitle
-        case nil: ""
-        }
-    }
-
-    private var connectSheetDescription: String? {
-        switch selectedMode {
-        case .preset(let preset, _): preset.helpText
-        case .custom: Localized.Provider.Setup.Custom.apiRequirement
-        case nil: nil
         }
     }
 }

@@ -1,47 +1,57 @@
 <script lang="ts">
-  import { ContentGroup, Icon, Row, Sheet } from "@lib";
+  import { Button, Icon, Notice, Sheet } from "@lib";
+  import CreditPacks from "@gallery/screens/relay/CreditPacks.svelte";
 
   let {
     open = $bindable(false),
     onPurchase = () => {},
+    onRestore = () => {},
+    onRetry = () => {},
+    status = "ready",
+    title = "Get more credits",
   }: {
     open?: boolean;
     /** A pack was bought. */
     onPurchase?: () => void;
+    onRestore?: () => void;
+    onRetry?: () => void;
+    status?: string;
+    title?: string;
   } = $props();
-
-  /* Each row buys a pack; the relay grants the credits and stores the wallet. */
-  const packs = [
-    { credits: "500", price: "€5.99" },
-    { credits: "1 200", price: "€12.99" },
-    { credits: "3 000", price: "€29.99" },
-  ];
 </script>
 
 <!--
   Purchase options for Eigin credits. The pricing note lives in the sheet's
   description, and restore sits under the packs as its own quieter action.
 -->
-<Sheet
-  bind:open
-  title="Get more credits"
-  description="Credits let you use private cloud AI through the Eigin Relay."
->
+<Sheet bind:open {title} description="Credits let you chat with cloud AI in Eigin.">
   {#snippet primary()}
     <div class="packs">
       <!-- One card of rows, as the relay sheet uses: three prices are a list
            to compare, not three separate offers. -->
-      <ContentGroup>
-        {#each packs as pack (pack.credits)}
-          <Row title="{pack.credits} credits" onclick={onPurchase}>
-            {#snippet trailing()}
-              <span class="t-buttonSmall price">{pack.price}</span>
-            {/snippet}
-          </Row>
-        {/each}
-      </ContentGroup>
+      {#if status === "loading" || status === "purchasing"}
+        <p class="t-description" role="status">
+          {status === "loading" ? "Loading credit packs…" : "Completing your purchase…"}
+        </p>
+        <Button label="Try again" variant="secondary" onclick={onRetry} />
+      {:else}
+        {#if status !== "ready"}
+          <Notice
+            tone={status === "failed" ? "error" : "info"}
+            title={status === "pending"
+              ? "Waiting for approval"
+              : status === "failed"
+                ? "Purchase didn’t complete"
+                : "Purchase cancelled"}
+            body={status === "pending"
+              ? "Your purchase is pending. You can close this sheet and return later."
+              : "No credits were added. You can try again when you’re ready."}
+          />
+        {/if}
+        {#if status !== "pending"}<CreditPacks {onPurchase} />{/if}
+      {/if}
 
-      <button class="restore" type="button">
+      <button class="restore" type="button" onclick={onRestore}>
         <Icon name="functional/refresh" size={14} />
         <span class="t-note">Restore credits</span>
       </button>
@@ -58,19 +68,6 @@
        card is the wide thing and its own padding holds the content to the
        grid. The header above keeps the sheet's deeper text inset. */
     padding: 0 var(--spacing-n16);
-  }
-
-  /* One column of prices rather than three pills of different widths. The
-     minimum is on the content box, not the border box: with `border-box` the
-     padding ate into it, so a long price still outgrew a short one. */
-  .price {
-    min-width: 6.5ch;
-    text-align: center;
-    font-variant-numeric: tabular-nums;
-    padding: var(--spacing-n12) var(--spacing-n20);
-    border-radius: var(--radius-full);
-    background: var(--color-button-spot-base);
-    color: var(--color-text-button-onSpot);
   }
 
   /* Lifted off the packs so it reads as its own secondary action, and inset

@@ -17,6 +17,7 @@ extension RouteRequest {
         provider: Provider,
         model: String? = nil,
         requirements: RouteRequirements,
+        turnContext: RoutingTurnContext? = nil,
         conversationID: UUID? = nil,
         lastUserMessage: String? = nil,
         interaction: RoutingInteraction = .chat,
@@ -27,15 +28,27 @@ extension RouteRequest {
         else {
             return nil
         }
+        var requirements = requirements
+        let profile = requirements.modelProfile ?? ModelProfile.configured(for: provider.baseURL)
+        requirements.modelProfile = profile
+        let inventory = providers.map(RoutingProvider.init)
+        let pin: String?
+        if let profile {
+            let eligible = profile.eligibleModels(
+                in: RoutingProvider(provider),
+                requirements: requirements
+            )
+            pin = profile.servedPin(agent.model, in: eligible)
+        } else { pin = agent.model }
         self.init(
             currentProviderID: provider.id,
-            currentModel: model ?? agent.model,
-            isAuto: agent.autoModel,
+            currentModel: model ?? pin ?? agent.model,
+            isAuto: agent.autoModel || pin == nil,
             requirements: requirements,
-            providers: providers.map(RoutingProvider.init),
+            providers: inventory,
             conversationID: conversationID,
             lastUserMessage: lastUserMessage,
-            interaction: interaction,
+            turnContext: turnContext, interaction: interaction,
             responseLanguage: Container.shared.languageManager().currentLanguage,
             interactionID: interactionID
         )
@@ -56,24 +69,16 @@ extension RouteRequest {
         interaction: RoutingInteraction = .chat,
         interactionID: UUID? = nil
     ) {
-        guard let context = agent.modelContext,
-              let providers = try? context.fetch(FetchDescriptor<Provider>())
-        else {
-            return nil
-        }
         self.init(
-            currentProviderID: provider.id,
-            currentModel: model ?? agent.model,
-            isAuto: agent.autoModel,
-            requirements: RouteRequirements(
-                needsVision: messages.contains { $0.attachments?.isEmpty == false }
-            ),
-            providers: providers.map(RoutingProvider.init),
+            agent: agent,
+            provider: provider,
+            model: model,
+            requirements: RouteRequirements(needsVision: messages
+                .contains { $0.attachments?.isEmpty == false }),
+            turnContext: RoutingTurnContext(messages: messages),
             conversationID: conversationID,
             lastUserMessage: lastUserMessage,
-            turnContext: RoutingTurnContext(messages: messages),
             interaction: interaction,
-            responseLanguage: Container.shared.languageManager().currentLanguage,
             interactionID: interactionID
         )
     }

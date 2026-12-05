@@ -19,9 +19,11 @@ export function stageControls() {
 /** Publishes a screen's controls for as long as the screen is mounted. */
 export function useStageControls(controls: () => Snippet | undefined) {
   $effect(() => {
-    holder.controls = controls();
+    const owned = controls();
+    if (!owned) return;
+    holder.controls = owned;
     return () => {
-      holder.controls = undefined;
+      if (holder.controls === owned) holder.controls = undefined;
     };
   });
 }
