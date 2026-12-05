@@ -56,7 +56,7 @@ struct DefaultCreditsService: CreditsService {
             creditsByID[product.id].map { credits in
                 PurchasableCredit(
                     id: product.id,
-                    credits: credits,
+                    credits: Int(credits),
                     displayName: product.displayName,
                     displayPrice: product.displayPrice
                 )
@@ -144,8 +144,8 @@ struct DefaultCreditsService: CreditsService {
         let response = try await relayClient.redeem(type: "apple_iap", proof: proof)
         let wallet = CreditWallet(
             token: response.token,
-            credits: response.credits,
-            status: response.status,
+            credits: Int(response.credits),
+            status: WalletStatus(response.status),
             productID: productID,
             updatedAt: Date()
         )

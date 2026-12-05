@@ -12,12 +12,12 @@ extension RelayModelStatusSnapshot {
                 (model.probes, .probe),
             ] {
                 guard let summary else { continue }
-                func sample(_ value: Double?, date: Date?, count: Int) -> RemoteHealthSample? {
+                func sample(_ value: Double?, date: Date?, count: Int64) -> RemoteHealthSample? {
                     guard let value, let date, date <= summary.sampledAt,
                           value.isFinite else { return nil }
                     return RemoteHealthSample(
                         value: value,
-                        count: count,
+                        count: Int(count),
                         source: source,
                         observedAt: deviceDate(date),
                         expiresAt: deviceDate(summary.expiresAt)

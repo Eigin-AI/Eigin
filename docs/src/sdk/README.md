@@ -16,6 +16,7 @@ Hosts provide the user interface, application lifecycle, and platform services. 
 - [Knowledge](knowledge.md): build source-backed workspaces, query relationships, and rank authorized memories.
 - [Cloud model routing](model-routing.md): select models using turn requirements, conversation affinity, and health.
 - [Inference](inference.md): choose a provider, consume events and manage cancellation.
+- [Relay API](../relay.md) (`eigin_sdk::relay`, `EiginSDK.Experimental.Relay`): search, read model health, manage credits, and fetch asset manifests.
 - [Context paging](../conversation/context-paging.md#sdk): select retained history and tool-result masks.
 
 ## Agent concepts

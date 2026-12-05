@@ -64,32 +64,32 @@ struct RelayModelHealthRoutingTests {
         ttft: Double? = nil,
         tps: Double? = nil,
         failure: Bool = false
-    ) -> [String: Any] {
-        let date = { (offset: Double) in
-            ISO8601DateFormatter().string(from: now.addingTimeInterval(offset))
-        }
-        var result: [String: Any] = [
-            "sampled_at": date(at), "expires_at": date(expires),
-            "success_count": failure ? 0 : 4, "failure_count": failure ? 4 : 0,
-            "ttft_sample_count": ttft == nil ? 0 : 4, "throughput_sample_count": tps == nil ? 0 : 4,
-        ]
-        if let ttft { result["ttft_p50_ms"] = ttft; result["ttft_sampled_at"] = date(at) }
-        if let tps { result["tps_p50"] = tps; result["tps_sampled_at"] = date(at) }
-        return result
+    ) -> RelayObservationSummary {
+        let sampled = now.addingTimeInterval(at)
+        return .init(
+            sampledAt: sampled,
+            expiresAt: now.addingTimeInterval(expires),
+            successCount: failure ? 0 : 4,
+            failureCount: failure ? 4 : 0,
+            ttftSampleCount: ttft == nil ? 0 : 4,
+            throughputSampleCount: tps == nil ? 0 : 4,
+            ttftSampledAt: ttft == nil ? nil : sampled,
+            tpsSampledAt: tps == nil ? nil : sampled,
+            ttft: ttft,
+            tps: tps
+        )
     }
 
     private func snapshot(
-        traffic: [String: Any]? = nil,
-        probe: [String: Any]? = nil
-    ) throws -> RelayModelStatusSnapshot {
-        var model: [String: Any] = ["id": best]
-        model["traffic"] = traffic
-        model["probes"] = probe
-        let data = try JSONSerialization.data(withJSONObject: [
-            "generated_at": ISO8601DateFormatter().string(from: now), "models": [model],
-        ])
-        return try RelayModelStatusSnapshot(
-            response: JSONDecoder().decode(RelayModelStatusResponse.self, from: data),
+        traffic: RelayObservationSummary? = nil,
+        probe: RelayObservationSummary? = nil
+    ) -> RelayModelStatusSnapshot {
+        RelayModelStatusSnapshot(
+            response: .init(generatedAt: now, models: [.init(
+                id: best,
+                traffic: traffic,
+                probes: probe
+            )]),
             receivedAt: now
         )
     }
@@ -118,8 +118,8 @@ struct RelayModelHealthRoutingTests {
     }
 
     @Test("Fresh shared slowness and failed probes avoid the preferred model")
-    func firstTurn() async throws {
-        for snapshot in try [
+    func firstTurn() async {
+        for snapshot in [
             snapshot(traffic: summary(ttft: 15000)),
             snapshot(probe: summary(failure: true)),
         ] {
@@ -130,44 +130,44 @@ struct RelayModelHealthRoutingTests {
     }
 
     @Test("Expired evidence, pinned choices, and BYO preserve routing")
-    func noApplicableEvidence() async throws {
+    func noApplicableEvidence() async {
         let source = Status()
-        try await source.set(snapshot(traffic: summary(expires: -1, ttft: 15000)))
+        await source.set(snapshot(traffic: summary(expires: -1, ttft: 15000)))
         #expect(await router(source).resolve(request()).model == best)
-        try await source.set(snapshot(traffic: summary(ttft: 15000)))
+        await source.set(snapshot(traffic: summary(ttft: 15000)))
         #expect(await router(source).resolve(request(auto: false)).model == best)
         #expect(await router(source).resolve(request(relay: false)).model == best)
     }
 
     @Test("Newer outcome-only traffic preserves applicable probe throughput")
-    func selectsEvidencePerMetric() async throws {
+    func selectsEvidencePerMetric() async {
         let source = Status()
-        try await source.set(snapshot(traffic: summary(at: -10), probe: summary(at: -60, tps: 3)))
+        await source.set(snapshot(traffic: summary(at: -10), probe: summary(at: -60, tps: 3)))
         #expect(await router(source).resolve(request()).model != best)
     }
 
     @Test("Newer outcome-only traffic cannot renew an old speed measurement")
-    func metricRecencyAndLocalOverride() async throws {
+    func metricRecencyAndLocalOverride() async {
         let source = Status()
         let clock = Clock()
-        try await source.set(snapshot(traffic: summary(ttft: 15000)))
+        await source.set(snapshot(traffic: summary(ttft: 15000)))
         let router = router(source, clock: clock)
         _ = await router.resolve(request())
         await router.record(success(ttft: .seconds(1)))
         await router.record(success())
         clock.advance(600)
         var traffic = summary(ttft: 15000)
-        traffic["sampled_at"] = ISO8601DateFormatter().string(from: now.addingTimeInterval(500))
-        try await source.set(snapshot(traffic: traffic))
+        traffic.sampledAt = now.addingTimeInterval(500)
+        await source.set(snapshot(traffic: traffic))
         // An eligible anchor stays; fresh ranking may still prefer a faster model.
         #expect(await router.resolve(request(conversation: nil)).model == best)
     }
 
     @Test("Missing local measurements cannot clear shared speed degradation")
-    func missingLocalSpeedDoesNotClearRemoteEvidence() async throws {
+    func missingLocalSpeedDoesNotClearRemoteEvidence() async {
         for traffic in [summary(ttft: 15000), summary(tps: 3)] {
             let source = Status()
-            try await source.set(snapshot(traffic: traffic))
+            await source.set(snapshot(traffic: traffic))
             let router = router(source)
             _ = await router.resolve(request())
             await router.record(success())
@@ -176,10 +176,10 @@ struct RelayModelHealthRoutingTests {
     }
 
     @Test("One slow local attempt uses the same demotion policy with or without shared health")
-    func preservesLocalSamplePolicy() async throws {
+    func preservesLocalSamplePolicy() async {
         for shared in [false, true] {
             let source = Status()
-            if shared { try await source.set(snapshot(traffic: summary(ttft: 1000, tps: 20))) }
+            if shared { await source.set(snapshot(traffic: summary(ttft: 1000, tps: 20))) }
             let router = router(source)
             _ = await router.resolve(request())
             await router.record(success(ttft: .seconds(15), tps: 3))
@@ -190,36 +190,36 @@ struct RelayModelHealthRoutingTests {
     @Test(
         "Slow anchors switch, each degraded metric must recover, and healthy replacements stay sticky"
     )
-    func switchingAndRecovery() async throws {
+    func switchingAndRecovery() async {
         let source = Status()
         let clock = Clock()
         let router = router(source, clock: clock)
         let conversation = request()
         #expect(await router.resolve(conversation).model == best)
-        try await source.set(snapshot(traffic: summary(ttft: 15000, tps: 3)))
+        await source.set(snapshot(traffic: summary(ttft: 15000, tps: 3)))
         let replacement = await router.resolve(conversation).model
         #expect(replacement != best)
         clock.advance(10)
-        try await source.set(snapshot(traffic: summary(at: 5, ttft: 7000, tps: 5.5)))
+        await source.set(snapshot(traffic: summary(at: 5, ttft: 7000, tps: 5.5)))
         #expect(await router.resolve(request()).model != best)
         clock.advance(10)
-        try await source.set(snapshot(traffic: summary(at: 15, ttft: 7000, tps: 7)))
+        await source.set(snapshot(traffic: summary(at: 15, ttft: 7000, tps: 7)))
         #expect(await router.resolve(request(conversation: nil)).model == best)
         #expect(await router.resolve(conversation).model == replacement)
     }
 
     @Test("Newer probe failure overrides older traffic and newer traffic restores eligibility")
-    func outcomePrecedence() async throws {
+    func outcomePrecedence() async {
         let source = Status()
         let clock = Clock()
         let router = router(source, clock: clock)
-        try await source.set(snapshot(
+        await source.set(snapshot(
             traffic: summary(at: -60),
             probe: summary(at: -10, failure: true)
         ))
         #expect(await router.resolve(request()).model != best)
         clock.advance(10)
-        try await source.set(snapshot(
+        await source.set(snapshot(
             traffic: summary(at: 5),
             probe: summary(at: -10, failure: true)
         ))
@@ -227,36 +227,36 @@ struct RelayModelHealthRoutingTests {
     }
 
     @Test("Missing measurements cannot keep expired degradation alive")
-    func retainedMetricExpires() async throws {
+    func retainedMetricExpires() async {
         let source = Status()
         let clock = Clock()
         let router = router(source, clock: clock)
-        try await source.set(snapshot(traffic: summary(expires: 20, tps: 3)))
+        await source.set(snapshot(traffic: summary(expires: 20, tps: 3)))
         #expect(await router.resolve(request()).model != best)
         clock.advance(30)
-        try await source.set(snapshot(traffic: summary(at: 25)))
+        await source.set(snapshot(traffic: summary(at: 25)))
         #expect(await router.resolve(request()).model == best)
     }
 
     @Test("Older traffic cannot recover a newer slow probe when its replacement has no TPS")
-    func recoveryRequiresNewerMeasurement() async throws {
+    func recoveryRequiresNewerMeasurement() async {
         let source = Status()
         let clock = Clock()
         let router = router(source, clock: clock)
         let oldTraffic = summary(at: -120, tps: 20)
-        try await source.set(snapshot(traffic: oldTraffic, probe: summary(at: -60, tps: 3)))
+        await source.set(snapshot(traffic: oldTraffic, probe: summary(at: -60, tps: 3)))
         #expect(await router.resolve(request()).model != best)
-        try await source.set(snapshot(traffic: oldTraffic, probe: summary(at: -10)))
+        await source.set(snapshot(traffic: oldTraffic, probe: summary(at: -10)))
         #expect(await router.resolve(request()).model != best)
         clock.advance(10)
-        try await source.set(snapshot(traffic: summary(at: 5, tps: 20), probe: summary(at: -10)))
+        await source.set(snapshot(traffic: summary(at: 5, tps: 20), probe: summary(at: -10)))
         #expect(await router.resolve(request(conversation: nil)).model == best)
     }
 
     @Test("Measured local throughput overrides older remote throughput")
-    func localThroughputOverridesOlderRemoteEvidence() async throws {
+    func localThroughputOverridesOlderRemoteEvidence() async {
         let source = Status()
-        try await source.set(snapshot(traffic: summary(tps: 3)))
+        await source.set(snapshot(traffic: summary(tps: 3)))
         let router = router(source)
         _ = await router.resolve(request())
         await router.record(success(ttft: .seconds(1), tps: 20))

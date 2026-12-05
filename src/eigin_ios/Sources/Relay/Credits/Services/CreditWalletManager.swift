@@ -52,8 +52,8 @@ struct DefaultCreditWalletManager: CreditWalletManager {
         for var wallet in snapshot {
             do {
                 let balance = try await relayClient.balance(token: wallet.token)
-                wallet.credits = balance.credits
-                wallet.status = balance.status
+                wallet.credits = Int(balance.credits)
+                wallet.status = WalletStatus(balance.status)
                 wallet.updatedAt = Date()
                 updated[wallet.token] = wallet
             } catch let error as RelayClientError {

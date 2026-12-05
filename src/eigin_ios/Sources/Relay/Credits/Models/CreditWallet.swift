@@ -23,3 +23,16 @@ struct CreditWallet: Codable, Identifiable, Equatable, Sendable {
         status == .active && credits > 0
     }
 }
+
+/// Persisted spendability in the Keychain wallet snapshot.
+enum WalletStatus: String, Codable, Sendable {
+    case active, refunded, closed
+
+    init(_ status: SDKRelay.WalletStatus) {
+        switch status {
+        case .active: self = .active
+        case .refunded: self = .refunded
+        case .closed: self = .closed
+        }
+    }
+}
