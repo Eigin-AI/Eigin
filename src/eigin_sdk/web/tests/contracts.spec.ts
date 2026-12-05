@@ -59,3 +59,9 @@ test("tool execution wakes on host completion or deadline", async ({
 }) => {
   await page.evaluate(() => window.contracts.toolDeadlinesSettleOnce());
 });
+
+test("Markdown conversion and truncation run in browser WASM", async ({
+  page,
+}) => {
+  await page.evaluate(() => window.contracts.markdownConversion());
+});

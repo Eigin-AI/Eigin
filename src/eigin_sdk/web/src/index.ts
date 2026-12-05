@@ -1,3 +1,8 @@
+export {
+  htmlToMarkdown,
+  truncateMarkdown,
+  type MarkdownOutput,
+} from "./generated";
 export { PromptCatalog, PromptCatalogError } from "./generated";
 export type { PromptCatalogLike } from "./generated";
 export * from "./knowledge";

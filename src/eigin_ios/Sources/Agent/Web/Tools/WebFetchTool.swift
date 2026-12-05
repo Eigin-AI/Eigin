@@ -1,3 +1,4 @@
+import EiginSDK
 import Foundation
 
 struct WebFetchTool: Tool {
@@ -122,39 +123,40 @@ struct WebFetchTool: Tool {
             )
         }
 
-        // Check robots.txt to decide between background fetch and visible browsing
-        let allowed = await RobotsTxtChecker.isAllowed(url: url)
-
-        if allowed {
-            // Site allows bots — fast background fetch, no UI
-            do {
-                var (text, warnings) = try await HTMLSanitizer.fetchAndSanitize(url: url)
-                if isSmallContext {
-                    let outcome = MarkdownTruncation.truncateWithWarning(
-                        text,
-                        limit: Self.smallContextOutputLength
-                    )
-                    text = outcome.text
-                    warnings = outcome.warnings
-                }
-                let result: [String: Any] = ["url": urlString, "content": text]
-                return ToolResult(
-                    toolCallID: id,
-                    content: ToolHelpers.output(
-                        result: result,
-                        warnings: warnings.isEmpty ? nil : warnings
-                    ),
-                    isError: false
-                )
-            } catch {
-                return ToolResult(
-                    toolCallID: id,
-                    content: ToolHelpers.output(errors: [error.localizedDescription]),
-                    isError: true
-                )
-            }
+        if await RobotsTxtChecker.isAllowed(url: url) {
+            return await fetchPage(url: url, urlString: urlString, id: id)
         }
+        return await browsePage(url: url, urlString: urlString, id: id)
+    }
 
+    @MainActor private func fetchPage(url: URL, urlString: String, id: String) async -> ToolResult {
+        do {
+            let limit = isSmallContext ? Self.smallContextOutputLength : HTMLSanitizer
+                .maxOutputLength
+            let (text, warnings) = try await HTMLSanitizer.fetchAndSanitize(url: url, limit: limit)
+            let result: [String: Any] = ["url": urlString, "content": text]
+            return ToolResult(
+                toolCallID: id,
+                content: ToolHelpers.output(
+                    result: result,
+                    warnings: warnings.isEmpty ? nil : warnings
+                ),
+                isError: false
+            )
+        } catch {
+            return ToolResult(
+                toolCallID: id,
+                content: ToolHelpers.output(errors: [error.localizedDescription]),
+                isError: true
+            )
+        }
+    }
+
+    @MainActor private func browsePage(
+        url: URL,
+        urlString: String,
+        id: String
+    ) async -> ToolResult {
         // Site blocks bots — need visible browsing
         guard let onBrowse else {
             return ToolResult(
@@ -175,11 +177,11 @@ struct WebFetchTool: Tool {
         case .success(var text):
             var warnings: [String] = []
             if isSmallContext {
-                let outcome = MarkdownTruncation.truncateWithWarning(
+                let outcome = EiginSDK.Markdown.truncate(
                     text,
                     limit: Self.smallContextOutputLength
                 )
-                text = outcome.text
+                text = outcome.markdown
                 warnings = outcome.warnings
             }
             let result: [String: Any] = ["url": urlString, "content": text]

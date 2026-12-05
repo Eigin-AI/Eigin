@@ -37,6 +37,8 @@ serde_json = { version = "1", features = ["unbounded_depth"] }
 base64 = "0.22"
 uuid = { version = "1", features = ["v4", "js"] }
 url = "2"
+ego-tree = "0.11"
+scraper = { version = "0.29", default-features = false }
 web-time = "1"
 futures-channel = "0.3"
 futures-util = "0.3"

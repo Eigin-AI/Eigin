@@ -1,3 +1,4 @@
+import EiginSDK
 import Factory
 import Foundation
 
@@ -111,8 +112,8 @@ struct WebSearchTool: Tool {
         var content = json
         let limit = isSmallContext ? Self.smallContextOutputLength : HTMLSanitizer
             .maxOutputLength
-        let outcome = MarkdownTruncation.truncateWithWarning(content, limit: limit)
-        content = outcome.text
+        let outcome = EiginSDK.Markdown.truncate(content, limit: limit)
+        content = outcome.markdown
         let warnings = outcome.warnings
 
         let result: [String: Any] = [

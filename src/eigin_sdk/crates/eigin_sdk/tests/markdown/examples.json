@@ -1,0 +1,230 @@
+[
+  {
+    "base": null,
+    "expected": "# One\n\n## Two\n\n###### Six",
+    "html": "<h1>One</h1><h2>Two</h2><h6>Six</h6>",
+    "name": "headings"
+  },
+  {
+    "base": null,
+    "expected": "text",
+    "html": "<h1>  </h1><p>text</p>",
+    "name": "emptyHeadingIsDropped"
+  },
+  {
+    "base": null,
+    "expected": "First\n\nSecond",
+    "html": "<p>First</p><p>Second</p>",
+    "name": "paragraphsJoinAsBlocks"
+  },
+  {
+    "base": null,
+    "expected": "**bold** **s** *it* *em* ~~gone~~",
+    "html": "<b>bold</b> <strong>s</strong> <i>it</i> <em>em</em> <del>gone</del>",
+    "name": "boldItalicStrikethrough"
+  },
+  {
+    "base": null,
+    "expected": "before after",
+    "html": "before <b> </b> after",
+    "name": "emptyEmphasisProducesNothing"
+  },
+  {
+    "base": null,
+    "expected": "`Ctrl` `x` `out`",
+    "html": "<kbd>Ctrl</kbd> <var>x</var> <samp>out</samp>",
+    "name": "kbdVarSampRenderAsCodeSpans"
+  },
+  {
+    "base": null,
+    "expected": "2 \\* 3 \\_ 4 \\[x\\] \\\\ y",
+    "html": "<p>2 * 3 _ 4 [x] \\ y</p>",
+    "name": "markdownSpecialsAreEscaped"
+  },
+  {
+    "base": null,
+    "expected": "Step 1. done and 0.4 grams",
+    "html": "<p>Step 1. done and 0.4 grams</p>",
+    "name": "listItemNumbersAreNotEscaped"
+  },
+  {
+    "base": null,
+    "expected": "[Eigin](https://eigin.ai)",
+    "html": "<a href=\"https://eigin.ai\">Eigin</a>",
+    "name": "linkWithAbsoluteHREF"
+  },
+  {
+    "base": "https://example.com/base/",
+    "expected": "[Docs](https://example.com/docs/page)",
+    "html": "<a href=\"/docs/page\">Docs</a>",
+    "name": "relativeLinkResolvesAgainstBaseURL"
+  },
+  {
+    "base": null,
+    "expected": "jump",
+    "html": "<a href=\"#section\">jump</a>",
+    "name": "fragmentLinkKeepsTextDropsHREF"
+  },
+  {
+    "base": null,
+    "expected": "click",
+    "html": "<a href=\"javascript:alert(1)\">click</a>",
+    "name": "javascriptHrefIsDropped"
+  },
+  {
+    "base": null,
+    "expected": "[link](https://x.com/a%28b%29)",
+    "html": "<a href=\"https://x.com/a(b)\">link</a>",
+    "name": "hrefWithParensIsEscaped"
+  },
+  {
+    "base": "https://example.com/",
+    "expected": "![A cat](https://example.com/pic.png \"meow\")",
+    "html": "<img src=\"/pic.png\" alt=\"A cat\" title=\"meow\">",
+    "name": "imageRendersAltAndTitle"
+  },
+  {
+    "base": null,
+    "expected": "- one\n- two",
+    "html": "<ul><li>one</li><li>two</li></ul>",
+    "name": "unorderedList"
+  },
+  {
+    "base": null,
+    "expected": "10. a\n11. b",
+    "html": "<ol start=\"10\"><li>a</li><li>b</li></ol>",
+    "name": "orderedListHonorsStartAttribute"
+  },
+  {
+    "base": null,
+    "expected": "- outer\n    - inner",
+    "html": "<ul><li>outer<ul><li>inner</li></ul></li></ul>",
+    "name": "nestedListIndents"
+  },
+  {
+    "base": null,
+    "expected": "- kept",
+    "html": "<ul><li></li><li>kept</li><li>  </li></ul>",
+    "name": "emptyListItemsAreDropped"
+  },
+  {
+    "base": null,
+    "expected": "- [x] done\n- [ ] todo",
+    "html": "<ul>\n  <li><input type=\"checkbox\" checked>done</li>\n  <li><input type=\"checkbox\">todo</li>\n</ul>",
+    "name": "taskListMarkers"
+  },
+  {
+    "base": null,
+    "expected": "```swift\nlet x = 1\n```",
+    "html": "<pre><code class=\"language-swift\">let x = 1</code></pre>",
+    "name": "codeFenceWithLanguage"
+  },
+  {
+    "base": null,
+    "expected": "> line\n>\n> two",
+    "html": "<blockquote><p>line</p><p>two</p></blockquote>",
+    "name": "blockquotePrefixesLines"
+  },
+  {
+    "base": null,
+    "expected": "above\n\n---\n\nbelow",
+    "html": "<p>above</p><hr><p>below</p>",
+    "name": "hrRendersDivider"
+  },
+  {
+    "base": null,
+    "expected": "| A | B |\n| --- | --- |\n| 1 | 2 |",
+    "html": "<table><tr><th>A</th><th>B</th></tr><tr><td>1</td><td>2</td></tr></table>",
+    "name": "tableRendersGFMStyle"
+  },
+  {
+    "base": null,
+    "expected": "| a\\|b |\n| --- |",
+    "html": "<table><tr><td>a|b</td></tr></table>",
+    "name": "cellWithPipeIsEscaped"
+  },
+  {
+    "base": null,
+    "expected": "kept",
+    "html": "<script>alert('x')</script><style>.x{}</style><noscript>n</noscript>\n<iframe src=\"https://evil.example\"></iframe><form><input type=\"text\"></form>\n<p>kept</p>",
+    "name": "dangerousElementsAreRemoved"
+  },
+  {
+    "base": null,
+    "expected": "5 < 10 & \"q\"",
+    "html": "<p>5 &lt; 10 &amp; &nbsp;&quot;q&quot;</p>",
+    "name": "entitiesAreDecoded"
+  },
+  {
+    "base": null,
+    "expected": "# Title\n\none\n\ntwo",
+    "html": "<article><h1>Title\n<p>one\n<p>two</article>",
+    "name": "unclosedHeadingSplitsSwallowedBlocks"
+  },
+  {
+    "base": null,
+    "expected": "# Real headline\n\nbody",
+    "html": "<header><a href=\"/signin\">Sign in</a></header>\n<article><header><h1>Real headline</h1></header><p>body</p></article>",
+    "name": "siteHeaderOutsideArticleIsChrome"
+  },
+  {
+    "base": null,
+    "expected": "**broken**\n\n- **item**",
+    "html": "<p><b>broken<ul><li>item",
+    "name": "malformedHTMLDoesNotCrash"
+  },
+  {
+    "base": null,
+    "expected": "",
+    "html": "",
+    "name": "emptyInputGivesEmptyOutput"
+  },
+  {
+    "base": null,
+    "expected": "content",
+    "html": "<nav><a href=\"/a\">Nav1</a></nav>\n<article><p>content</p></article>\n<footer><a href=\"/b\">Footer1</a></footer>",
+    "name": "navAsideFooterRemovedFromBody"
+  },
+  {
+    "base": null,
+    "expected": "kept",
+    "html": "<div class=\"cookie-banner\">Accept cookies</div>\n<div class=\"mega-menu\"><a href=\"/menu\">Menu item</a></div>\n<p>kept</p>",
+    "name": "chromeClassTokensAreFiltered"
+  },
+  {
+    "base": null,
+    "expected": "# Title\n\nbody",
+    "html": "<main class=\"modal__content\"><h1>Title</h1><p>body</p></main>",
+    "name": "contentContainersSurviveChromeClasses"
+  },
+  {
+    "base": null,
+    "expected": "recipe text",
+    "html": "<div class=\"content-sidebar-wrap\">\n    <main><p>recipe text</p></main>\n</div>",
+    "name": "ancestorsOfContentAreKept"
+  },
+  {
+    "base": null,
+    "expected": "visible",
+    "html": "<div aria-hidden=\"true\">ghost</div>\n<div style=\"display:none\">invisible</div>\n<p>visible</p>",
+    "name": "hiddenElementsAreDropped"
+  },
+  {
+    "base": "https://example.com/page",
+    "expected": "Site navigation: Article index: https://example.com/docs\n\nContent mentions https://example.com/docs",
+    "html": "<nav>\n    <a href=\"/docs\">Article index</a>\n    <a href=\"#top\">Skip to main content</a>\n</nav>\n<p>Content mentions https://example.com/docs</p>",
+    "name": "navigationLinksPreservedAtTop"
+  },
+  {
+    "base": "https://example.com/page",
+    "expected": "Site navigation: Same site: https://example.com/page\n\nbody",
+    "html": "<nav>\n    <a href=\"https://other-site.com/page\">Other site</a>\n    <a href=\"https://example.com/page\">Same site</a>\n</nav>\n<p>body</p>",
+    "name": "crossSiteNavLinksAreNotHarvested"
+  },
+  {
+    "base": "https://example.com/",
+    "expected": "Read [About us](https://example.com/about)",
+    "html": "<nav><a href=\"/about\">About us</a></nav>\n<p>Read <a href=\"/about\">About us</a></p>",
+    "name": "navLinksAlreadyInBodyAreNotRepeated"
+  }
+]

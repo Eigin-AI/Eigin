@@ -1,0 +1,82 @@
+[
+  {
+    "path": "fixtures/article.html",
+    "base": "https://news.example.org/articles/city-floods"
+  },
+  {
+    "path": "fixtures/corpus/commonmark/blockquote.in.html",
+    "base": "https://test.com/page"
+  },
+  {
+    "path": "fixtures/corpus/commonmark/bold.in.html",
+    "base": "https://test.com/page"
+  },
+  {
+    "path": "fixtures/corpus/commonmark/code.in.html",
+    "base": "https://test.com/page"
+  },
+  {
+    "path": "fixtures/corpus/commonmark/heading.in.html",
+    "base": "https://test.com/page"
+  },
+  {
+    "path": "fixtures/corpus/commonmark/image.in.html",
+    "base": "https://test.com/page"
+  },
+  {
+    "path": "fixtures/corpus/commonmark/link.in.html",
+    "base": "https://test.com/page"
+  },
+  {
+    "path": "fixtures/corpus/commonmark/list.in.html",
+    "base": "https://test.com/page"
+  },
+  {
+    "path": "fixtures/corpus/commonmark/metadata.in.html",
+    "base": "https://test.com/page"
+  },
+  {
+    "path": "fixtures/corpus/malformed/broken.in.html",
+    "base": "https://test.com/page"
+  },
+  {
+    "path": "fixtures/corpus/strikethrough/strikethrough.in.html",
+    "base": "https://test.com/page"
+  },
+  {
+    "path": "fixtures/corpus/table/basics.in.html",
+    "base": "https://test.com/page"
+  },
+  {
+    "path": "fixtures/corpus/table/col_row_span.in.html",
+    "base": "https://test.com/page"
+  },
+  {
+    "path": "fixtures/corpus/table/contents.in.html",
+    "base": "https://test.com/page"
+  },
+  {
+    "path": "fixtures/corpus/table/email.in.html",
+    "base": "https://test.com/page"
+  },
+  {
+    "path": "fixtures/corpus/table/parents.in.html",
+    "base": "https://test.com/page"
+  },
+  {
+    "path": "fixtures/docs.html",
+    "base": "https://docs.example.com/guides/fetch"
+  },
+  {
+    "path": "fixtures/portal.html",
+    "base": "https://portal.example.com/"
+  },
+  {
+    "path": "fixtures/recipe.html",
+    "base": "https://opskrifter.example.dk/rodfrugtlasagne"
+  },
+  {
+    "path": "fixtures/repo.html",
+    "base": "https://code.example.com/scinfu/swiftsoup"
+  }
+]
