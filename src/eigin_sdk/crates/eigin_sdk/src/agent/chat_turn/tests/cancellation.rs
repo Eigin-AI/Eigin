@@ -36,7 +36,7 @@ fn dropping_run_closes_admission_before_cancellation_callback_reentry() {
         let mut run = turn.run();
         assert!(futures::poll!(&mut run).is_pending());
         drop(run);
-        assert!(host.calls.lock().unwrap().is_empty());
+        assert!(host.executed.lock().unwrap().is_empty());
         assert!(turn.checkpoint().is_empty());
         assert!(matches!(
             turn.run().await,
@@ -78,7 +78,7 @@ fn stop_rejects_late_inline_output_but_returns_executed_result() {
         assert_eq!(result.content, "result");
         assert_eq!(turn.checkpoint(), checkpoint);
         assert!(inline.execute(call("after-stop")).await.is_error);
-        assert_eq!(*host.calls.lock().unwrap(), ["completed", "late"]);
+        assert_eq!(host.call_ids(), ["completed", "late"]);
     });
 }
 
@@ -128,7 +128,7 @@ fn request_cleanup_rejects_inline_reentry_on_eof_and_terminal_failure() {
                 let turn = operation(host.clone());
                 let result = turn.run().await;
                 assert_eq!(result.is_err(), failed);
-                assert!(host.calls.lock().unwrap().is_empty());
+                assert!(host.executed.lock().unwrap().is_empty());
                 assert_eq!(turn.checkpoint().len(), 1);
                 assert_eq!(host.contexts.lock().unwrap().len(), 1);
             }

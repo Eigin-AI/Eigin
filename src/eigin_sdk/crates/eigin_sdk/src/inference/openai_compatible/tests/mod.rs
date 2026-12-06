@@ -7,6 +7,7 @@ mod support;
 use support::*;
 
 mod reasoning;
+mod relay_claude;
 mod requests;
 mod streams;
 

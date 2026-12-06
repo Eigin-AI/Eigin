@@ -1,4 +1,6 @@
 use super::types::*;
+use serde_json::Value;
+use std::collections::HashSet;
 
 const GEMINI_HOST: &str = "generativelanguage.googleapis.com";
 const MISTRAL_HOST: &str = "api.mistral.ai";
@@ -38,4 +40,39 @@ impl Adapter {
             _ => Self::Default,
         }
     }
+}
+
+impl Adapter {
+    pub fn tools_accepting_empty_object(self, input: &InferenceCompletionInput) -> HashSet<String> {
+        if !matches!(self, Self::RelayAnthropic) {
+            return HashSet::new();
+        }
+        input
+            .tools
+            .iter()
+            .flatten()
+            .filter(|tool| accepts_empty_object(&tool.parameters_json))
+            .map(|tool| tool.name.clone())
+            .collect()
+    }
+}
+
+/// Recognizes simple object schemas with no parameters or only optional ones.
+fn accepts_empty_object(schema: &str) -> bool {
+    let Ok(Value::Object(mut fields)) = serde_json::from_str(schema) else {
+        return false;
+    };
+    if let Some(required) = fields.remove("required")
+        && !required.as_array().is_some_and(Vec::is_empty)
+    {
+        return false;
+    }
+    if let Some(additional) = fields.remove("additionalProperties")
+        && !additional.is_boolean()
+    {
+        return false;
+    }
+    fields.remove("type").is_some_and(|v| v == "object")
+        && fields.remove("properties").is_some_and(|v| v.is_object())
+        && fields.is_empty()
 }
