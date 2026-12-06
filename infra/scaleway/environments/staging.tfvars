@@ -18,7 +18,7 @@ apple_environments = ["Sandbox"]
 # Comma-separated set of accepted bundle IDs (see production.tfvars).
 apple_bundle_id               = "com.42futures.carrel.dev,ai.eigin.finch.dev"
 apple_app_apple_id            = ""
-sandbox_monthly_credit_budget = 5000
+sandbox_monthly_credit_budget = 10000
 
 # Relay: Inference config
 token_rate_limit_requests       = 100

@@ -45,7 +45,7 @@ extension RoutingFailure {
         case .network:
             .offline
         case .authentication, .invalidRequest, .insufficientCredits, .proofVerificationFailed,
-             .decoding, .notConfigured:
+             .decoding, .notConfigured, .sandboxBudgetExhausted:
             .notTheModelsFault
         }
     }

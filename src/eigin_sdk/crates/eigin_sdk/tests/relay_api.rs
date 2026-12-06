@@ -260,6 +260,17 @@ fn verification_and_message_less_errors_retain_their_category() {
                 message: Some("request could not be processed".into())
             }
         );
+        let quota = exchange(
+            "credits/redeem",
+            429,
+            br#"{"error":{"type":"sandbox_budget_exhausted"}}"#,
+        );
+        assert_eq!(
+            c.redeem(quota, "apple_iap".into(), "proof".into())
+                .await
+                .unwrap_err(),
+            RelayApiError::SandboxBudgetExhausted
+        );
         let limited = exchange(
             "credits/balance",
             401,

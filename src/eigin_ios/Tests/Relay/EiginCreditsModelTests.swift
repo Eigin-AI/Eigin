@@ -85,6 +85,48 @@ struct EiginCreditsModelTests {
         #expect(model.totalCredits == 1000 && store.finished == ["first", "second"])
     }
 
+    @Test func sandboxLimitExplainsRejectedPurchaseAndPartialRestore() async {
+        let relay = FakeRelayClient()
+        let store = FakeStoreKitPurchaseService()
+        store.purchaseProofs = ["new"]
+        store.historical = ["new", "existing"]
+        relay.redeemHandler = { _, proof in
+            guard proof == "existing" else { throw RelayClientError.sandboxBudgetExhausted }
+            return RedeemResponse(token: proof, credits: 500, status: .active)
+        }
+        let wallets = DefaultCreditWalletManager(
+            relayClient: relay,
+            keychain: FakeKeychainService()
+        )
+        let service = DefaultCreditsService(
+            relayClient: relay,
+            purchaseService: store,
+            walletManager: wallets
+        )
+        let model = EiginCreditsModel(
+            creditsService: service,
+            walletManager: wallets,
+            approval: RelayPurchaseApproval()
+        )
+
+        #expect(await !model.purchase("pack"))
+        #expect(model.error == Localized.Provider.Eigin.purchaseSandboxLimit)
+        #expect(!model.awaitingApproval && store.finished.isEmpty && wallets.wallets().isEmpty)
+        #expect(await !model.restorePurchases())
+        #expect(model.error == Localized.Provider.Eigin.purchaseSandboxLimit)
+        #expect(model.totalCredits == 500 && model.hasUsableCredits)
+
+        store.unfinished = ["new"]
+        relay.redeemHandler = { _, proof in RedeemResponse(
+            token: proof,
+            credits: 500,
+            status: .active
+        ) }
+        await service.startOutstandingRedemption()
+        #expect(store.finished == ["new"])
+        #expect(wallets.wallets().map(\.credits).reduce(0, +) == 1000)
+    }
+
     @Test func pendingAndCancelledPurchasesNeverUnlockSetup() async {
         let relay = FakeRelayClient()
         let store = FakeStoreKitPurchaseService()

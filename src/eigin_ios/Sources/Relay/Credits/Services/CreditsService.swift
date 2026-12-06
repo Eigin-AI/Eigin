@@ -20,11 +20,9 @@ protocol CreditsService: Sendable {
     /// Redeem every outstanding StoreKit transaction: scan the queue of unfinished transactions
     /// once, then keep redeeming whatever StoreKit delivers, for the process lifetime.
     func startOutstandingRedemption() async
-    /// Re-redeem every consumable purchase in the App Store account's history — after a reinstall
-    /// or on a new device — and persist the wallets that come back. Redeem is idempotent per
-    /// transaction, so this restores the current balance rather than double-granting. Per-proof
-    /// failures are skipped; throws only if every proof failed, so the UI can surface e.g. an
-    /// offline error. Returns the restored wallets (possibly a subset on partial failure).
+    /// Restore current wallet balances from purchase history without granting credits again.
+    /// Successful wallets stay persisted. Throws if any proof hits the sandbox credit limit
+    /// or if all proofs fail; otherwise returns the restored wallets.
     func restorePurchases() async throws -> [CreditWallet]
 }
 
@@ -115,6 +113,7 @@ struct DefaultCreditsService: CreditsService {
     func restorePurchases() async throws -> [CreditWallet] {
         let proofs = await purchaseService.historicalProofs()
         var wallets: [CreditWallet] = []
+        var sandboxLimitReached = false
         var lastError: Error?
 
         for proof in proofs {
@@ -126,9 +125,13 @@ struct DefaultCreditsService: CreditsService {
                     "Restore skipped a historical purchase: \(public: String(describing: error))",
                     category: .general
                 )
+                if error as? RelayClientError ==
+                    .sandboxBudgetExhausted { sandboxLimitReached = true }
                 lastError = error
             }
         }
+
+        if sandboxLimitReached { throw RelayClientError.sandboxBudgetExhausted }
 
         // Surface a total failure (e.g. offline) to the caller; partial success is fine — the
         // remaining wallets are good and the user can restore again for the rest.
