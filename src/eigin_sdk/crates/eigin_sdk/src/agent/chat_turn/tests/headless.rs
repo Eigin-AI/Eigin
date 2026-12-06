@@ -37,7 +37,7 @@ fn headless_turn_runs_tools_and_finishes_without_presentation_or_observation() {
             Script::events(vec![text("answer"), finish()]),
         ]);
         let output = operation(host.clone()).run().await.unwrap();
-        assert_eq!(*host.0.calls.lock().unwrap(), ["a"]);
+        assert_eq!(host.0.call_ids(), ["a"]);
         assert_eq!(
             output
                 .iter()

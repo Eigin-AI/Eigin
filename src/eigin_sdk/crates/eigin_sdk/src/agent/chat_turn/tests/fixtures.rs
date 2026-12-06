@@ -21,7 +21,7 @@ pub(super) struct Host {
     pub(super) reports: Arc<Mutex<Vec<crate::inference::routing::RoutingResult>>>,
     pub(super) contexts: Mutex<Vec<TurnContext>>,
     pub(super) events: Mutex<Vec<ChatTurnEvent>>,
-    pub(super) calls: Mutex<Vec<String>>,
+    pub(super) executed: Mutex<Vec<InferenceToolCall>>,
     pub(super) waits: Mutex<HashMap<String, oneshot::Receiver<()>>>,
     pub(super) inline: Mutex<Vec<Arc<InlineTurnTools>>>,
     pub(super) refreshes: AtomicUsize,
@@ -94,7 +94,7 @@ impl ChatTurnHost for Host {
     }
     fn execute(&self, call: InferenceToolCall) -> BoxFuture<'_, LocalToolResult> {
         async move {
-            self.calls.lock().unwrap().push(call.id.clone());
+            self.executed.lock().unwrap().push(call.clone());
             let wait = self.waits.lock().unwrap().remove(&call.id);
             if let Some(wait) = wait {
                 let _ = wait.await;
@@ -237,4 +237,28 @@ pub(super) fn operation(host: Arc<dyn ChatTurnHost>) -> Arc<ChatTurn> {
         ModelRouter::new(),
         host,
     )
+}
+
+impl Host {
+    pub(super) fn call_ids(&self) -> Vec<String> {
+        self.executed
+            .lock()
+            .unwrap()
+            .iter()
+            .map(|call| call.id.clone())
+            .collect()
+    }
+}
+
+/// Runs one batch through the turn driver and records calls received by the host.
+pub(crate) fn dispatch(events: Vec<InferenceEvent>) -> (bool, Vec<InferenceToolCall>) {
+    let host = Arc::new(Host::default());
+    host.terminate.store(true, Ordering::SeqCst);
+    host.scripts
+        .lock()
+        .unwrap()
+        .push_back(Script::events(events));
+    let completed = block_on(operation(host.clone()).run()).is_ok();
+    let calls = host.executed.lock().unwrap().clone();
+    (completed, calls)
 }

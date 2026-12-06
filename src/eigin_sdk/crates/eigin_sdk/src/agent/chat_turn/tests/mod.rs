@@ -29,3 +29,4 @@ use std::{
 mod fixtures;
 use fixtures::*;
 mod headless;
+pub(crate) use fixtures::dispatch;

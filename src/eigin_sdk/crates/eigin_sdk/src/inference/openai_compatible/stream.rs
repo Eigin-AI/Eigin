@@ -6,14 +6,16 @@ mod tool_calls;
 mod wire;
 
 use super::{adapters::Adapter, reasoning::ReasoningCapture, types::*};
-use std::collections::{BTreeMap, HashMap};
+use std::collections::{BTreeMap, HashMap, HashSet};
 use wire::{CompletionChoice, CompletionChunk, project_content};
 
 pub(super) struct StreamParser {
     output: ParsedEvents,
     adapter: Adapter,
     text_only: bool,
-    calls: BTreeMap<i64, InferenceToolCall>,
+    calls: BTreeMap<i64, tool_calls::PendingCall>,
+    tools_accepting_empty_object: HashSet<String>,
+    unreadable_chunk: bool,
     next_index: i64,
     metadata: HashMap<String, String>,
     reasoning: Option<ReasoningCapture>,
@@ -35,6 +37,8 @@ impl StreamParser {
             adapter,
             text_only: input.text_only,
             calls: BTreeMap::new(),
+            tools_accepting_empty_object: adapter.tools_accepting_empty_object(input),
+            unreadable_chunk: false,
             next_index: 1000,
             metadata: HashMap::new(),
             reasoning,
@@ -103,6 +107,7 @@ impl StreamParser {
     }
 
     fn invalid_chunk(&mut self, error: InferenceError) -> Result<(), InferenceError> {
+        self.unreadable_chunk = true;
         if let Some(reasoning) = &mut self.reasoning {
             reasoning.invalidate();
         }

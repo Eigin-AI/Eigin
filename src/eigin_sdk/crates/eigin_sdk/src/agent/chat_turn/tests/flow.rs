@@ -10,7 +10,7 @@ fn cloud_tools_automatically_continue_with_results_and_updated_tools() {
         ]);
         let turn = operation(host.clone());
         let output = turn.run().boxed().await.unwrap();
-        assert_eq!(*host.calls.lock().unwrap(), ["a", "b"]);
+        assert_eq!(host.call_ids(), ["a", "b"]);
         assert_eq!(
             output
                 .iter()
@@ -49,7 +49,7 @@ fn local_inline_result_resumes_same_request_and_is_recorded_once() {
                 .collect::<Vec<_>>(),
             ["assistant", "tool", "assistant"]
         );
-        assert_eq!(*host.calls.lock().unwrap(), ["inline"]);
+        assert_eq!(host.call_ids(), ["inline"]);
         assert_eq!(host.contexts.lock().unwrap().len(), 1);
         assert_eq!(host.refreshes.load(Ordering::SeqCst), 0);
         let inline = host.inline.lock().unwrap()[0].clone();
@@ -69,7 +69,7 @@ fn final_permitted_tool_batch_executes_and_refreshes_before_limit() {
         assert_eq!(turn.run().await.unwrap().len(), 80);
         assert_eq!(turn.rounds_executed(), 40);
         assert_eq!(host.refreshes.load(Ordering::SeqCst), 40);
-        assert_eq!(host.calls.lock().unwrap().len(), 40);
+        assert_eq!(host.executed.lock().unwrap().len(), 40);
     });
 }
 
@@ -131,7 +131,7 @@ fn explicit_termination_after_tools_skips_refresh_and_another_request() {
         host.scripts.lock().unwrap().push_back(batch(&["a", "b"]));
         let turn = operation(host.clone());
         assert_eq!(turn.run().await.unwrap().len(), 3);
-        assert_eq!(*host.calls.lock().unwrap(), ["a", "b"]);
+        assert_eq!(host.call_ids(), ["a", "b"]);
         assert_eq!(host.refreshes.load(Ordering::SeqCst), 0);
         assert_eq!(host.contexts.lock().unwrap().len(), 1);
     });
@@ -152,7 +152,7 @@ fn exhausted_recovery_checkpoints_prose_without_executing_partial_tool_calls() {
         ]);
         let turn = operation(host.clone());
         assert!(turn.run().await.is_err());
-        assert!(host.calls.lock().unwrap().is_empty());
+        assert!(host.executed.lock().unwrap().is_empty());
         let checkpoint = turn.checkpoint();
         assert_eq!(checkpoint.len(), 1);
         assert_eq!(checkpoint[0].message.content.as_deref(), Some("partial"));
