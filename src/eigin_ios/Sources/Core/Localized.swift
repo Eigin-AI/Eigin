@@ -4674,6 +4674,11 @@ enum Localized {
                 Localized.get("provider.eigin.purchaseRetry")
             }
 
+            /// Shown when the shared sandbox credit budget prevents redemption
+            static var purchaseSandboxLimit: String {
+                Localized.get("provider.eigin.purchaseSandboxLimit")
+            }
+
             /// Shown when purchases could not be loaded because a StoreKit product was not found
             static var purchaseUnavailable: String {
                 Localized.get("provider.eigin.purchaseUnavailable")

@@ -12,6 +12,8 @@ public extension EiginSDK.Experimental.Relay {
         case insufficientCredits(String?)
         /// Per-token or per-IP rate limit, or quota exhausted (429).
         case rateLimit(String?)
+        /// Issuing credits would exceed the shared sandbox budget (429).
+        case sandboxBudgetExhausted
         /// Inference not configured upstream (503).
         case serviceUnavailable(String?)
         /// Upstream provider error (502).
@@ -32,6 +34,7 @@ public extension EiginSDK.Experimental.Relay {
             case let .Authentication(message): self = .authentication(message)
             case let .InvalidRequest(message): self = .invalidRequest(message)
             case let .InsufficientCredits(message): self = .insufficientCredits(message)
+            case .SandboxBudgetExhausted: self = .sandboxBudgetExhausted
             case let .RateLimit(message): self = .rateLimit(message)
             case let .ServiceUnavailable(message): self = .serviceUnavailable(message)
             case let .Upstream(message): self = .upstream(message)
@@ -48,6 +51,7 @@ public extension EiginSDK.Experimental.Relay {
             case let .authentication(m): m ?? "Authentication failed"
             case let .invalidRequest(m): m ?? "Invalid request"
             case let .insufficientCredits(m): m ?? "Insufficient credits"
+            case .sandboxBudgetExhausted: "Sandbox credit budget exhausted"
             case let .rateLimit(m): m ?? "Rate limited"
             case let .serviceUnavailable(m): m ?? "Service unavailable"
             case let .upstream(m): m ?? "Upstream error"

@@ -88,7 +88,8 @@ struct OnboardingRelaySetup: View {
             }
         }
         .onChange(of: creditsModel.hasUsableCredits) { _, spendable in
-            if spendable, showCredits { showCredits = false }
+            if spendable, showCredits, !creditsModel.isRestoring,
+               creditsModel.error == nil { showCredits = false }
         }
         .appSheet(
             isPresented: $showDownload,

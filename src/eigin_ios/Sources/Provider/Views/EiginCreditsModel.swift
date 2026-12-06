@@ -99,9 +99,9 @@ final class EiginCreditsModel {
         }
     }
 
-    /// Restore past purchases and refresh the balance. Returns `true` when at least one wallet came
-    /// back, so the caller can dismiss — mirrors `purchase(_:)`. An empty result (no purchases in
-    /// the account's history) is surfaced as an error-style note, not a silent no-op.
+    /// Restore past purchases and refresh the balance. Returns `true` when wallets were restored
+    /// without
+    /// hitting the sandbox limit. Otherwise the sheet stays open to explain the outcome.
     func restorePurchases() async -> Bool {
         guard !isRestoring, !isPurchasing else { return false }
         isRestoring = true
@@ -116,6 +116,9 @@ final class EiginCreditsModel {
             }
             return true
         } catch {
+            // A partial restore may already have persisted spendable wallets.
+            totalCredits = cachedBalance()
+            checkSpendability()
             // No purchase is in flight on this path, so the pending-recovery copy would
             // claim something untrue; a neutral retry line is the honest fallback.
             self.error = Self.userMessage(
@@ -166,6 +169,8 @@ final class EiginCreditsModel {
             Localized.Provider.Eigin.purchaseUnavailable
         case CreditsError.purchaseVerificationFailed, RelayClientError.proofVerificationFailed:
             Localized.Provider.Eigin.purchaseVerification
+        case RelayClientError.sandboxBudgetExhausted:
+            Localized.Provider.Eigin.purchaseSandboxLimit
         case RelayClientError.serviceUnavailable:
             Localized.Provider.Eigin.purchaseOutage
         case RelayClientError.network:

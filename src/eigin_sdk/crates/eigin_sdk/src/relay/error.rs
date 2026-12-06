@@ -28,6 +28,8 @@ pub enum RelayApiError {
         status: u16,
         message: Option<String>,
     },
+    #[error("sandbox credit budget exhausted")]
+    SandboxBudgetExhausted,
 }
 
 #[derive(Deserialize)]
@@ -54,6 +56,7 @@ impl RelayApiError {
             }
             Some("invalid_request_error") => return Self::InvalidRequest { message },
             Some("insufficient_credits") => return Self::InsufficientCredits { message },
+            Some("sandbox_budget_exhausted") => return Self::SandboxBudgetExhausted,
             Some("rate_limit_error") => return Self::RateLimit { message },
             Some("service_unavailable") => return Self::ServiceUnavailable { message },
             Some("upstream_error") => return Self::Upstream { message },

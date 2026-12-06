@@ -13843,6 +13843,23 @@
         }
       }
     },
+    "provider.eigin.purchaseSandboxLimit": {
+      "comment": "Shown when the shared sandbox credit budget prevents redemption",
+      "localizations": {
+        "da": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Grænsen for testkreditter er nået. Du behøver ikke købe igen. Gendan købet, når der er testkreditter til rådighed igen."
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The sandbox credit limit has been reached. No new purchase is needed. Restore your purchase when sandbox credits are available again."
+          }
+        }
+      }
+    },
     "provider.eigin.purchaseUnavailable": {
       "comment": "Shown when purchases could not be loaded because a StoreKit product was not found",
       "localizations": {
