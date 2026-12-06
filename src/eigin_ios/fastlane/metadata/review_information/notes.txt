@@ -1,5 +1,7 @@
 Eigin is a personal AI assistant. No Eigin account or sign-in is required.
 
+App Review walkthrough: https://youtu.be/ozZ5NdXkLT8
+
 GET STARTED
 
 1. Complete the name and preferences screens.
@@ -7,10 +9,9 @@ GET STARTED
 3. Read the AI data-sharing disclosure and tap "Allow".
 4. If needed, buy credits using Apple’s sandbox purchase flow or restore a purchase with credits remaining.
 5. Choose an available AI preference, then finish the onboarding conversation.
+6. Send a message and wait for the reply. To change your AI profile or get more credits, open Settings > Connections > Eigin Relay.
 
 The app and credit purchases are available in EU App Store storefronts. Please use an EU storefront when testing purchases.
-
-Credits can also be purchased under Settings > Connections > Eigin Relay > Get more credits.
 
 INTEGRATIONS
 
@@ -23,7 +24,5 @@ Open a chat and tap the call button. Allow microphone access and complete any vo
 AI PROVIDERS AND PRIVACY
 
 Before sharing conversation data with an AI provider, Eigin identifies the recipient, explains what is shared, and requests permission.
-
-New users start with Eigin Relay. Downloading a local model for later offline use does not skip the credit requirement. Direct provider connections configured on earlier builds remain usable, including credential renewal; new direct connections cannot be added.
 
 Support: support@eigin.ai
