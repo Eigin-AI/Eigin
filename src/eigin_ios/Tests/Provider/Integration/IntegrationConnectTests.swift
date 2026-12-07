@@ -8,8 +8,8 @@ import Testing
 /// would launch.
 @Suite("IntegrationConnect")
 struct IntegrationConnectTests {
-    private func makeConfig(clientID: String = "client-123") -> PKCEOAuthConfig {
-        PKCEOAuthConfig(
+    private func makeConfig(clientID: String = "client-123") -> ProviderOAuthConfig {
+        ProviderOAuthConfig(
             authorizationEndpoint: URL(string: "https://example.com/authorize")!,
             tokenEndpoint: URL(string: "https://example.com/token")!,
             clientID: clientID
@@ -29,7 +29,7 @@ struct IntegrationConnectTests {
             systemImage: "envelope",
             providedCapabilities: [.email],
             category: .email,
-            authKind: .oauth(configFactory: { PKCEOAuthConfig(
+            authKind: .oauth(configFactory: { ProviderOAuthConfig(
                 authorizationEndpoint: URL(string: "https://example.com/authorize")!,
                 tokenEndpoint: URL(string: "https://example.com/token")!,
                 clientID: "client-123"
@@ -67,7 +67,7 @@ struct IntegrationConnectTests {
             systemImage: "envelope",
             providedCapabilities: [],
             category: .email,
-            authKind: .oauth(configFactory: { PKCEOAuthConfig(
+            authKind: .oauth(configFactory: { ProviderOAuthConfig(
                 authorizationEndpoint: URL(string: "https://example.com/authorize")!,
                 tokenEndpoint: URL(string: "https://example.com/token")!,
                 clientID: "client-123"
@@ -111,7 +111,7 @@ struct IntegrationConnectTests {
             systemImage: "envelope",
             providedCapabilities: [],
             category: .email,
-            authKind: .oauth(configFactory: { PKCEOAuthConfig(
+            authKind: .oauth(configFactory: { ProviderOAuthConfig(
                 authorizationEndpoint: URL(string: "https://example.com/authorize")!,
                 tokenEndpoint: URL(string: "https://example.com/token")!,
                 clientID: "client-123"

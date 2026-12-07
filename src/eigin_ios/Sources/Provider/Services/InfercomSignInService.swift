@@ -1,3 +1,4 @@
+import EiginSDK
 import Foundation
 
 /// The Infercom sign-in credential. `apiToken` authorizes inference at
@@ -26,24 +27,35 @@ protocol InfercomSignInService: Sendable {
 
 struct DefaultInfercomSignInService: InfercomSignInService {
     private let urlSession: URLSession
-    private let config: PKCEOAuthConfig
+    private let config: ProviderOAuthConfig
+
+    private let presentAuthSession: ProviderAuthorization.AuthSession
 
     init(
         urlSession: URLSession = .shared,
-        config: PKCEOAuthConfig = InfercomSignInConstants.pkceConfig
+        config: ProviderOAuthConfig = InfercomSignInConstants.pkceConfig,
+        presentAuthSession: @escaping ProviderAuthorization.AuthSession = OAuthBrowserSession
+            .presentAuthSession
     ) {
         self.urlSession = urlSession
+        self.presentAuthSession = presentAuthSession
         self.config = config
     }
 
     func authenticate() async throws -> InfercomCredential {
         let loginTokens: TokenResponse
         do {
-            loginTokens = try await PKCEOAuthFlow.authorize(config: config, urlSession: urlSession)
-        } catch PKCEOAuthFlow.FlowError.userCancelled {
+            loginTokens = try await ProviderAuthorization.authorize(
+                config: config,
+                callbackScheme: "eigin",
+                urlSession: urlSession,
+                presentAuthSession: presentAuthSession
+            )
+        } catch OAuthBrowserSession.AuthSessionError.userCancelled {
             throw InfercomSignInError.userCancelled
-        } catch let error as PKCEOAuthFlow.FlowError {
-            throw InfercomSignInError.authorizationFailed(error.localizedDescription)
+        } catch let error as EiginSDK.Experimental.OAuth.Failure {
+            throw InfercomSignInError
+                .authorizationFailed(EiginSDK.Experimental.OAuth.message(for: error))
         }
 
         let exchanged = try await exchange(accessToken: loginTokens.accessToken)
@@ -69,7 +81,7 @@ struct DefaultInfercomSignInService: InfercomSignInService {
     /// `expires_in` is read — never hardcoded — because Infercom may shorten
     /// the token lifetime.
     func exchange(accessToken: String) async throws -> ExchangedTokens {
-        let body = PKCEOAuthFlow.formEncode([
+        let body = EiginSDK.Experimental.OAuth.formEncode([
             "grant_type": "urn:ietf:params:oauth:grant-type:token-exchange",
             "subject_token_type": "urn:ietf:params:oauth:token-type:access_token",
             "subject_token": accessToken,

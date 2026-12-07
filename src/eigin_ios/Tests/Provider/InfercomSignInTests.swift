@@ -9,6 +9,19 @@ struct InfercomSignInTests {
     private let keychain = FakeKeychainService()
     private let providerID = UUID()
 
+    @Test func loginUsesHTTPSRedirectAndAwaitsAppScheme() async {
+        let service = DefaultInfercomSignInService(presentAuthSession: { url, scheme in
+            let query = URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems
+            #expect(query?.first { $0.name == "redirect_uri" }?
+                .value == "https://auth.eigin.ai/callback/")
+            #expect(scheme == "eigin")
+            throw OAuthBrowserSession.AuthSessionError.userCancelled
+        })
+        await #expect(throws: InfercomSignInError.userCancelled) {
+            _ = try await service.authenticate()
+        }
+    }
+
     // MARK: - Constants
 
     @Test func infercomPresetUsesSignInMethodAndKeepsAPIKeyOption() throws {

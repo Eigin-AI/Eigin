@@ -10,7 +10,7 @@ struct MCPOAuthCallback: Sendable {
     )
 
     static let httpsRedirect = MCPOAuthCallback(
-        redirectURI: PKCEOAuthFlow.defaultRedirectURI, callbackScheme: "eigin"
+        redirectURI: ProviderAuthorization.defaultRedirectURI, callbackScheme: "eigin"
     )
 
     /// Uses the known host's preset callback for the entered endpoint.

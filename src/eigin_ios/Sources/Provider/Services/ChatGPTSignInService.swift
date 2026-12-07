@@ -1,3 +1,4 @@
+import EiginSDK
 import Foundation
 
 // Sign in with ChatGPT (SIWC) for open-source apps — the official OAuth flow
@@ -54,9 +55,9 @@ struct DefaultChatGPTSignInService: ChatGPTSignInService {
         }
         defer { listener.stop() }
 
-        let codeVerifier = PKCEUtilities.generateCodeVerifier()
-        let state = PKCEUtilities.generateState()
-        let nonce = PKCEUtilities.generateState()
+        let codeVerifier = try EiginSDK.Experimental.OAuth.generateCodeVerifier()
+        let state = try EiginSDK.Experimental.OAuth.generateState()
+        let nonce = try EiginSDK.Experimental.OAuth.generateState()
 
         let authorizeURL = buildAuthorizeURL(
             clientID: existingClientID ?? ChatGPTSignInConstants.registrationClientID,
@@ -116,7 +117,7 @@ struct DefaultChatGPTSignInService: ChatGPTSignInService {
             URLQueryItem(name: "ext_agent_host_id", value: hostID),
             URLQueryItem(
                 name: "code_challenge",
-                value: PKCEUtilities.generateCodeChallenge(from: codeVerifier)
+                value: EiginSDK.Experimental.OAuth.generateCodeChallenge(from: codeVerifier)
             ),
             URLQueryItem(name: "code_challenge_method", value: "S256"),
             URLQueryItem(name: "state", value: state),

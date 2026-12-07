@@ -8,7 +8,7 @@ enum IntegrationAuthKind {
     /// PKCE authorization-code flow against a pre-configured (non-discovered)
     /// endpoint pair. `configFactory` builds the flow config lazily so secrets
     /// (client ID) aren't read until a connection is actually attempted.
-    case oauth(configFactory: @Sendable () -> PKCEOAuthConfig)
+    case oauth(configFactory: @Sendable () -> ProviderOAuthConfig)
 
     /// Manually entered server credentials (host/port/username/password for
     /// both IMAP and SMTP), verified by connecting on add rather than via a
@@ -21,9 +21,9 @@ enum IntegrationAuthKind {
     /// rather than `ASWebAuthenticationSession`, for a provider whose login
     /// flow needs cookies or can't complete in a system browser sheet. The
     /// PKCE mechanics and token exchange are still the shared
-    /// ``PKCEOAuthFlow``. Like `.oauth`, the config is built lazily so the
+    /// ``EiginSDK.Experimental.OAuth``. Like `.oauth`, the config is built lazily so the
     /// client id isn't read until a connection is attempted.
-    case webSession(configFactory: @Sendable () -> PKCEOAuthConfig)
+    case webSession(configFactory: @Sendable () -> ProviderOAuthConfig)
 
     /// A permission iOS holds rather than an account: Apple Health, Calendar,
     /// Reminders, Location. Connecting says what Eigin will touch, then asks

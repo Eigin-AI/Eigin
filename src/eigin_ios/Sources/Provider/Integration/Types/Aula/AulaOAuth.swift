@@ -22,8 +22,8 @@ enum AulaOAuth {
         URL(string: "https://login.aula.dk/simplesaml/module.php/oidc/token.php")!
     static let scopes = ["aula-sensitive"]
 
-    static func config() -> PKCEOAuthConfig {
-        PKCEOAuthConfig(
+    static func config() -> ProviderOAuthConfig {
+        ProviderOAuthConfig(
             authorizationEndpoint: authorizationEndpoint,
             tokenEndpoint: tokenEndpoint,
             clientID: AppKeys.aulaOAuthClientID,

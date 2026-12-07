@@ -9,10 +9,10 @@ protocol AulaTokenRefresher: Sendable {
 }
 
 /// Production implementation: a plain `refresh_token` grant against Aula's OIDC
-/// token endpoint via the shared ``PKCEOAuthFlow``.
+/// token endpoint via the shared ``EiginSDK.Experimental.OAuth``.
 struct DefaultAulaTokenRefresher: AulaTokenRefresher {
     func refresh(refreshToken: String) async throws -> TokenResponse {
-        try await PKCEOAuthFlow.refresh(
+        try await ProviderAuthorization.refresh(
             refreshToken: refreshToken,
             config: AulaOAuth.config()
         )

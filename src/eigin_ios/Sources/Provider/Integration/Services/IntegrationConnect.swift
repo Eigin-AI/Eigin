@@ -19,7 +19,7 @@ enum IntegrationConnect {
     static func authorizeOAuth(
         oauthService: any IntegrationOAuthService,
         type: IntegrationType,
-        config: PKCEOAuthConfig,
+        config: ProviderOAuthConfig,
         integrationID: UUID,
         labelFallback: String
     ) async throws -> OAuthResult {

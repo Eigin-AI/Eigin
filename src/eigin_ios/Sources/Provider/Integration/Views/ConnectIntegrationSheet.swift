@@ -458,7 +458,7 @@ struct ConnectIntegrationSheet: View {
 
     private func connectWebSession(
         _ type: IntegrationType,
-        configFactory: @escaping @Sendable () -> PKCEOAuthConfig
+        configFactory: @escaping @Sendable () -> ProviderOAuthConfig
     ) {
         let config = configFactory()
         // Same fail-fast as OAuth: without the client id, the login page
@@ -475,7 +475,7 @@ struct ConnectIntegrationSheet: View {
 
     private func authorizeOAuth(
         _ type: IntegrationType,
-        configFactory: @escaping @Sendable () -> PKCEOAuthConfig
+        configFactory: @escaping @Sendable () -> ProviderOAuthConfig
     ) {
         step = .working
 

@@ -1,16 +1,17 @@
+import EiginSDK
 import Foundation
 
 // MARK: - Protocol
 
 /// Handles an OAuth PKCE flow, returning an API key on success.
-protocol OAuthPKCEService: Sendable {
+protocol ProviderAPIKeySignIn: Sendable {
     /// Launches the full OAuth PKCE flow and returns the resulting API key.
     func authenticate() async throws -> String
 }
 
 // MARK: - Implementation
 
-struct DefaultOAuthPKCEService: OAuthPKCEService {
+struct DefaultProviderAPIKeySignIn: ProviderAPIKeySignIn {
     private let authorizationURL: URL
     private let tokenExchangeURL: URL
     private let urlSession: URLSession
@@ -34,9 +35,9 @@ struct DefaultOAuthPKCEService: OAuthPKCEService {
 
     func authenticate() async throws -> String {
         // Generate PKCE pair
-        let codeVerifier = PKCEUtilities.generateCodeVerifier()
-        let codeChallenge = PKCEUtilities.generateCodeChallenge(from: codeVerifier)
-        let state = PKCEUtilities.generateState()
+        let codeVerifier = try EiginSDK.Experimental.OAuth.generateCodeVerifier()
+        let codeChallenge = EiginSDK.Experimental.OAuth.generateCodeChallenge(from: codeVerifier)
+        let state = try EiginSDK.Experimental.OAuth.generateState()
 
         // Build authorization URL
         let authURL = buildAuthorizationURL(codeChallenge: codeChallenge, state: state)
@@ -45,11 +46,11 @@ struct DefaultOAuthPKCEService: OAuthPKCEService {
         // which ASWebAuthenticationSession intercepts.
         let callbackURL: URL
         do {
-            callbackURL = try await PKCEUtilities.presentAuthSession(url: authURL)
-        } catch PKCEUtilities.AuthSessionError.userCancelled {
-            throw OAuthPKCEError.userCancelled
-        } catch let error as PKCEUtilities.AuthSessionError {
-            throw OAuthPKCEError.authorizationFailed(error.localizedDescription)
+            callbackURL = try await OAuthBrowserSession.presentAuthSession(url: authURL)
+        } catch OAuthBrowserSession.AuthSessionError.userCancelled {
+            throw ProviderAPIKeySignInError.userCancelled
+        } catch let error as OAuthBrowserSession.AuthSessionError {
+            throw ProviderAPIKeySignInError.authorizationFailed(error.localizedDescription)
         }
 
         return try await handleCallback(
@@ -67,28 +68,14 @@ struct DefaultOAuthPKCEService: OAuthPKCEService {
         codeVerifier: String,
         expectedState: String
     ) async throws -> String {
-        guard let callbackComponents = URLComponents(
-            url: url,
-            resolvingAgainstBaseURL: false
-        ) else {
-            throw OAuthPKCEError.authorizationFailed("Invalid callback URL")
-        }
-
-        let params = callbackComponents.queryItems ?? []
-        let returnedState = params.first(where: { $0.name == "state" })?.value
-        let code = params.first(where: { $0.name == "code" })?.value
-        let error = params.first(where: { $0.name == "error" })?.value
-
-        if let error {
-            throw OAuthPKCEError.authorizationFailed(error)
-        }
-
-        guard returnedState == expectedState else {
-            throw OAuthPKCEError.authorizationFailed("State mismatch")
-        }
-
-        guard let code else {
-            throw OAuthPKCEError.authorizationFailed("No authorization code received")
+        let code: String
+        do {
+            code = try EiginSDK.Experimental.OAuth.validateCallback(
+                url,
+                expectedState: expectedState
+            )
+        } catch EiginSDK.Experimental.OAuth.Failure.Authorization(let reason) {
+            throw ProviderAPIKeySignInError.authorizationFailed(reason)
         }
 
         return try await exchangeCodeForKey(code: code, codeVerifier: codeVerifier)
@@ -126,7 +113,7 @@ struct DefaultOAuthPKCEService: OAuthPKCEService {
         guard let httpResponse = response as? HTTPURLResponse,
               (200 ... 299).contains(httpResponse.statusCode)
         else {
-            throw OAuthPKCEError.keyExchangeFailed("Server returned an error")
+            throw ProviderAPIKeySignInError.keyExchangeFailed("Server returned an error")
         }
 
         let decoded = try JSONDecoder().decode(KeyResponse.self, from: data)
@@ -142,7 +129,7 @@ private struct KeyResponse: Decodable {
 
 // MARK: - Errors
 
-enum OAuthPKCEError: LocalizedError, Equatable {
+enum ProviderAPIKeySignInError: LocalizedError, Equatable {
     case userCancelled
     case authorizationFailed(String)
     case keyExchangeFailed(String)

@@ -88,7 +88,7 @@ struct ProviderConnectSheetContent: View {
         self.onStepChange = onStepChange
         oauthService =
             if case .preset(let preset, _) = mode, method == .oAuthPKCE {
-                DefaultOAuthPKCEService(preset: preset)
+                DefaultProviderAPIKeySignIn(preset: preset)
             } else {
                 nil
             }
@@ -357,7 +357,7 @@ struct ProviderConnectSheetContent: View {
     @State private var oauthKey: String?
     @State private var isAuthenticating = false
 
-    private let oauthService: (any OAuthPKCEService)?
+    private let oauthService: (any ProviderAPIKeySignIn)?
 
     /// Created on demand — the sign-in service is cheap to build and the
     /// injected credential store isn't usable inside `init`.
@@ -405,7 +405,7 @@ struct ProviderConnectSheetContent: View {
                 oauthKey = key
                 Haptics.success()
                 await createProviderAndContinue(apiToken: key, attempt: attempt)
-            } catch let error as OAuthPKCEError where error == .userCancelled {
+            } catch let error as ProviderAPIKeySignInError where error == .userCancelled {
                 guard isCurrent() else { return }
                 step = .start
             } catch {
@@ -481,7 +481,7 @@ struct ProviderConnectSheetContent: View {
     // MARK: - Infercom sign-in
 
     /// Sign in with Infercom: PKCE login in the system browser (via the
-    /// shared `PKCEOAuthFlow`), then the RFC 8693 exchange that turns the
+    /// shared `EiginSDK.Experimental.OAuth`), then the RFC 8693 exchange that turns the
     /// login access token into the API Bearer token. Nothing is saved until
     /// the check passes and the user consents.
     private func startInfercomSignIn() {

@@ -4,8 +4,8 @@ import Testing
 
 @Suite("IntegrationOAuthService")
 struct IntegrationOAuthServiceTests {
-    private func makeConfig(tokenEndpoint: String) -> PKCEOAuthConfig {
-        PKCEOAuthConfig(
+    private func makeConfig(tokenEndpoint: String) -> ProviderOAuthConfig {
+        ProviderOAuthConfig(
             authorizationEndpoint: URL(string: "https://example.com/auth")!,
             tokenEndpoint: URL(string: tokenEndpoint)!,
             clientID: "client-123"

@@ -18,7 +18,7 @@ import Foundation
 struct MicrosoftEmailProvider: EmailProvider {
     let integrationID: UUID
     let oauthService: any IntegrationOAuthService
-    let oauthConfig: PKCEOAuthConfig
+    let oauthConfig: ProviderOAuthConfig
     /// The connected mailbox's own address, used to fill in `from` on
     /// synthesized sent/reply messages (Graph's send actions don't return one).
     let accountAddress: String
@@ -35,7 +35,7 @@ struct MicrosoftEmailProvider: EmailProvider {
     init(
         integrationID: UUID,
         oauthService: any IntegrationOAuthService,
-        oauthConfig: PKCEOAuthConfig,
+        oauthConfig: ProviderOAuthConfig,
         accountAddress: String,
         urlSession: URLSession = .shared,
         healthMonitor: (any IntegrationHealthReporter)? = nil

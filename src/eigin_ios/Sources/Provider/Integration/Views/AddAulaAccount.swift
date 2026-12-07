@@ -1,3 +1,4 @@
+import EiginSDK
 import Factory
 import SwiftData
 import SwiftUI
@@ -22,7 +23,7 @@ struct AddAulaAccount: View {
     /// its own design. Without it, the error stays on this sheet.
     var onFailure: ((String) -> Void)?
 
-    let config: PKCEOAuthConfig
+    let config: ProviderOAuthConfig
     /// The existing integration when this sheet runs as an in-place reconnect
     /// — the new session is saved under its id (so references and keychain
     /// state survive) and its row is updated instead of inserting a new one.
@@ -37,7 +38,7 @@ struct AddAulaAccount: View {
 
     /// PKCE material for this login attempt, generated once and kept stable
     /// across redraws.
-    @State private var pkce = LoginPKCE()
+    @State private var authorization: EiginSDK.Experimental.OAuth.Authorization?
     @State private var phase: Phase = .loggingIn
     /// Bumped on foreground to nudge ``AulaLoginWebView`` to redraw — see the
     /// WKWebView backgrounding quirk in `docs/src/integrations/aula.md`.
@@ -60,6 +61,11 @@ struct AddAulaAccount: View {
             content
         }
         .background(colors.surface.standard.base.ignoresSafeArea())
+        .task {
+            guard authorization == nil else { return }
+            do { authorization = try EiginSDK.Experimental.OAuth.Authorization(config: config) }
+            catch { fail(error) }
+        }
         .onChange(of: scenePhase) { _, newPhase in
             guard newPhase == .active, phase == .loggingIn else { return }
             wakeToken += 1
@@ -70,10 +76,10 @@ struct AddAulaAccount: View {
     private var content: some View {
         switch phase {
         case .loggingIn:
-            if let authorizationURL {
+            if let authorization {
                 AulaLoginWebView(
-                    authorizationURL: authorizationURL,
-                    expectedState: pkce.state,
+                    authorizationURL: authorization.url,
+                    expectedState: authorization.state,
                     redirectHost: URL(string: config.redirectURI)?
                         .host ?? AulaOAuth.redirectHost,
                     onResult: handleCallback,
@@ -82,7 +88,7 @@ struct AddAulaAccount: View {
                     wakeToken: wakeToken
                 )
             } else {
-                errorCard(Localized.Errors.Aula.unexpectedResponse)
+                ProgressView()
             }
         case .verifying:
             VStack(spacing: Spacing.n8) {
@@ -110,29 +116,14 @@ struct AddAulaAccount: View {
         }
     }
 
-    private var authorizationURL: URL? {
-        try? PKCEOAuthFlow.buildAuthorizationURL(
-            config: config,
-            codeChallenge: pkce.challenge,
-            state: pkce.state
-        )
-    }
-
     /// Direct path: the web view actually caught the callback redirect (rare,
     /// only when the Aula app isn't installed to steal the universal link).
     private func handleCallback(callbackURL: URL, cookies: [HTTPCookie]) {
+        guard let authorization else { return }
         beginVerifying()
         Task {
             do {
-                let code = try PKCEOAuthFlow.validateCallback(
-                    callbackURL,
-                    expectedState: pkce.state
-                )
-                let tokens = try await PKCEOAuthFlow.exchangeCode(
-                    code: code,
-                    codeVerifier: pkce.verifier,
-                    config: config
-                )
+                let tokens = try await TokenResponse(authorization.finish(callbackURL))
                 try await finish(tokens: tokens, cookies: cookies)
             } catch {
                 fail(error)
@@ -150,6 +141,7 @@ struct AddAulaAccount: View {
         cookies: [HTTPCookie],
         userAgent: String?
     ) {
+        guard let authorization else { return }
         beginVerifying()
         Task {
             do {
@@ -157,10 +149,8 @@ struct AddAulaAccount: View {
                     firstForm: form,
                     formPageURL: pageURL,
                     cookies: cookies,
-                    expectedState: pkce.state,
-                    codeVerifier: pkce.verifier,
+                    authorization: authorization,
                     redirectHost: URL(string: config.redirectURI)?.host ?? AulaOAuth.redirectHost,
-                    config: config,
                     userAgent: userAgent,
                     log: { message in
                         AppLogger.debug("\(private: message)", category: .onboarding)
@@ -259,18 +249,5 @@ struct AddAulaAccount: View {
         case loggingIn
         case verifying
         case error(String)
-    }
-
-    /// PKCE verifier/challenge/state, computed once per login attempt.
-    private struct LoginPKCE {
-        let verifier: String
-        let challenge: String
-        let state: String
-
-        init() {
-            verifier = PKCEUtilities.generateCodeVerifier()
-            challenge = PKCEUtilities.generateCodeChallenge(from: verifier)
-            state = PKCEUtilities.generateState()
-        }
     }
 }

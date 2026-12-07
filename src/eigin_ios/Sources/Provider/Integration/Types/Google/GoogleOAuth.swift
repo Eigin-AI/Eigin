@@ -1,14 +1,10 @@
 import Foundation
 
 /// Google's known OAuth endpoints and scopes for the Gmail email capability.
-///
-/// No discovery step is needed (unlike MCP) — Google's endpoints are stable
-/// and well documented. Uses the shared HTTPS passthrough redirect
-/// (`PKCEOAuthFlow.defaultRedirectURI`) rather than a direct custom scheme,
-/// since Google's public iOS client type doesn't accept arbitrary schemes.
+/// Register the reversed iOS client ID as the callback scheme.
 enum GoogleOAuth {
-    static func config() -> PKCEOAuthConfig {
-        PKCEOAuthConfig(
+    static func config() -> ProviderOAuthConfig {
+        ProviderOAuthConfig(
             authorizationEndpoint: URL(string: "https://accounts.google.com/o/oauth2/v2/auth")!,
             tokenEndpoint: URL(string: "https://oauth2.googleapis.com/token")!,
             clientID: AppKeys.googleOAuthClientID,

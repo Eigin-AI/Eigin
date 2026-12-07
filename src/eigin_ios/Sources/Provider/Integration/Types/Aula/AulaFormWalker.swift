@@ -1,3 +1,4 @@
+import EiginSDK
 import Foundation
 
 /// Walks the credential-free tail of Aula's login — the SAML/broker form
@@ -37,8 +38,7 @@ enum AulaFormWalker {
     ///     `action`.
     ///   - cookies: cookies captured from the web view at the moment of
     ///     interception.
-    ///   - expectedState: the web view's original PKCE `state`.
-    ///   - codeVerifier: the web view's original PKCE `verifier`.
+    ///   - authorization: the pending sign-in presented by the web view.
     ///   - redirectHost: host of the OAuth `redirect_uri`
     ///     (`app-private.aula.dk`) — the walk's terminus.
     /// - Parameter log: called with a one-line description of each hop, for
@@ -47,10 +47,8 @@ enum AulaFormWalker {
         firstForm: AulaHTMLForm,
         formPageURL: URL,
         cookies: [HTTPCookie],
-        expectedState: String,
-        codeVerifier: String,
+        authorization: EiginSDK.Experimental.OAuth.Authorization,
         redirectHost: String,
-        config: PKCEOAuthConfig,
         http: AulaFormWalkerHTTP? = nil,
         urlSession: URLSession = .shared,
         userAgent: String? = nil,
@@ -76,10 +74,8 @@ enum AulaFormWalker {
             initialResponse: response,
             client: client,
             seedCookies: cookies,
-            expectedState: expectedState,
-            codeVerifier: codeVerifier,
+            authorization: authorization,
             redirectHost: redirectHost,
-            config: config,
             urlSession: urlSession,
             log: log
         )
@@ -92,10 +88,8 @@ enum AulaFormWalker {
         initialResponse: AulaFormWalkerResponse,
         client: AulaFormWalkerHTTP,
         seedCookies: [HTTPCookie],
-        expectedState: String,
-        codeVerifier: String,
+        authorization: EiginSDK.Experimental.OAuth.Authorization,
         redirectHost: String,
-        config: PKCEOAuthConfig,
         urlSession: URLSession,
         log: @escaping @Sendable (String) -> Void
     ) async throws -> Result {
@@ -104,16 +98,10 @@ enum AulaFormWalker {
         for _ in 0 ..< maxHops {
             if let callbackURL = try callbackURL(from: response, redirectHost: redirectHost) {
                 log("walk: reached callback \(callbackURL.absoluteString)")
-                let code = try PKCEOAuthFlow.validateCallback(
+                let tokens = try await TokenResponse(authorization.finish(
                     callbackURL,
-                    expectedState: expectedState
-                )
-                let tokens = try await PKCEOAuthFlow.exchangeCode(
-                    code: code,
-                    codeVerifier: codeVerifier,
-                    config: config,
-                    urlSession: urlSession
-                )
+                    session: urlSession
+                ))
                 // The token is the credential, but the sensitive endpoints
                 // also want a live web session (`PHPSESSID`). The OIDC path
                 // minted a code without touching the portal, so warm it now

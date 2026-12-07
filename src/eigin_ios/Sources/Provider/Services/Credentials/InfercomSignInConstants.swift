@@ -22,10 +22,10 @@ enum InfercomSignInConstants {
     static let audience = "https://api.infercom.ai/"
 
     /// Shared PKCE config for the login leg. The redirect defaults to
-    /// `PKCEOAuthFlow.defaultRedirectURI` (`auth.eigin.ai/callback/`), which
+    /// `ProviderAuthorization.defaultRedirectURI` (`auth.eigin.ai/callback/`), which
     /// passes through to the `eigin://` scheme the session intercepts.
-    static var pkceConfig: PKCEOAuthConfig {
-        PKCEOAuthConfig(
+    static var pkceConfig: ProviderOAuthConfig {
+        ProviderOAuthConfig(
             authorizationEndpoint: authorizationEndpoint,
             tokenEndpoint: tokenEndpoint,
             clientID: clientID,

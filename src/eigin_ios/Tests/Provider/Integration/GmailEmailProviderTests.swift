@@ -16,7 +16,7 @@ struct GmailEmailProviderTests {
         GmailEmailProvider(
             integrationID: integrationID,
             oauthService: FakeIntegrationOAuthService(),
-            oauthConfig: PKCEOAuthConfig(
+            oauthConfig: ProviderOAuthConfig(
                 authorizationEndpoint: URL(string: "https://accounts.google.com/o/oauth2/v2/auth")!,
                 tokenEndpoint: URL(string: "https://oauth2.googleapis.com/token")!,
                 clientID: "client-123"
@@ -423,7 +423,7 @@ struct GmailEmailProviderTests {
         let provider = try GmailEmailProvider(
             integrationID: integrationID,
             oauthService: oauth,
-            oauthConfig: PKCEOAuthConfig(
+            oauthConfig: ProviderOAuthConfig(
                 authorizationEndpoint: #require(
                     URL(string: "https://accounts.google.com/o/oauth2/v2/auth")
                 ),

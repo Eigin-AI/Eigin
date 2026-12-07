@@ -526,7 +526,7 @@ struct IntegrationScreen: View {
     /// in place, only the connection's credentials and grants refresh.
     private func reconnectOAuth(
         _ type: IntegrationType,
-        configFactory: @escaping @Sendable () -> PKCEOAuthConfig
+        configFactory: @escaping @Sendable () -> ProviderOAuthConfig
     ) {
         guard let integration else { return }
         isReconnecting = true

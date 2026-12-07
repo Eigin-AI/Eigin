@@ -1,3 +1,4 @@
+import EiginSDK
 import Foundation
 
 // MARK: - Protocol
@@ -21,12 +22,13 @@ protocol MCPOAuthService: Sendable {
 final class DefaultMCPOAuthService: MCPOAuthService, @unchecked Sendable {
     private let keychainService: any KeychainService
     private let urlSession: URLSession
-    private let presentAuthSession: PKCEOAuthFlow.AuthSession
+    private let presentAuthSession: ProviderAuthorization.AuthSession
 
     init(
         keychainService: any KeychainService,
         urlSession: URLSession = .shared,
-        presentAuthSession: @escaping PKCEOAuthFlow.AuthSession = PKCEUtilities.presentAuthSession
+        presentAuthSession: @escaping ProviderAuthorization.AuthSession = OAuthBrowserSession
+            .presentAuthSession
     ) {
         self.keychainService = keychainService
         self.urlSession = urlSession
@@ -170,7 +172,7 @@ final class DefaultMCPOAuthService: MCPOAuthService, @unchecked Sendable {
         }
 
         // HTTPS passthrough callbacks complete on their app scheme.
-        let flowConfig = PKCEOAuthConfig(
+        let flowConfig = ProviderOAuthConfig(
             authorizationEndpoint: config.authorizationEndpoint,
             tokenEndpoint: config.tokenEndpoint,
             clientID: clientID,
@@ -183,16 +185,16 @@ final class DefaultMCPOAuthService: MCPOAuthService, @unchecked Sendable {
 
         let tokenResponse: TokenResponse
         do {
-            tokenResponse = try await PKCEOAuthFlow.authorize(
+            tokenResponse = try await ProviderAuthorization.authorize(
                 config: flowConfig,
                 callbackScheme: config.callback.callbackScheme,
                 urlSession: urlSession,
                 presentAuthSession: presentAuthSession
             )
-        } catch PKCEOAuthFlow.FlowError.userCancelled {
+        } catch OAuthBrowserSession.AuthSessionError.userCancelled {
             throw MCPOAuthError.userCancelled
-        } catch let error as PKCEOAuthFlow.FlowError {
-            throw MCPOAuthError.authorizationFailed(error.localizedDescription)
+        } catch let error as EiginSDK.Experimental.OAuth.Failure {
+            throw MCPOAuthError.authorizationFailed(EiginSDK.Experimental.OAuth.message(for: error))
         }
 
         // Store tokens in Keychain
@@ -235,7 +237,7 @@ final class DefaultMCPOAuthService: MCPOAuthService, @unchecked Sendable {
         let clientSecret = readKeychain(serverID: serverID, suffix: "client_secret")
         let resource = readKeychain(serverID: serverID, suffix: "resource")
 
-        let refreshConfig = PKCEOAuthConfig(
+        let refreshConfig = ProviderOAuthConfig(
             authorizationEndpoint: tokenEndpoint, // not used for refresh
             tokenEndpoint: tokenEndpoint,
             clientID: clientID,
@@ -244,13 +246,13 @@ final class DefaultMCPOAuthService: MCPOAuthService, @unchecked Sendable {
         )
         let tokenResponse: TokenResponse
         do {
-            tokenResponse = try await PKCEOAuthFlow.refresh(
+            tokenResponse = try await ProviderAuthorization.refresh(
                 refreshToken: refreshToken,
                 config: refreshConfig,
                 urlSession: urlSession
             )
-        } catch let error as PKCEOAuthFlow.FlowError {
-            throw MCPOAuthError.tokenRefreshFailed(error.localizedDescription)
+        } catch let error as EiginSDK.Experimental.OAuth.Failure {
+            throw MCPOAuthError.tokenRefreshFailed(EiginSDK.Experimental.OAuth.message(for: error))
         }
 
         // Re-store with updated tokens — reconstruct a minimal config for storage
