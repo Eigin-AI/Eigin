@@ -42,6 +42,26 @@ format:
 lint:
     {{ tools }} lint
 
+[doc('Run screening evaluation, score saved predictions, or check the corpus')]
+eval target input="":
+    #!/usr/bin/env bash
+    set -euo pipefail
+    target={{ quote(target) }}
+    input={{ quote(input) }}
+    case "$target" in
+        screening)
+            if [[ "$input" == "--check-corpus" ]]; then
+                python3 -B tools/evals/screening/run.py --check-corpus
+            elif [[ -n "$input" ]]; then
+                python3 -B tools/evals/screening/run.py -- "$input"
+            else
+                cargo run --quiet --offline --locked --manifest-path tools/Cargo.toml --example screening-predict \
+                    | python3 -B tools/evals/screening/run.py -- -
+            fi
+            ;;
+        *) echo "Unknown evaluation target: $target" >&2; exit 1 ;;
+    esac
+
 [doc('Scan dependencies and the Relay image for vulnerabilities (all | deps | image)')]
 security scope="all":
     {{ tools }} security {{ scope }}

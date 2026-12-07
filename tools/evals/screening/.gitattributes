@@ -1,0 +1,2 @@
+# Fixture locks hash the exact checked-in bytes.
+*.jsonl text eol=lf
