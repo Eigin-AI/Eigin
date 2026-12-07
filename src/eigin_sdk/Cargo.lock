@@ -463,6 +463,10 @@ name = "eigin_prompt_template"
 version = "0.1.0"
 
 [[package]]
+name = "eigin_screening"
+version = "0.1.0"
+
+[[package]]
 name = "eigin_sdk"
 version = "0.1.0"
 dependencies = [
