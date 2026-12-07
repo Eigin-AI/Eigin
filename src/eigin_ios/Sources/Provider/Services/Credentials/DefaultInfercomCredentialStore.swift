@@ -59,7 +59,9 @@ actor DefaultInfercomCredentialStore: InfercomCredentialStoring {
         refreshToken: String,
         urlSession: URLSession
     ) async throws -> RefreshedCredentialTokens {
-        let refreshed = try await InfercomTokenRefresh.perform(
+        let refreshed = try await ProviderCredentialRefresh.perform(
+            endpoint: InfercomSignInConstants.tokenEndpoint,
+            clientID: InfercomSignInConstants.clientID,
             refreshToken: refreshToken,
             urlSession: urlSession
         )

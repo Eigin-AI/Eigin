@@ -1,16 +1,17 @@
+import EiginSDK
 import Foundation
 
 /// Manages OAuth tokens for a connected ``Integration``.
 ///
 /// Unlike ``MCPOAuthService``, there is no discovery step — endpoints are
 /// pre-configured per ``IntegrationType`` (e.g. Google's known endpoints).
-/// Built on the same ``PKCEOAuthFlow`` mechanics as MCP, with its own
+/// Built on the same ``EiginSDK.Experimental.OAuth`` mechanics as MCP, with its own
 /// keychain namespace (`integrationKey`) keyed by ``Integration/id``.
 protocol IntegrationOAuthService: Sendable {
     /// Full PKCE flow: browser auth → code exchange → store tokens in Keychain.
-    func authorize(config: PKCEOAuthConfig, integrationID: UUID) async throws -> String
+    func authorize(config: ProviderOAuthConfig, integrationID: UUID) async throws -> String
     /// Reads the access token, refreshing if expired. Returns nil if none stored.
-    func validToken(config: PKCEOAuthConfig, integrationID: UUID) async throws -> String?
+    func validToken(config: ProviderOAuthConfig, integrationID: UUID) async throws -> String?
     /// The OAuth scopes actually granted by the user at authorization time —
     /// may be a subset of what was requested (e.g. the user denied one
     /// scope in Google's consent screen). Empty if nothing was recorded.
@@ -43,23 +44,24 @@ final class DefaultIntegrationOAuthService: IntegrationOAuthService, @unchecked 
         self.urlSession = urlSession
     }
 
-    func authorize(config: PKCEOAuthConfig, integrationID: UUID) async throws -> String {
+    func authorize(config: ProviderOAuthConfig, integrationID: UUID) async throws -> String {
         let tokenResponse: TokenResponse
         do {
-            tokenResponse = try await PKCEOAuthFlow.authorize(
+            tokenResponse = try await ProviderAuthorization.authorize(
                 config: config,
                 urlSession: urlSession
             )
-        } catch PKCEOAuthFlow.FlowError.userCancelled {
+        } catch OAuthBrowserSession.AuthSessionError.userCancelled {
             throw IntegrationOAuthError.userCancelled
-        } catch let error as PKCEOAuthFlow.FlowError {
-            throw IntegrationOAuthError.authorizationFailed(error.localizedDescription)
+        } catch let error as EiginSDK.Experimental.OAuth.Failure {
+            throw IntegrationOAuthError
+                .authorizationFailed(EiginSDK.Experimental.OAuth.message(for: error))
         }
         storeTokens(tokenResponse, integrationID: integrationID)
         return tokenResponse.accessToken
     }
 
-    func validToken(config: PKCEOAuthConfig, integrationID: UUID) async throws -> String? {
+    func validToken(config: ProviderOAuthConfig, integrationID: UUID) async throws -> String? {
         guard let accessToken = readKeychain(
             integrationID: integrationID,
             suffix: Suffix.accessToken
@@ -93,7 +95,7 @@ final class DefaultIntegrationOAuthService: IntegrationOAuthService, @unchecked 
 
         let tokenResponse: TokenResponse
         do {
-            tokenResponse = try await PKCEOAuthFlow.refresh(
+            tokenResponse = try await ProviderAuthorization.refresh(
                 refreshToken: refreshToken,
                 config: config,
                 urlSession: urlSession

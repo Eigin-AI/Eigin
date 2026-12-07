@@ -21,7 +21,7 @@ struct MicrosoftEmailProviderTests {
         MicrosoftEmailProvider(
             integrationID: integrationID,
             oauthService: FakeIntegrationOAuthService(),
-            oauthConfig: PKCEOAuthConfig(
+            oauthConfig: ProviderOAuthConfig(
                 authorizationEndpoint: URL(
                     string: "https://login.microsoftonline.com/consumers/oauth2/v2.0/authorize"
                 )!,
@@ -371,7 +371,7 @@ struct MicrosoftEmailProviderTests {
         let provider = try MicrosoftEmailProvider(
             integrationID: integrationID,
             oauthService: oauth,
-            oauthConfig: PKCEOAuthConfig(
+            oauthConfig: ProviderOAuthConfig(
                 authorizationEndpoint: #require(URL(
                     string: "https://login.microsoftonline.com/consumers/oauth2/v2.0/authorize"
                 )),

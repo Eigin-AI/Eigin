@@ -65,3 +65,6 @@ mod tests {
 
 /// Embedded and host-supplied prompt catalogs.
 pub mod prompts;
+
+/// OAuth authorization-code flow and reusable PKCE steps.
+pub mod oauth;

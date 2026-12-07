@@ -1,4 +1,5 @@
 @testable import Eigin
+import EiginSDK
 import Foundation
 import Testing
 
@@ -28,7 +29,7 @@ struct ChatGPTSignInServiceTests {
         #expect(query.item(named: "redirect_uri") == "http://127.0.0.1:1455/auth/callback")
         #expect(query.item(named: "resource") == ChatGPTSignInConstants.resource)
         #expect(query.item(named: "code_challenge_method") == "S256")
-        #expect(query.item(named: "code_challenge") == PKCEUtilities
+        #expect(query.item(named: "code_challenge") == EiginSDK.Experimental.OAuth
             .generateCodeChallenge(from: "verifier"))
         #expect(query.item(named: "scope")?.contains(ChatGPTSignInConstants.planUsageScope) == true)
     }

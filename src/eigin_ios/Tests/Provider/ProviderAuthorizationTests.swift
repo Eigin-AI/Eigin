@@ -1,14 +1,15 @@
 @testable import Eigin
+import EiginSDK
 import Foundation
 import Testing
 
-@Suite("PKCEOAuthFlow")
-struct PKCEOAuthFlowTests {
+@Suite("ProviderAuthorization")
+struct ProviderAuthorizationTests {
     private func makeConfig(
         tokenEndpoint: String,
         extraTokenParams: [String: String] = [:]
-    ) -> PKCEOAuthConfig {
-        PKCEOAuthConfig(
+    ) -> ProviderOAuthConfig {
+        ProviderOAuthConfig(
             authorizationEndpoint: URL(string: "https://example.com/auth")!,
             tokenEndpoint: URL(string: tokenEndpoint)!,
             clientID: "client-123",
@@ -28,7 +29,7 @@ struct PKCEOAuthFlowTests {
             statusCode: 200
         )
 
-        let response = try await PKCEOAuthFlow.refresh(
+        let response = try await ProviderAuthorization.refresh(
             refreshToken: "old-refresh",
             config: makeConfig(tokenEndpoint: endpoint),
             urlSession: session
@@ -44,8 +45,8 @@ struct PKCEOAuthFlowTests {
         let endpoint = "https://example.com/refresh-error"
         FakeURLProtocol.stubResponse(for: endpoint, data: Data(), statusCode: 400)
 
-        await #expect(throws: PKCEOAuthFlow.FlowError.self) {
-            _ = try await PKCEOAuthFlow.refresh(
+        await #expect(throws: EiginSDK.Experimental.OAuth.Failure.self) {
+            _ = try await ProviderAuthorization.refresh(
                 refreshToken: "old-refresh",
                 config: self.makeConfig(tokenEndpoint: endpoint),
                 urlSession: session
@@ -62,7 +63,7 @@ struct PKCEOAuthFlowTests {
             statusCode: 200
         )
 
-        _ = try await PKCEOAuthFlow.refresh(
+        _ = try await ProviderAuthorization.refresh(
             refreshToken: "old-refresh",
             config: makeConfig(
                 tokenEndpoint: endpoint,

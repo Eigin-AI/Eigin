@@ -1,4 +1,5 @@
 @testable import Eigin
+import EiginSDK
 import Foundation
 import Testing
 
@@ -12,8 +13,8 @@ struct AulaFormWalkerTests {
     private let tokenEndpoint =
         URL(string: "https://login.aula.dk/simplesaml/module.php/oidc/token.php")!
 
-    private func config() -> PKCEOAuthConfig {
-        PKCEOAuthConfig(
+    private func config() -> ProviderOAuthConfig {
+        ProviderOAuthConfig(
             authorizationEndpoint: URL(
                 string: "https://login.aula.dk/simplesaml/module.php/oidc/authorize.php"
             )!,
@@ -36,6 +37,7 @@ struct AulaFormWalkerTests {
     }
 
     @Test func reachesCallbackAfterFormPostAndRedirect() async throws {
+        let authorization = try EiginSDK.Experimental.OAuth.Authorization(config: config())
         stubTokenExchange()
         let action =
             try #require(
@@ -43,7 +45,10 @@ struct AulaFormWalkerTests {
                     string: "https://broker.unilogin.dk/auth/realms/broker/broker/nemlogin3/endpoint"
                 )
             )
-        let callback = try #require(URL(string: "https://\(redirectHost)?code=abc123&state=state1"))
+        let callback =
+            try #require(
+                URL(string: "https://\(redirectHost)?code=abc123&state=\(authorization.state)")
+            )
         let http = FakeAulaFormWalkerHTTP()
         http.stub(action, statusCode: 302, location: callback)
 
@@ -54,10 +59,8 @@ struct AulaFormWalkerTests {
             ),
             formPageURL: #require(URL(string: "https://nemlog-in.mitid.dk/login/mitid")),
             cookies: [],
-            expectedState: "state1",
-            codeVerifier: "verifier",
+            authorization: authorization,
             redirectHost: redirectHost,
-            config: config(),
             http: http,
             urlSession: FakeURLProtocol.fakeSession()
         )
@@ -71,6 +74,7 @@ struct AulaFormWalkerTests {
     }
 
     @Test func walksBrokerConfirmationFormBeforeReachingCallback() async throws {
+        let authorization = try EiginSDK.Experimental.OAuth.Authorization(config: config())
         stubTokenExchange()
         let samlAction =
             try #require(
@@ -84,7 +88,10 @@ struct AulaFormWalkerTests {
                     string: "https://broker.unilogin.dk/auth/realms/broker/login-actions/post-broker-login"
                 )
             )
-        let callback = try #require(URL(string: "https://\(redirectHost)?code=xyz&state=state2"))
+        let callback =
+            try #require(
+                URL(string: "https://\(redirectHost)?code=xyz&state=\(authorization.state)")
+            )
         let portal = try #require(URL(string: "https://www.aula.dk/portal/"))
 
         let http = FakeAulaFormWalkerHTTP()
@@ -111,10 +118,8 @@ struct AulaFormWalkerTests {
             ),
             formPageURL: #require(URL(string: "https://login.aula.dk/some-page")),
             cookies: [],
-            expectedState: "state2",
-            codeVerifier: "verifier",
+            authorization: authorization,
             redirectHost: redirectHost,
-            config: config(),
             http: http,
             urlSession: FakeURLProtocol.fakeSession()
         )
@@ -125,6 +130,7 @@ struct AulaFormWalkerTests {
     }
 
     @Test func succeedsCookieOnlyOnReachingPortal() async throws {
+        let authorization = try EiginSDK.Experimental.OAuth.Authorization(config: config())
         let acs =
             try #require(
                 URL(
@@ -150,10 +156,8 @@ struct AulaFormWalkerTests {
             firstForm: AulaHTMLForm(action: acs.absoluteString, fields: ["SAMLResponse": "resp"]),
             formPageURL: #require(URL(string: "https://broker.unilogin.dk/page")),
             cookies: [sessionCookie],
-            expectedState: "original-state",
-            codeVerifier: "original-verifier",
+            authorization: authorization,
             redirectHost: redirectHost,
-            config: config(),
             http: http
         )
 
@@ -164,6 +168,7 @@ struct AulaFormWalkerTests {
     }
 
     @Test func throwsOnStateMismatch() async throws {
+        let authorization = try EiginSDK.Experimental.OAuth.Authorization(config: config())
         let action = try #require(URL(string: "https://broker.unilogin.dk/endpoint"))
         let callback = try #require(URL(string: "https://\(redirectHost)?code=abc&state=wrong"))
         let http = FakeAulaFormWalkerHTTP()
@@ -174,16 +179,15 @@ struct AulaFormWalkerTests {
                 firstForm: AulaHTMLForm(action: action.absoluteString, fields: [:]),
                 formPageURL: #require(URL(string: "https://nemlog-in.mitid.dk/")),
                 cookies: [],
-                expectedState: "expected",
-                codeVerifier: "verifier",
+                authorization: authorization,
                 redirectHost: redirectHost,
-                config: config(),
                 http: http
             )
         }
     }
 
     @Test func throwsWhenPageHasNeitherFormNorCallback() async throws {
+        let authorization = try EiginSDK.Experimental.OAuth.Authorization(config: config())
         let action = try #require(URL(string: "https://broker.unilogin.dk/endpoint"))
         let http = FakeAulaFormWalkerHTTP()
         http.stub(action, statusCode: 200, body: "<html><body>Dead end</body></html>")
@@ -193,16 +197,15 @@ struct AulaFormWalkerTests {
                 firstForm: AulaHTMLForm(action: action.absoluteString, fields: [:]),
                 formPageURL: #require(URL(string: "https://nemlog-in.mitid.dk/")),
                 cookies: [],
-                expectedState: "state",
-                codeVerifier: "verifier",
+                authorization: authorization,
                 redirectHost: redirectHost,
-                config: config(),
                 http: http
             )
         }
     }
 
     @Test func givesUpAfterExceedingHopLimit() async throws {
+        let authorization = try EiginSDK.Experimental.OAuth.Authorization(config: config())
         // A form that just posts to itself forever — never resolves, so the
         // walk must bail rather than loop indefinitely.
         let action = try #require(URL(string: "https://broker.unilogin.dk/loop"))
@@ -222,10 +225,8 @@ struct AulaFormWalkerTests {
                 firstForm: AulaHTMLForm(action: action.absoluteString, fields: ["loop": "1"]),
                 formPageURL: #require(URL(string: "https://nemlog-in.mitid.dk/")),
                 cookies: [],
-                expectedState: "state",
-                codeVerifier: "verifier",
+                authorization: authorization,
                 redirectHost: redirectHost,
-                config: config(),
                 http: http
             )
         }

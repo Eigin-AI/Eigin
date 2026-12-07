@@ -31,7 +31,7 @@ The App is a mobile client, so it falls under the mobile specification rather th
 |---|---|---|
 | Eigin Relay | Yes | The target application, including every route it serves |
 | Relay database | Yes | First-party infrastructure used by the target application. Stores AI credit tokens |
-| App OAuth flow | Requirements 3.2.x | The authorization the App performs ([`PKCEOAuthFlow.swift`](https://code.eigin.ai/dev/eigin/-/blob/main/src/eigin_ios/Sources/Core/Foundation/OAuth/PKCEOAuthFlow.swift)) |
+| App OAuth flow | Requirements 3.2.x | The App performs OAuth |
 | Hosted inference providers | Sections 1 to 3 | Called by the Relay. Receive conversation content |
 | Web search provider | Sections 1 to 3 | Used by the Relay. Queries are agent-composed and gated by user approval, with the query disclosed |
 | Connected account providers | No | Called by the App, not by the Relay. The authorization Eigin performs against them is assessed under 3.2.x |
@@ -82,8 +82,8 @@ There is one role: the bearer of a credit token, able to act only on its own wal
 | 3.1.4 | Met | No route takes a path parameter or object ID, and no query parameter names an object ([`api.yaml`](https://code.eigin.ai/dev/eigin/-/blob/main/src/eigin_relay/api.yaml)). Wallets are addressed solely by the bearer's own token hash |
 | 3.1.5 | Met | No cookies or browser session, so no CSRF surface. A per-IP sliding window covers every gated route and `/docs` by default ([`rate_limit.rs`](https://code.eigin.ai/dev/eigin/-/blob/main/src/eigin_relay/src/rate_limit.rs), [`router.rs`](https://code.eigin.ai/dev/eigin/-/blob/main/src/eigin_relay/src/router.rs)), with the client IP derived via a trusted-hop count ([`client_ip.rs`](https://code.eigin.ai/dev/eigin/-/blob/main/src/eigin_relay/src/client_ip.rs)). Inference adds a per-token window and search a rolling quota ([`quota/`](https://code.eigin.ai/dev/eigin/-/tree/main/src/eigin_relay/src/quota)). `/health` is excluded for Scaleway's probe; the Apple webhook keeps its own retry-cadence limiter. Deployed limits: [`container.tf`](https://code.eigin.ai/dev/eigin/-/blob/main/infra/scaleway/modules/relay/container.tf) |
 | 3.1.6 | Met | Every route is explicitly declared. No filesystem directory is served |
-| 3.2.1 | Met | Authorization Code with PKCE (S256) in `ASWebAuthenticationSession` ([`PKCEOAuthFlow.swift`](https://code.eigin.ai/dev/eigin/-/blob/main/src/eigin_ios/Sources/Core/Foundation/OAuth/PKCEOAuthFlow.swift)). No Implicit, no ROPC |
-| 3.2.2 | Met | `state` is generated per authorization and validated before code exchange; the callback scheme derives from the configured `redirect_uri`, so the two cannot drift ([`PKCEOAuthFlow.swift`](https://code.eigin.ai/dev/eigin/-/blob/main/src/eigin_ios/Sources/Core/Foundation/OAuth/PKCEOAuthFlow.swift)) |
+| 3.2.1 | Met | Authorization Code with PKCE (S256) in `ASWebAuthenticationSession` ([OAuth implementation](https://code.eigin.ai/dev/eigin/-/tree/main/src/eigin_sdk/crates/eigin_sdk/src/oauth)). No Implicit, no ROPC |
+| 3.2.2 | Met | `state` is generated per authorization and validated before code exchange; the browser uses the configured callback scheme or derives one from `redirect_uri` ([OAuth implementation](https://code.eigin.ai/dev/eigin/-/tree/main/src/eigin_sdk/crates/eigin_sdk/src/oauth)) |
 | 3.3.1 | N/A | The Relay exposes no administrative interface. Infrastructure and source control are administered through their own consoles, with MFA enforced on both |
 
 ### 4. Communications

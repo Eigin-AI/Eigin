@@ -13,8 +13,8 @@ import Foundation
 /// Microsoft fixes — but it must still be registered in the Azure app
 /// registration for the flow to complete.
 enum MicrosoftOAuth {
-    static func config() -> PKCEOAuthConfig {
-        PKCEOAuthConfig(
+    static func config() -> ProviderOAuthConfig {
+        ProviderOAuthConfig(
             authorizationEndpoint: URL(
                 string: "https://login.microsoftonline.com/consumers/oauth2/v2.0/authorize"
             )!,

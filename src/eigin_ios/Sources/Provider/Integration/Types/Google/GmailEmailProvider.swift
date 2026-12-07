@@ -8,7 +8,7 @@ import SwiftMail
 struct GmailEmailProvider: EmailProvider {
     let integrationID: UUID
     let oauthService: any IntegrationOAuthService
-    let oauthConfig: PKCEOAuthConfig
+    let oauthConfig: ProviderOAuthConfig
     let urlSession: URLSession
     /// Told when authentication is definitively dead (no stored token), so the
     /// Connections UI can flag the reconnect nudge.
@@ -19,7 +19,7 @@ struct GmailEmailProvider: EmailProvider {
     init(
         integrationID: UUID,
         oauthService: any IntegrationOAuthService,
-        oauthConfig: PKCEOAuthConfig,
+        oauthConfig: ProviderOAuthConfig,
         urlSession: URLSession = .shared,
         healthMonitor: (any IntegrationHealthReporter)? = nil
     ) {

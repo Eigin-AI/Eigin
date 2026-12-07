@@ -53,11 +53,11 @@ struct PreviewMCPOAuthService: MCPOAuthService {
 /// An integration OAuth service for previews that resolves instantly with a
 /// dummy token, without a browser session.
 struct PreviewIntegrationOAuthService: IntegrationOAuthService {
-    func authorize(config _: PKCEOAuthConfig, integrationID _: UUID) async throws -> String {
+    func authorize(config _: ProviderOAuthConfig, integrationID _: UUID) async throws -> String {
         "fake-token"
     }
 
-    func validToken(config _: PKCEOAuthConfig, integrationID _: UUID) async throws -> String? {
+    func validToken(config _: ProviderOAuthConfig, integrationID _: UUID) async throws -> String? {
         "fake-token"
     }
 

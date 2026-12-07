@@ -250,8 +250,7 @@ private actor RefreshCounter {
             )
             Issue.record("Expected terminal")
         } catch let error as CredentialRefreshError {
-            #expect(error ==
-                .terminal("HTTP 400 {\"error\":\"invalid_grant\",\"message\":\"token revoked\"}"))
+            #expect(error == .terminal("Grant rejected (HTTP 400)"))
         }
     }
 }

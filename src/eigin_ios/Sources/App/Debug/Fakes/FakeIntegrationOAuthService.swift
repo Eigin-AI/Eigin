@@ -10,13 +10,13 @@ final class FakeIntegrationOAuthService: IntegrationOAuthService, @unchecked Sen
     private var authorizedIDList: [UUID] = []
     private let lock = NSLock()
 
-    func authorize(config: PKCEOAuthConfig, integrationID: UUID) async throws -> String {
+    func authorize(config: ProviderOAuthConfig, integrationID: UUID) async throws -> String {
         lock.withLock { authorizedIDList.append(integrationID) }
         guard let token else { throw IntegrationOAuthError.authorizationFailed("no token") }
         return token
     }
 
-    func validToken(config: PKCEOAuthConfig, integrationID: UUID) async throws -> String? {
+    func validToken(config: ProviderOAuthConfig, integrationID: UUID) async throws -> String? {
         token
     }
 

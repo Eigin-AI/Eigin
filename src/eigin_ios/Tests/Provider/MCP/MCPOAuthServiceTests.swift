@@ -129,7 +129,7 @@ struct MCPOAuthServiceTests {
         let service = DefaultMCPOAuthService(
             keychainService: FakeKeychainService(), urlSession: FakeURLProtocol.fakeSession(),
             presentAuthSession: { authorizationURL, _ in
-                if cancelled { throw PKCEUtilities.AuthSessionError.userCancelled }
+                if cancelled { throw OAuthBrowserSession.AuthSessionError.userCancelled }
                 let items = try #require(URLComponents(
                     url: authorizationURL,
                     resolvingAgainstBaseURL: false

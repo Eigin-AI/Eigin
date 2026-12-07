@@ -1,3 +1,4 @@
+import EiginSDK
 import Foundation
 
 /// A single hop's response in the manual-redirect walk: enough to inspect a
@@ -88,7 +89,7 @@ final class URLSessionAulaFormWalkerHTTP: NSObject, AulaFormWalkerHTTP, URLSessi
             let origin = "\(scheme)://\(host)" + (referer.port.map { ":\($0)" } ?? "")
             request.setValue(origin, forHTTPHeaderField: "Origin")
         }
-        request.httpBody = Self.formEncode(form).data(using: .utf8)
+        request.httpBody = EiginSDK.Experimental.OAuth.formEncode(form).data(using: .utf8)
         return try await send(request)
     }
 
@@ -140,19 +141,5 @@ final class URLSessionAulaFormWalkerHTTP: NSObject, AulaFormWalkerHTTP, URLSessi
         completionHandler: @escaping (URLRequest?) -> Void
     ) {
         completionHandler(nil)
-    }
-
-    /// `application/x-www-form-urlencoded` percent-encoding using only the
-    /// unreserved set (RFC 3986 §2.3) — deliberately not `.urlQueryAllowed`,
-    /// which treats `+` as a literal and corrupts base64 SAML responses (see
-    /// `docs/src/integrations/aula.md`).
-    private static func formEncode(_ params: [String: String]) -> String {
-        var allowed = CharacterSet.alphanumerics
-        allowed.insert(charactersIn: "-._~")
-        return params.map { key, value in
-            let escapedKey = key.addingPercentEncoding(withAllowedCharacters: allowed) ?? key
-            let escapedValue = value.addingPercentEncoding(withAllowedCharacters: allowed) ?? value
-            return "\(escapedKey)=\(escapedValue)"
-        }.joined(separator: "&")
     }
 }
