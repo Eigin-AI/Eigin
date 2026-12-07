@@ -1,0 +1,25 @@
+//! Local, per-part screening evidence. Hosts decide how to act on a report.
+//!
+//! ```
+//! use eigin_screening::{screen, Candidate, Input, Origin, Outcome, Part, Provenance};
+//!
+//! let candidate = Candidate {
+//!     revision_id: "response-7:v1".into(),
+//!     parts: vec![Part {
+//!         part_id: "body".into(),
+//!         provenance: Provenance { origin: Origin::External, sources: vec!["search:1".into()] },
+//!         input: Input::Text("Today's weather"),
+//!     }],
+//! };
+//! assert_eq!(screen(candidate)[0].outcome(), Outcome::Inconclusive);
+//! ```
+
+mod assessment;
+mod part;
+mod screen;
+mod types;
+
+pub use assessment::Assessment;
+pub use part::{Candidate, Identity, Input, Origin, Part, Provenance};
+pub use screen::{policy_skip, screen, screen_part};
+pub use types::{Check, CheckState, Coverage, Finding, InvalidSpan, Outcome, StopReason};
