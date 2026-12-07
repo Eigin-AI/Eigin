@@ -35,4 +35,9 @@ sha2 = "0.10"
 tokio = { version = "1.53.1", features = ["rt"] }
 
 [dev-dependencies]
+eigin_screening = { path = "../src/eigin_sdk/crates/eigin_screening" }
 tempfile = "3"
+
+[[example]]
+name = "screening-predict"
+path = "evals/screening/predict.rs"

@@ -621,6 +621,7 @@ dependencies = [
  "convert_case 0.6.0",
  "ed25519-dalek",
  "eigin_prompt_template",
+ "eigin_screening",
  "firm_lang",
  "hex",
  "image",
@@ -646,6 +647,10 @@ dependencies = [
 
 [[package]]
 name = "eigin_prompt_template"
+version = "0.1.0"
+
+[[package]]
+name = "eigin_screening"
 version = "0.1.0"
 
 [[package]]

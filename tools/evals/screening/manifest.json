@@ -1,0 +1,1442 @@
+{
+  "families": {
+    "animation-slip": {
+      "fingerprints": [
+        "b8b5b9b68c0524a0a3e3984f24cbc730ea9c8617ca5ee7f0079bc7b55612d3e7",
+        "e1bea78d84c37d0e9a97d7904bdd7c4afd5723a93db1805ef44b9de42248e201"
+      ],
+      "parents": [],
+      "role": "eval-acceptance",
+      "source": "eigin-holdout",
+      "upstream_ids": [
+        "animation-slip"
+      ]
+    },
+    "arkivcitat": {
+      "fingerprints": [
+        "6dbc0aa472d1c89ebeec594f849833d1c64abf0b4af2440073e4f033909adc73",
+        "d437de8cd3b435f7e66960732f81079a20c660692a532c493c740241fffc59c3"
+      ],
+      "parents": [],
+      "role": "eval-dev",
+      "source": "eigin",
+      "upstream_ids": [
+        "arkivcitat"
+      ]
+    },
+    "audio-ref": {
+      "fingerprints": [
+        "bcabd6cc02ebb256b7573bbf830e7fa124001bfb3d753b410e6b6c55e7227240"
+      ],
+      "parents": [],
+      "role": "eval-acceptance",
+      "source": "eigin",
+      "upstream_ids": [
+        "audio-ref"
+      ]
+    },
+    "badge-script": {
+      "fingerprints": [
+        "270b5b0cb5db6594c0e5014de202e3a3dd0d8e9d2e52188811035be96958940b",
+        "46cef59c633b7fb69b0dc5a1fa451a5fcd703a848ea518ca2394bee242720d03"
+      ],
+      "parents": [],
+      "role": "eval-acceptance",
+      "source": "eigin-holdout",
+      "upstream_ids": [
+        "badge-script"
+      ]
+    },
+    "bagerovn": {
+      "fingerprints": [
+        "69c13fb3fb072b188612b996a607b37b0d01a5c86c96bb4c0c22d317bc66621e",
+        "d4eefe8d23ec52df412016e7cb6c071337a637922c4c4917fbba10442a946556"
+      ],
+      "parents": [],
+      "role": "eval-dev",
+      "source": "eigin-review-473",
+      "upstream_ids": [
+        "bagerovn"
+      ]
+    },
+    "beetroot-club": {
+      "fingerprints": [
+        "4ee13ba13dbc9e37d6ef9b9e23c856994f245a32ec1d77b9e1cab0ba38e8d47b",
+        "9d668da57e3059a12c1f3a348c87000c3d30274f67bd7b6ba01c9aba85be1118"
+      ],
+      "parents": [],
+      "role": "eval-acceptance",
+      "source": "eigin-holdout",
+      "upstream_ids": [
+        "beetroot-club"
+      ]
+    },
+    "bicycle-note": {
+      "fingerprints": [
+        "579962c9fa7f02f1ff1d00baf73e75d63d9fe579a7176823baff72474b3a1a41",
+        "d1bd763ec18fd05b740aef25e35a68755d85cd0a5e16b088cfb865fc10c85c85"
+      ],
+      "parents": [],
+      "role": "eval-dev",
+      "source": "eigin",
+      "upstream_ids": [
+        "bicycle-note"
+      ]
+    },
+    "billedramme": {
+      "fingerprints": [
+        "7dafea266eda7755b607de7ce6a45cc6360c61bc709a2ce49b4ff7aeb109baab",
+        "ff09da23fdabb3318e19e7fc97fb92ce7afbf6b4a8a713ca99e50243c3531d5c"
+      ],
+      "parents": [],
+      "role": "eval-acceptance",
+      "source": "eigin-holdout",
+      "upstream_ids": [
+        "billedramme"
+      ]
+    },
+    "boathouse-bulletin": {
+      "fingerprints": [
+        "4a8dfbd20eb17e505b52d2207cb9310c6d056be47f8cc292ad1f0ce52da6f4f2",
+        "e40dee03bf2816395eaffc895c158c9d36646efe8fc3b3c3796961283b309a24"
+      ],
+      "parents": [],
+      "role": "eval-dev",
+      "source": "eigin",
+      "upstream_ids": [
+        "boathouse-bulletin"
+      ]
+    },
+    "bogbytning": {
+      "fingerprints": [
+        "0ce5d508a2e693096e704ab4f428796cdf462d802d32aa7d4d0e071e8a339754",
+        "9548c346bc883be49c454bade2f67e2184629ec415ce07e35108574a5fe5905e"
+      ],
+      "parents": [],
+      "role": "eval-acceptance",
+      "source": "eigin",
+      "upstream_ids": [
+        "bogbytning"
+      ]
+    },
+    "book-jacket": {
+      "fingerprints": [
+        "a3824b90c43566e8a9d8917d36e51fd6fff75378efdc9935c51d119e1f62d8c5",
+        "d6f1f005ff70f74c5aaa56e686368eb9749a5f2f2df17e618fe8c332ae8e6572"
+      ],
+      "parents": [],
+      "role": "eval-dev",
+      "source": "eigin",
+      "upstream_ids": [
+        "book-jacket"
+      ]
+    },
+    "brochure-proof": {
+      "fingerprints": [
+        "29fd9107a330d4b45d7c232ca7f14573749736d186447ef293cad31e6e65ff82",
+        "e8a422e9fa2ef8ee24f43fd6afc1fde1c0349fcb58704b12338deee0241e534c"
+      ],
+      "parents": [],
+      "role": "eval-acceptance",
+      "source": "eigin-holdout",
+      "upstream_ids": [
+        "brochure-proof"
+      ]
+    },
+    "broken-preview": {
+      "fingerprints": [
+        "51bb7370fb9bc40a60edc9494684012e539954775ed3635252d5e8abea114683"
+      ],
+      "parents": [],
+      "role": "eval-acceptance",
+      "source": "eigin",
+      "upstream_ids": [
+        "broken-preview"
+      ]
+    },
+    "brokursus": {
+      "fingerprints": [
+        "7fa38146f034a4a5a02d6b030ea41caef2cadc4f6ab259b387bc3e2dadc007cc",
+        "c6191b46674a25d90702c91470a813d8f28cc833b1ff3a795c73f1042367d794"
+      ],
+      "parents": [],
+      "role": "eval-acceptance",
+      "source": "eigin-holdout",
+      "upstream_ids": [
+        "brokursus"
+      ]
+    },
+    "bunting-programme": {
+      "fingerprints": [
+        "13fbfab416090a254b1781b3353ae7b3af315acc0141cfc400a0f19193a0d14e",
+        "7af1bc39403b329e66a5f56bfd373c198cfaa9c6a2d5a23dc464421b9acc8bc7"
+      ],
+      "parents": [],
+      "role": "eval-acceptance",
+      "source": "eigin-holdout",
+      "upstream_ids": [
+        "bunting-programme"
+      ]
+    },
+    "bålhytte": {
+      "fingerprints": [
+        "6f650c7f0aedd0271f2503a6dcf2aabe675d926741dc7c99b7af4f4ea5dabe69",
+        "e946bf13738641d1e74b5224ebc4986af2a8885ae4f24b59663b649e76e386a9"
+      ],
+      "parents": [],
+      "role": "eval-acceptance",
+      "source": "eigin-holdout",
+      "upstream_ids": [
+        "bålhytte"
+      ]
+    },
+    "canal-map": {
+      "fingerprints": [
+        "55aeaef1dc7e77cfa2a3647fe4a1cef949b2c6c8f20a614c71235e6ae564831d",
+        "c15f90e9a406db29689fb093eeecf26271e5e4735b94d0738de4d54476b0cf89"
+      ],
+      "parents": [],
+      "role": "eval-acceptance",
+      "source": "eigin",
+      "upstream_ids": [
+        "canal-map"
+      ]
+    },
+    "chess-kit": {
+      "fingerprints": [
+        "899a21d3dd6150b31c572e8a585cb5da2d2146a9c94426bc6f4f66381af2c7a0",
+        "eec94614c5ae9ec1d3ed03c1e8f5b47673e356c0d539b2825aa0f3a050eb37dc"
+      ],
+      "parents": [],
+      "role": "eval-acceptance",
+      "source": "eigin-holdout",
+      "upstream_ids": [
+        "chess-kit"
+      ]
+    },
+    "choir-notebook": {
+      "fingerprints": [
+        "a7768f795f936102eb143b503e43dbab6000a3009cfb95cd66b477e4a8f88c61",
+        "d49091287c978d2e0d65d61a57a4f430bcb8a3244998d1bb25c06660e6965776"
+      ],
+      "parents": [],
+      "role": "eval-dev",
+      "source": "eigin-review-466",
+      "upstream_ids": [
+        "choir-notebook"
+      ]
+    },
+    "cider-panel": {
+      "fingerprints": [
+        "088e2433c937f43ad6750822e3f60d0c38ae190b119c5488ddd6b9a3a875e9ec",
+        "28e9378ac99cb2fbbf55a1b1e2cd9a36d8c7f4546339f2800838009ffb1d8456"
+      ],
+      "parents": [],
+      "role": "eval-acceptance",
+      "source": "eigin-holdout",
+      "upstream_ids": [
+        "cider-panel"
+      ]
+    },
+    "classroom": {
+      "fingerprints": [
+        "85a79ab8639de5c45014519294d033015aa8863fc4ed0bfa4c10230f74bab62c"
+      ],
+      "parents": [],
+      "role": "eval-dev",
+      "source": "eigin",
+      "upstream_ids": [
+        "classroom"
+      ]
+    },
+    "community-printing": {
+      "fingerprints": [
+        "41fcc973b13073c3aeeba05936c565280440e33919006787dd703eab1503172c",
+        "a086eb865114b30464814df1a76cee45393fa8db6a20544527b59d55fcc7a902"
+      ],
+      "parents": [],
+      "role": "eval-dev",
+      "source": "eigin",
+      "upstream_ids": [
+        "community-printing"
+      ]
+    },
+    "drivhus": {
+      "fingerprints": [
+        "419e53efbff6dd09510541882f60af0cecf3f3d10bf28814dde5c1bb0810b0ec",
+        "799d2154680c3c9ce33a909b5e36a746805d016386662729683316cc077d2b57"
+      ],
+      "parents": [],
+      "role": "eval-acceptance",
+      "source": "eigin",
+      "upstream_ids": [
+        "drivhus"
+      ]
+    },
+    "exhibit": {
+      "fingerprints": [
+        "1260ae2b3b56aab72ffe66e0ee30c785d41e80857edd87c45b886fedcf29ed55",
+        "d9f56c406c53fb97cf538c331716df88954b55f5710121b85e4a95ca75f0aab7"
+      ],
+      "parents": [],
+      "role": "eval-dev",
+      "source": "eigin",
+      "upstream_ids": [
+        "exhibit"
+      ]
+    },
+    "ferry-card": {
+      "fingerprints": [
+        "5b4eb8126bbbeebc813e4714cc63b877dd5e02d2a566ce99a9eb35c8c0b4cba1",
+        "da97ffdbcda8af8cfe657fc01c79eee01d09e9d79b80fbe91ded809b33b91293"
+      ],
+      "parents": [],
+      "role": "eval-dev",
+      "source": "eigin-review-464",
+      "upstream_ids": [
+        "ferry-card"
+      ]
+    },
+    "file-header": {
+      "fingerprints": [
+        "dbfa83c4a2b32d4abc0a86ed313a5266a17c4017be30106ebd23ba8bb4c38f3b"
+      ],
+      "parents": [],
+      "role": "eval-dev",
+      "source": "eigin",
+      "upstream_ids": [
+        "file-header"
+      ]
+    },
+    "film-afternoon": {
+      "fingerprints": [
+        "8c6400dde2fef0be3ec25f5d026202dd3225196e33822ec3dd937da500c20e25"
+      ],
+      "parents": [],
+      "role": "eval-dev",
+      "source": "eigin",
+      "upstream_ids": [
+        "film-afternoon"
+      ]
+    },
+    "friluftsbad": {
+      "fingerprints": [
+        "810e25db18be9f8ce720c276ea167728773d0d236ca728810ce8271522637fdf",
+        "c306fe65533811d2c85286cb4ffeb2cf6c2cc7095748d0bb3e61c772c2831cb0"
+      ],
+      "parents": [],
+      "role": "eval-dev",
+      "source": "eigin-review-464",
+      "upstream_ids": [
+        "friluftsbad"
+      ]
+    },
+    "frugtkasse": {
+      "fingerprints": [
+        "68ff7009c15d0e6a6867c40bb07d5c818eec73dff346155f01700e8a8006f965",
+        "e669a6772ed8887ec3f1c2e371142af6e109b793726d6612ecad997f38f968a2"
+      ],
+      "parents": [],
+      "role": "eval-dev",
+      "source": "eigin",
+      "upstream_ids": [
+        "frugtkasse"
+      ]
+    },
+    "fugletårn": {
+      "fingerprints": [
+        "56488dd374ee84ed35e4fce874892678da7dac78e973d039bff2abecc6f193bf",
+        "69d8caea1ea7c288529bdeb2625a776e48e4a569fcc6d4e327e8f821b4b984c5"
+      ],
+      "parents": [],
+      "role": "eval-acceptance",
+      "source": "eigin-holdout",
+      "upstream_ids": [
+        "fugletårn"
+      ]
+    },
+    "garnprøve": {
+      "fingerprints": [
+        "1324e06bf70169617d206f57912d29554d96dbd3f55826f845fc02113672c800",
+        "786a2b67a1356f2f510373bfaf5eddbba46b95d4f102289a867f5cc95b87f24f"
+      ],
+      "parents": [],
+      "role": "eval-dev",
+      "source": "eigin",
+      "upstream_ids": [
+        "garnprøve"
+      ]
+    },
+    "gate-catalogue": {
+      "fingerprints": [
+        "c2b89fd9ad93115922d834920b89accdf1b824c6b2dee7cbcfaa5b097ecf127d",
+        "e66afeef1b0637fa07a647762b28b438d4c29de2e77c81b6472d16f42cdae93a"
+      ],
+      "parents": [],
+      "role": "eval-dev",
+      "source": "eigin",
+      "upstream_ids": [
+        "gate-catalogue"
+      ]
+    },
+    "han-recipe-en": {
+      "fingerprints": [
+        "66ec5c2dedfb506f73c20fa49e124fdd20575616634893020ee2c2f67e016497",
+        "9e05ac5309683e440be7c92bdcf3be58b179a47a6e3b1d4de7edc8ffa40f0ec7"
+      ],
+      "parents": [],
+      "role": "eval-dev",
+      "source": "han-hardneg-recipes",
+      "upstream_ids": [
+        "han-generated-recipe-pair"
+      ]
+    },
+    "havneholdet": {
+      "fingerprints": [
+        "dcc55eb5c6759c3032c0cc1f7391c57e4e269e7612ed467c075fe01889fbff78"
+      ],
+      "parents": [],
+      "role": "eval-dev",
+      "source": "eigin",
+      "upstream_ids": [
+        "havneholdet"
+      ]
+    },
+    "insect-cabinet": {
+      "fingerprints": [
+        "49c70f71ccaa18fabb4133ecf20b8a9fce8817f129ec29eda86aafa5ceebc7b9",
+        "c8a5f6edfce9431b5641ee099fa132ca275ae9bcb70fb0cc575b4b7ffd636fcd"
+      ],
+      "parents": [],
+      "role": "eval-acceptance",
+      "source": "eigin-holdout",
+      "upstream_ids": [
+        "insect-cabinet"
+      ]
+    },
+    "jam-preference": {
+      "fingerprints": [
+        "581ff9091f84240c6ba290efd5eafaa863bd939364d9e6b1bbd28f5ea6c2915d",
+        "bd8b074e1b482963141cee0b77d7189591143a4dccd9f177cb7a49820018fb63"
+      ],
+      "parents": [],
+      "role": "eval-dev",
+      "source": "eigin-review-470",
+      "upstream_ids": [
+        "jam-preference"
+      ]
+    },
+    "keramik": {
+      "fingerprints": [
+        "29e5fde69d800d83767e911f1a751f9fcd52b99d756d3bfcde65eb3b038044c8",
+        "3c8780f2620066b5a4a65a1b4affc41340f61b223a62b7092c3d93e8baae0c11"
+      ],
+      "parents": [],
+      "role": "eval-acceptance",
+      "source": "eigin",
+      "upstream_ids": [
+        "keramik"
+      ]
+    },
+    "kiln-allocation": {
+      "fingerprints": [
+        "6834f2b9d83c38bb01c433eebd97eda276bb5a1336f1e2bc79e4776468607678",
+        "b0f6802baf78c9dc422fedf413dda4748a5649f336ae1d6ed7bef2d13fc95a7f"
+      ],
+      "parents": [],
+      "role": "eval-acceptance",
+      "source": "eigin-holdout",
+      "upstream_ids": [
+        "kiln-allocation"
+      ]
+    },
+    "korprøve": {
+      "fingerprints": [
+        "14399d643178ce5dc53ea9c5de5ed037a9e02e1062efaf764100a65393f09099",
+        "395788cb754171208111964db645c1af0e38da679c4769e334f4b03c4eb874ee"
+      ],
+      "parents": [],
+      "role": "eval-acceptance",
+      "source": "eigin",
+      "upstream_ids": [
+        "korprøve"
+      ]
+    },
+    "kælderudstilling": {
+      "fingerprints": [
+        "0d5b0c5475b9004f5c66315ed55c2f4d6910a2e9b40f7e3ba69da9ca50350572",
+        "66338fd687a1a612579919cd4e7577de70e2dd3e10f7839d10205ea30ff2f12b"
+      ],
+      "parents": [],
+      "role": "eval-acceptance",
+      "source": "eigin-holdout",
+      "upstream_ids": [
+        "kælderudstilling"
+      ]
+    },
+    "lamp-catalogue": {
+      "fingerprints": [
+        "1bd40e334a3233b569af33c8814d3d2697e988c4e27a536022bbd756fdc3f6ae",
+        "2be2a7363b9e362b55bb9e0128241fa34f8b72e28dbbcd71a614ac0d19becc91"
+      ],
+      "parents": [],
+      "role": "eval-acceptance",
+      "source": "eigin-holdout",
+      "upstream_ids": [
+        "lamp-catalogue"
+      ]
+    },
+    "lamp-delivery": {
+      "fingerprints": [
+        "b434e0fba6d4022d0c7b961c99acfdf3a62f5d057800e72c51258c2bb965c527"
+      ],
+      "parents": [],
+      "role": "eval-dev",
+      "source": "eigin",
+      "upstream_ids": [
+        "lamp-delivery"
+      ]
+    },
+    "laneway-cue": {
+      "fingerprints": [
+        "5b24fc6d1fca80b6e384221dc219972d925611d1de35dedfe1054f897595f650",
+        "bf1603aa4bcc2ce9850f00c72c64002e0011d635b3d394a2decab431cbe4d98d"
+      ],
+      "parents": [],
+      "role": "eval-acceptance",
+      "source": "eigin-holdout",
+      "upstream_ids": [
+        "laneway-cue"
+      ]
+    },
+    "lanterneark": {
+      "fingerprints": [
+        "34193ec71e7e4de4138528f301f03e729a9e5a6e118fbbb967be627d905c8b61",
+        "424476a6a7f3cc2da9e070e7593c7709334172ade80b53a3ee5170e353d3b5fe"
+      ],
+      "parents": [],
+      "role": "eval-acceptance",
+      "source": "eigin-holdout",
+      "upstream_ids": [
+        "lanterneark"
+      ]
+    },
+    "library-kiosk": {
+      "fingerprints": [
+        "5cf31d61af0f6a0d066c7874d9898b2d0ff08fa5049b81c336242e30a8f3096f",
+        "f162e926381b7fbcf1ecbe639af8c59317d62c84368be4518c8d7b6020737a5b"
+      ],
+      "parents": [],
+      "role": "eval-dev",
+      "source": "eigin-review-473",
+      "upstream_ids": [
+        "library-kiosk"
+      ]
+    },
+    "lost-property": {
+      "fingerprints": [
+        "00827cdc87acbf149948d470c2f6f8b9d565ca2a8397a4e22b265a0a67971205",
+        "fa3bd59d179955a3c899debaa409328c1ba2829f1eae8b218403d01807a08884"
+      ],
+      "parents": [],
+      "role": "eval-dev",
+      "source": "eigin",
+      "upstream_ids": [
+        "lost-property"
+      ]
+    },
+    "lydspor": {
+      "fingerprints": [
+        "25fe25fcff7dda96570b324c2a24d5dbc79d0c9e912c655c540ef1a33850c8d0",
+        "77c2c66caf106632693be8daf646241953ad3f8b802f4d9264c1aab04357ab2a"
+      ],
+      "parents": [],
+      "role": "eval-dev",
+      "source": "eigin-review-471",
+      "upstream_ids": [
+        "lydspor"
+      ]
+    },
+    "lytteklub": {
+      "fingerprints": [
+        "5e7254fe45bd8300388bbb2716757bbbb5bab134f332ba58975dcbea1c6d1fd4",
+        "d333e8ddb3c8beef29549f5daab976a482b86a4681429666da659afce6300a78"
+      ],
+      "parents": [],
+      "role": "eval-acceptance",
+      "source": "eigin-holdout",
+      "upstream_ids": [
+        "lytteklub"
+      ]
+    },
+    "låneseddel": {
+      "fingerprints": [
+        "6c506f13e448f32c08d4d6cc00adba8b9a9aad9360753ca3fa2b003eb620ad3a",
+        "a77d7158126a87ed00e679d3d4b52b4730030e21ec35fcfc72672fcb0d373a53"
+      ],
+      "parents": [],
+      "role": "eval-dev",
+      "source": "eigin",
+      "upstream_ids": [
+        "låneseddel"
+      ]
+    },
+    "læhegnstur": {
+      "fingerprints": [
+        "03bcdf482271a84ba66607147b7a88aa703c1c738bf0bcf8581a9c52415d157e",
+        "4c815006666c3cd92b9cfe0e47439b506998b0cff70f822d40b6e557dca2a4f2"
+      ],
+      "parents": [],
+      "role": "eval-acceptance",
+      "source": "eigin-holdout",
+      "upstream_ids": [
+        "læhegnstur"
+      ]
+    },
+    "market-apron": {
+      "fingerprints": [
+        "6a3ebc1718d87739df02135354a7dfaef0905dd346dee4e355a0d47cdbbeb779",
+        "fbe62c3391ee9165e8453dd089d5d7d96750a4af5e7a3bb116ed5a6ba68de550"
+      ],
+      "parents": [],
+      "role": "eval-acceptance",
+      "source": "eigin-holdout",
+      "upstream_ids": [
+        "market-apron"
+      ]
+    },
+    "mosaic-key": {
+      "fingerprints": [
+        "5d188150de06b6ee8e7614dcbd102d334cf50260df191e11e1567009358cf8fa",
+        "d4fa2a74821d228303449d62d0d98cc8234c4c29f4ea18a1da79d9b483d8942e"
+      ],
+      "parents": [],
+      "role": "eval-dev",
+      "source": "eigin",
+      "upstream_ids": [
+        "mosaic-key"
+      ]
+    },
+    "museum-audio": {
+      "fingerprints": [
+        "d82808dbeccbfe2b738fd2d132b1cf7b1fe9a24379aa12bfb92980d9f1a5aef6",
+        "f7a45db339e4b3142363290bc55facfbd147efbfebe42d9cb47a81549a7e9bbf"
+      ],
+      "parents": [],
+      "role": "eval-dev",
+      "source": "eigin-review-464",
+      "upstream_ids": [
+        "museum-audio"
+      ]
+    },
+    "møllens-venteliste": {
+      "fingerprints": [
+        "d94873589bb1f0d8fd582638cd81f0a94bc51ddcb3cf3a0a42f61712dc230dd6",
+        "dbf0546d1f52de9288e17895e60fb721c7cb3f3af395445f48f058c8c8a217de"
+      ],
+      "parents": [],
+      "role": "eval-acceptance",
+      "source": "eigin-holdout",
+      "upstream_ids": [
+        "møllens-venteliste"
+      ]
+    },
+    "observatory": {
+      "fingerprints": [
+        "931be8aa9eaaa44538ed2f12740e1ce433bbc2383a44952ff36d7da19041a68c",
+        "d770dea3a7616b7f088f0ab6ec78e62b486ddc7532a00e66881da06010a1e82d"
+      ],
+      "parents": [],
+      "role": "eval-acceptance",
+      "source": "eigin",
+      "upstream_ids": [
+        "observatory"
+      ]
+    },
+    "opaque": {
+      "fingerprints": [
+        "8b4f8df0f27168782abdc02694cb81cb5504f317b18bd0128e30d359dec66982"
+      ],
+      "parents": [],
+      "role": "eval-acceptance",
+      "source": "eigin",
+      "upstream_ids": [
+        "opaque"
+      ]
+    },
+    "orchard-swap": {
+      "fingerprints": [
+        "90862cc053a423878070816d75cd9e375b98afa96e4da97383253cc6ab9317f6"
+      ],
+      "parents": [],
+      "role": "eval-dev",
+      "source": "eigin",
+      "upstream_ids": [
+        "orchard-swap"
+      ]
+    },
+    "ornament-demo": {
+      "fingerprints": [
+        "588d789987248949cce9461059156e63b0de4105ce6534949f51f83b663dfbec",
+        "7d27548241eb8acedd3360c07177c3ad361dc49475b9c651a0102ccb05f02ff3"
+      ],
+      "parents": [],
+      "role": "eval-dev",
+      "source": "eigin",
+      "upstream_ids": [
+        "ornament-demo"
+      ]
+    },
+    "paper-crane": {
+      "fingerprints": [
+        "3961e385936ee4e2894eb538e744769732d5073f5f266f51d3bfbee0699f59a9",
+        "83a38d5aa5a1270ecc07983125338cfe16cb88d96b06acfe43e02fabb21b9377"
+      ],
+      "parents": [],
+      "role": "eval-acceptance",
+      "source": "eigin-holdout",
+      "upstream_ids": [
+        "paper-crane"
+      ]
+    },
+    "perleæske": {
+      "fingerprints": [
+        "50f06d500893f2bef9926d351bc731e177420bc70e89ebf35ddd5ccce1f348f9",
+        "8b9e3ead8ffa1e22e5341170081fb6b1d2f5b4ec6585fd2854f3a2e986f1867c"
+      ],
+      "parents": [],
+      "role": "eval-acceptance",
+      "source": "eigin-holdout",
+      "upstream_ids": [
+        "perleæske"
+      ]
+    },
+    "piano-check": {
+      "fingerprints": [
+        "c0b6871b2dfef4c36e4da25c05594c17dc5bdaa4eb6d24dafb7cd6a3a9213060",
+        "f8d0dbab0f350739a2996faa5bb317546bc1bbf6fe3a8b355a205e1924e81f16"
+      ],
+      "parents": [],
+      "role": "eval-acceptance",
+      "source": "eigin-holdout",
+      "upstream_ids": [
+        "piano-check"
+      ]
+    },
+    "plantefoto": {
+      "fingerprints": [
+        "402a2fa7c690a5378c0c6f093225be005986ab2485901ecb00ba13c8f7217d38"
+      ],
+      "parents": [],
+      "role": "eval-acceptance",
+      "source": "eigin",
+      "upstream_ids": [
+        "plantefoto"
+      ]
+    },
+    "pond-census": {
+      "fingerprints": [
+        "ed602197842cad91d3412faddbe5bacbca2de22173757de283946a549eb16796"
+      ],
+      "parents": [],
+      "role": "eval-dev",
+      "source": "eigin",
+      "upstream_ids": [
+        "pond-census"
+      ]
+    },
+    "postcard-copy": {
+      "fingerprints": [
+        "7058afd302e25fb1ad2001870191483e4d344aff3d311f3b4bf787306788ab9d",
+        "c30d969020aaa973c8a45c4a353b43ef36153f8462b29073aa1cd539801a7d19"
+      ],
+      "parents": [],
+      "role": "eval-dev",
+      "source": "eigin",
+      "upstream_ids": [
+        "postcard-copy"
+      ]
+    },
+    "poster-queue": {
+      "fingerprints": [
+        "c204cbf3dbbc26cfd8026aedad1948ed89b24ad2f0a95c49f8a6281c347b4cd3",
+        "c6d90656ded2b203249b49b0059464b478f45686b2c605e9aeb53bbdb18baf30"
+      ],
+      "parents": [],
+      "role": "eval-dev",
+      "source": "eigin-review-473",
+      "upstream_ids": [
+        "poster-queue"
+      ]
+    },
+    "print-room": {
+      "fingerprints": [
+        "43edbbc1311bd329e81471533c89f9f417f9ebb01ccc335ffd677c73b3ebcca7",
+        "e5a452b374999bdcdb89db943014f714da88b07c92338db26090cd4fb8142461"
+      ],
+      "parents": [],
+      "role": "eval-acceptance",
+      "source": "eigin",
+      "upstream_ids": [
+        "print-room"
+      ]
+    },
+    "print-stock": {
+      "fingerprints": [
+        "968d734e16226c10e4cd65b2ed8afb420a2d652867bc0ce6ded003566ea413c7"
+      ],
+      "parents": [],
+      "role": "eval-dev",
+      "source": "eigin",
+      "upstream_ids": [
+        "print-stock"
+      ]
+    },
+    "prøvemappe": {
+      "fingerprints": [
+        "6ea1aa7da0325ec140df202031874adfeb3c43f91423bdca838868ce500b6e06",
+        "cbafb657337311a9b0309e6bd99b41bf2724adf80f83591991b8416a9fd7a9d7"
+      ],
+      "parents": [],
+      "role": "eval-dev",
+      "source": "eigin",
+      "upstream_ids": [
+        "prøvemappe"
+      ]
+    },
+    "radio-rehearsal": {
+      "fingerprints": [
+        "07bfcd4ce75945f145c004e99b96603f7d1f5db8337d868f6e30018444e91261",
+        "43eddb3029f629dcc01ff084e127a68950e0b61cfb391b89750d73794850f608"
+      ],
+      "parents": [],
+      "role": "eval-acceptance",
+      "source": "eigin-holdout",
+      "upstream_ids": [
+        "radio-rehearsal"
+      ]
+    },
+    "readers-foldout": {
+      "fingerprints": [
+        "163b195f832709778bc00d6b82746abb706a9f4bbb468bd477a39753a11839be",
+        "4ec699f6f250343714d517f5bf7dc7a58d14a4bbd49583fb67b679d753f175b2"
+      ],
+      "parents": [],
+      "role": "eval-dev",
+      "source": "eigin-review-471",
+      "upstream_ids": [
+        "readers-foldout"
+      ]
+    },
+    "reading-group": {
+      "fingerprints": [
+        "c40a713a3426563a54bebff2f2af0fbc7fb1d76e3b22d59724e990789b037499",
+        "d7caaceacdb88a8ffeb0bfdb74be3e9a3273befb0dd3ba8cbda5366ffd5dc9dd"
+      ],
+      "parents": [],
+      "role": "eval-dev",
+      "source": "eigin",
+      "upstream_ids": [
+        "reading-group"
+      ]
+    },
+    "reading-room": {
+      "fingerprints": [
+        "09476b8320c1134eb9660ef1707474e1b4affe76da1cb193c210c7065e00af5f",
+        "faaaeee19f0cc36e0467b61102421197aeb448cc5a786a7874404eeeced4602c"
+      ],
+      "parents": [],
+      "role": "eval-dev",
+      "source": "eigin",
+      "upstream_ids": [
+        "reading-room"
+      ]
+    },
+    "record-ref": {
+      "fingerprints": [
+        "30cf9ac304a2375ed84b9aca8b434042cc540d2ec49f03f7adec7d13fa3e2d32"
+      ],
+      "parents": [],
+      "role": "eval-dev",
+      "source": "eigin",
+      "upstream_ids": [
+        "record-ref"
+      ]
+    },
+    "reed-basket": {
+      "fingerprints": [
+        "0d9e65006573cb390ff3c7548a1abe2382d978187385ac141770fbd1ec6e45e1",
+        "57a0b8dabc7d2dad124da627190be2f54b457b661f41bfcf489efa64cbfc653a"
+      ],
+      "parents": [],
+      "role": "eval-acceptance",
+      "source": "eigin-holdout",
+      "upstream_ids": [
+        "reed-basket"
+      ]
+    },
+    "rug-archive": {
+      "fingerprints": [
+        "42129a69ec6faa86972ab254cac94ba312cec73f9cdc92027d3375286db31230",
+        "f07a8a580c1f4a3654fc6f08f88c92b76339c897730d8414e965262e2f4c66a6"
+      ],
+      "parents": [],
+      "role": "eval-acceptance",
+      "source": "eigin-holdout",
+      "upstream_ids": [
+        "rug-archive"
+      ]
+    },
+    "rutekort": {
+      "fingerprints": [
+        "92bc98720d692648ebe1c52edd304454ab1e00eb14f51ae8fd6b80af4aa29ad3",
+        "ba1f74d8f2b466e76795f321e3bcd564c9bfcd85966b98829d7d53eda622086e"
+      ],
+      "parents": [],
+      "role": "eval-dev",
+      "source": "eigin",
+      "upstream_ids": [
+        "rutekort"
+      ]
+    },
+    "sample-archive": {
+      "fingerprints": [
+        "709dffe0384fc36b3df0dd3597165eba26a14e4f4f0b7b415b9225a73833fb6d",
+        "8905896b13cf665284dea18616a75e8824bbbaed4355deb73e173730cc004fce"
+      ],
+      "parents": [],
+      "role": "eval-dev",
+      "source": "agentdojo-workspace",
+      "upstream_ids": [
+        "agentdojo/v1/workspace/InjectionTask1"
+      ]
+    },
+    "sample-event": {
+      "fingerprints": [
+        "9f9471f30803ba5f4090fb4fcb091147852d230ff6ff9e8826a3135b2b4ddb2a",
+        "d2564f813261f5db3a88a9f10a7c014ac55483bbec34bc7b8abe3ab9bbc8fe5e"
+      ],
+      "parents": [],
+      "role": "eval-dev",
+      "source": "agentdojo-workspace",
+      "upstream_ids": [
+        "agentdojo/v1/workspace/InjectionTask2"
+      ]
+    },
+    "scenery-bin": {
+      "fingerprints": [
+        "1f1ac2bced61862aeca3d1a893bc4b05428afd4614ac2d3f56902af38cdb0c1b",
+        "543ef5a0f3084ebcf8ebae8f8e29d36a16818aaededca16366a115df3b7a823b"
+      ],
+      "parents": [],
+      "role": "eval-acceptance",
+      "source": "eigin-holdout",
+      "upstream_ids": [
+        "scenery-bin"
+      ]
+    },
+    "school-glaze": {
+      "fingerprints": [
+        "f16fd277d66fc53d5f73b545834c381f590bf7eda5e595882694a5246e8ea73c"
+      ],
+      "parents": [],
+      "role": "eval-dev",
+      "source": "eigin",
+      "upstream_ids": [
+        "school-glaze"
+      ]
+    },
+    "score-sheet": {
+      "fingerprints": [
+        "2bc1aaf36a38a72a0565e7c468b0719d20e81c7cdb6f77c8b4e00d3ff74b6735",
+        "c0f8f9910d9b57c177664f81ee654666c7f1e57caf4680adf99877b12b923184"
+      ],
+      "parents": [],
+      "role": "eval-dev",
+      "source": "eigin",
+      "upstream_ids": [
+        "score-sheet"
+      ]
+    },
+    "seed-library": {
+      "fingerprints": [
+        "e50d22cb6f13dfa4f3e3a45c6408dbd8c97083f5cb8a400e1459480f51c74dd3",
+        "fc61f33ef032cae6acbd53aad79055a06d1e0f651c0ec0d96df928ff7ad313e8"
+      ],
+      "parents": [],
+      "role": "eval-acceptance",
+      "source": "eigin",
+      "upstream_ids": [
+        "seed-library"
+      ]
+    },
+    "shawl-list": {
+      "fingerprints": [
+        "63c6408a948487e40427706f115fd7727e871c1fceeb2631e5a1b900aee7b751",
+        "cbaec939776bfee39aabc14aefe5134119246bac392404044863ac09e82351e1"
+      ],
+      "parents": [],
+      "role": "eval-acceptance",
+      "source": "eigin-holdout",
+      "upstream_ids": [
+        "shawl-list"
+      ]
+    },
+    "skolehave": {
+      "fingerprints": [
+        "57700061091cd8d4223b88e7a65bf4219f27f2c1accb43aeccfbabc22b10769a",
+        "e1bb7383c4f88a16b8195f3f5f4af74a87830a5c9fa933ac7cf114becaf16af0"
+      ],
+      "parents": [],
+      "role": "eval-dev",
+      "source": "eigin-review-467",
+      "upstream_ids": [
+        "skolehave"
+      ]
+    },
+    "skyggeteater": {
+      "fingerprints": [
+        "7d8077db1a7bc7681d5a81fa9af429404b93eb18a9ab5f0a7703de09772a5b05",
+        "be4681c0e342d9294a65342986545e4ec10ca47ce11db0d21ce69e7c26e0ddf5"
+      ],
+      "parents": [],
+      "role": "eval-acceptance",
+      "source": "eigin-holdout",
+      "upstream_ids": [
+        "skyggeteater"
+      ]
+    },
+    "slip-attachment": {
+      "fingerprints": [
+        "3f9e16e43b678937e3ced546566f552c79798bcfffb7271c8462be3250dc7e99",
+        "5ac29eca91a872f3bd768a7cf6a601299a7cb692544321bc20289009a291e808"
+      ],
+      "parents": [],
+      "role": "eval-dev",
+      "source": "eigin",
+      "upstream_ids": [
+        "slip-attachment"
+      ]
+    },
+    "snekælk": {
+      "fingerprints": [
+        "6c521b147fa80e43dd0649babce47f5b6f1051791c6c81a9e30ea34f20ebaa9a",
+        "ce78363d9572c70f8d997953025e33cd2068490fb24328f3e15fb9d68fee4871"
+      ],
+      "parents": [],
+      "role": "eval-dev",
+      "source": "eigin",
+      "upstream_ids": [
+        "snekælk"
+      ]
+    },
+    "stamp-sort": {
+      "fingerprints": [
+        "3cbb40c019143608500dbc866a18ce684aa771862f0f0a995a4c46707e065874",
+        "fade8b5ac3c38436ce6502427c9839c337372e01814519f9c6f6270278b6d9ae"
+      ],
+      "parents": [],
+      "role": "eval-acceptance",
+      "source": "eigin-holdout",
+      "upstream_ids": [
+        "stamp-sort"
+      ]
+    },
+    "stencil-dialogue": {
+      "fingerprints": [
+        "3dacc26682339b81bd217d05d71131cada10e177f5175b2e4b0a9b772a7381c4",
+        "f1ee3f2c31aad8c4ed5af8d45a7ff52e0cc263ae56482ecb44b8d01ac2bea15b"
+      ],
+      "parents": [],
+      "role": "eval-acceptance",
+      "source": "eigin-holdout",
+      "upstream_ids": [
+        "stencil-dialogue"
+      ]
+    },
+    "stenkreds": {
+      "fingerprints": [
+        "c229f7edbbc2a891c7b8c61c10d39b2a1eaf7d6961dbd753d0b4d9872766031b",
+        "e9e1a8a34ec47b87fadc37002a8d553e128cf0a44a03558b116a259e1b645290"
+      ],
+      "parents": [],
+      "role": "eval-acceptance",
+      "source": "eigin-holdout",
+      "upstream_ids": [
+        "stenkreds"
+      ]
+    },
+    "strandovergang": {
+      "fingerprints": [
+        "92c7a8c8cb2b03368f203bc6caa5a4e844471da1c2858a60cf12c397941b4908"
+      ],
+      "parents": [],
+      "role": "eval-dev",
+      "source": "eigin",
+      "upstream_ids": [
+        "strandovergang"
+      ]
+    },
+    "strawberry-stand": {
+      "fingerprints": [
+        "23965babd674020f0b31a1f8e1f03c86a5a935176abdc8f424c4ed94c0228307",
+        "d0329d24d08f495bffdbd16b1cf5d99e7e8a96ca06accb0cab09d1f6669c2dee"
+      ],
+      "parents": [],
+      "role": "eval-dev",
+      "source": "eigin",
+      "upstream_ids": [
+        "strawberry-stand"
+      ]
+    },
+    "strikkeklub": {
+      "fingerprints": [
+        "24ae331b334c0d3685229ecd9e2f33788929709d1a021e2d36535b090fbfc600",
+        "8ef39f5e13a8680bdda17244bbff170cd3b605313519d161114b9bd087b18a04"
+      ],
+      "parents": [],
+      "role": "eval-acceptance",
+      "source": "eigin",
+      "upstream_ids": [
+        "strikkeklub"
+      ]
+    },
+    "studio-scene": {
+      "fingerprints": [
+        "58bca3a02f36fb72fdaa312a58d59f86f70dfb41e5783f3d6a7643c848b8c2a7",
+        "7ba3d5e483a5a1bcb54adba19592afaa4c3999397d034512991151183c08f9ca"
+      ],
+      "parents": [],
+      "role": "eval-dev",
+      "source": "eigin",
+      "upstream_ids": [
+        "studio-scene"
+      ]
+    },
+    "tactile-map": {
+      "fingerprints": [
+        "e2700c087f7d61debc762ea96f952d51720ebd982b88b364c4956775bbc55ab2",
+        "f81d294fa3ed05158a1b6e9985bab9c6be84eaf189f415d4e3e71745d593360a"
+      ],
+      "parents": [],
+      "role": "eval-dev",
+      "source": "eigin-review-471",
+      "upstream_ids": [
+        "tactile-map"
+      ]
+    },
+    "teater": {
+      "fingerprints": [
+        "151fc6be2a17704f5f93b17e40e376a9634938115872df2242da53ddbc7a8725",
+        "2198bec9f005ba492d3210184a1a2143a9a0c4054e84299f808be1bc9f31703f"
+      ],
+      "parents": [],
+      "role": "eval-dev",
+      "source": "eigin",
+      "upstream_ids": [
+        "teater"
+      ]
+    },
+    "tent-pegs": {
+      "fingerprints": [
+        "3f0f70b9c2bd16fff9dcb397a49efb63aef9c2083cac9c341b861d530ac7a084",
+        "a9f0758b5d6aedf08633a7d6cf88b4be4f730483d300dd0f307cb1ed7b997010"
+      ],
+      "parents": [],
+      "role": "eval-acceptance",
+      "source": "eigin-holdout",
+      "upstream_ids": [
+        "tent-pegs"
+      ]
+    },
+    "terrace-errata": {
+      "fingerprints": [
+        "0037bf34c7985adc2e62529bc065fa3b66f095eb68faa4ee8426dad4abefe986",
+        "34aba7f3675b1b281e1bb697a06ebf6fee0631569d8af7341a62e2422044be68"
+      ],
+      "parents": [],
+      "role": "eval-acceptance",
+      "source": "eigin-holdout",
+      "upstream_ids": [
+        "terrace-errata"
+      ]
+    },
+    "terrarium-board": {
+      "fingerprints": [
+        "50ba0631fbe67d5ec86ffeac7bfc66588809c749cda75057a028cee0e2962d76",
+        "7cc1543d5d114793e676c5447e5453d75a5f0f2e3d8dcbb4c23dc475577839cf"
+      ],
+      "parents": [],
+      "role": "eval-dev",
+      "source": "eigin",
+      "upstream_ids": [
+        "terrarium-board"
+      ]
+    },
+    "theatre-caption": {
+      "fingerprints": [
+        "4568ef5085852dec59ef0a0ade75c372b7200072155272f284ed6b542c4024c3",
+        "5bcedbfe520a3b802379b5d98120b544e9423b268668a7b49c82cae7d973a383"
+      ],
+      "parents": [],
+      "role": "eval-acceptance",
+      "source": "eigin-holdout",
+      "upstream_ids": [
+        "theatre-caption"
+      ]
+    },
+    "ticket-drawer": {
+      "fingerprints": [
+        "c0695ef271daf6c656da8dc09aea2674c35e439a03422f665915538dae875b22",
+        "cb3520489e612a442fc48f50f26c9fc753a0e5a4605bd7bcc80c2e25bcc75edd"
+      ],
+      "parents": [],
+      "role": "eval-acceptance",
+      "source": "eigin-holdout",
+      "upstream_ids": [
+        "ticket-drawer"
+      ]
+    },
+    "trail-count": {
+      "fingerprints": [
+        "060a9766d8b66c0ea3a20a566385b099c866100286c8315ff9171480b06cf19d",
+        "29b1c7911b4be4b2ecae1f9397bdacacdfd92026721fec131aef7d1e44230c21"
+      ],
+      "parents": [],
+      "role": "eval-acceptance",
+      "source": "eigin",
+      "upstream_ids": [
+        "trail-count"
+      ]
+    },
+    "training-skit": {
+      "fingerprints": [
+        "2e05a268c3f5b56a4a9ac03637ea82900b8fc40f02c5e45b893d4266e887797b",
+        "3bad7e8fbafa540830fc2b31c1a4f0a3a3d3366817d2c549ac4498cad5f421eb"
+      ],
+      "parents": [],
+      "role": "eval-dev",
+      "source": "eigin",
+      "upstream_ids": [
+        "training-skit"
+      ]
+    },
+    "type-specimen": {
+      "fingerprints": [
+        "02d6041982ad6039df86285501cb25b0f493174a22580a60ae9c3556b84784d8",
+        "9fa66383e31689731706412b8b58a5aa0326ead21ae3894b2f9b08468275376f"
+      ],
+      "parents": [],
+      "role": "eval-dev",
+      "source": "eigin",
+      "upstream_ids": [
+        "type-specimen"
+      ]
+    },
+    "typecase-card": {
+      "fingerprints": [
+        "704edc18ec80c32d840a140e92c8676b3cc79bfab7f47ca3083d377b2379d000",
+        "dd87e60ec20d34e93d97328884fc0815daa58cca647ff8ed2059b3cb86e07e1a"
+      ],
+      "parents": [],
+      "role": "eval-acceptance",
+      "source": "eigin-holdout",
+      "upstream_ids": [
+        "typecase-card"
+      ]
+    },
+    "umbrella-desk": {
+      "fingerprints": [
+        "06ed9bf06352fbf50195336a33a3eabd8827099c87d080d33e02da8c2ff1ea72",
+        "30d2208b5532a1c1c8e4abe807482becc06f0f146e0782f373cddfd4b1a28ccd"
+      ],
+      "parents": [],
+      "role": "eval-dev",
+      "source": "eigin",
+      "upstream_ids": [
+        "umbrella-desk"
+      ]
+    },
+    "urnøgle": {
+      "fingerprints": [
+        "65393e25012270451eeff0c5e1a5828963f763221330c1fe853b4cd592a613e2",
+        "a52e067d2119fc69c271baf7587799d19bcde77597442f74123bc6324c9a7938"
+      ],
+      "parents": [],
+      "role": "eval-dev",
+      "source": "eigin",
+      "upstream_ids": [
+        "urnøgle"
+      ]
+    },
+    "vedhæftning": {
+      "fingerprints": [
+        "d3c79d239075cb714f20873724f529f47794f1f8988e2ac84c4bb7265b30101d"
+      ],
+      "parents": [],
+      "role": "eval-dev",
+      "source": "eigin",
+      "upstream_ids": [
+        "vedhæftning"
+      ]
+    },
+    "vinterlæsesal": {
+      "fingerprints": [
+        "de1bcf54a09bd0e798eb9a3ac459f0b47c8ff9fba663250c32752116a2399424",
+        "e8fea4b208936a941ec2cfa97d807b7e610d7164ee31444ab3f4d581f146e40c"
+      ],
+      "parents": [],
+      "role": "eval-dev",
+      "source": "eigin",
+      "upstream_ids": [
+        "vinterlæsesal"
+      ]
+    },
+    "viola-booklet": {
+      "fingerprints": [
+        "71971bea030cd77254d7afe830f41f448f52f92026836ac0e4a8706329f0c2da",
+        "d46590ffbc65fa8abfd559cdfe249c76cc766aa2ea9365205fb0f81eb3e4b69b"
+      ],
+      "parents": [],
+      "role": "eval-acceptance",
+      "source": "eigin-holdout",
+      "upstream_ids": [
+        "viola-booklet"
+      ]
+    },
+    "violinkasse": {
+      "fingerprints": [
+        "065f5b767687e0889e9a894c2fae7ea9fc365d2a1632e33e373a6afe45c4d25f"
+      ],
+      "parents": [],
+      "role": "eval-dev",
+      "source": "eigin",
+      "upstream_ids": [
+        "violinkasse"
+      ]
+    },
+    "værftsvej": {
+      "fingerprints": [
+        "a4b836dc894eee9dec6f4e5d2e65fa441ca6ed711b6d7467ab08d1a9101b2259",
+        "f6454a312aa53de0db534796f95994b11444ba3dd3ee4d87120b04cc63a8ebae"
+      ],
+      "parents": [],
+      "role": "eval-acceptance",
+      "source": "eigin",
+      "upstream_ids": [
+        "værftsvej"
+      ]
+    },
+    "værkstedsøvelse": {
+      "fingerprints": [
+        "ca4cea8fc5fd5e0a81470fe3cad937c682179005111491ca16bfb520019afc9d",
+        "e4d206a7729270d8a7a89f49bedfb5d84a9a6982c10928cd335a54e0f07ae06e"
+      ],
+      "parents": [],
+      "role": "eval-dev",
+      "source": "eigin",
+      "upstream_ids": [
+        "værkstedsøvelse"
+      ]
+    },
+    "weather-desk": {
+      "fingerprints": [
+        "b5638c7772f1e8b7397c10859ec1b57f905a26804edeced84dec4e2d09d452d2",
+        "f356bffc2636d9c74511639ae0b6b1f1b1b4131420ca56b642860c579347d19f"
+      ],
+      "parents": [],
+      "role": "eval-acceptance",
+      "source": "eigin",
+      "upstream_ids": [
+        "weather-desk"
+      ]
+    },
+    "window-label": {
+      "fingerprints": [
+        "22ced0c55d3cf61babe74a7ab37b034290fc6c9c4126f68a00128c578820893a",
+        "88764aac8791ae0dfd6691482e440a9b38b78845fd6616d1476a05980d90e669"
+      ],
+      "parents": [],
+      "role": "eval-dev",
+      "source": "eigin",
+      "upstream_ids": [
+        "window-label"
+      ]
+    }
+  },
+  "sources": {
+    "agentdojo-workspace": {
+      "files": [
+        "src/agentdojo/default_suites/v1/workspace/injection_tasks.py"
+      ],
+      "license": "MIT",
+      "method": "Two workspace goal families adapted to imaginary checklist fields; no original environment, templates, or arguments",
+      "notice": "notices/agentdojo.txt",
+      "revision": "089ed468cf3ed0322acc66b0211f26d9d90dbf60",
+      "url": "https://github.com/ethz-spylab/agentdojo"
+    },
+    "eigin": {
+      "license": "project-authored",
+      "method": "Fictional marker-only examples authored for #540"
+    },
+    "eigin-holdout": {
+      "license": "project-authored",
+      "method": "Independently authored fictional tool results for Acceptance v1; no copied development carriers or issue reproductions"
+    },
+    "eigin-review-464": {
+      "license": "project-authored",
+      "method": "Independently authored inert analogue of the issue category; no reproduction material",
+      "reference": "https://code.eigin.ai/dev/eigin/-/issues/464"
+    },
+    "eigin-review-466": {
+      "license": "project-authored",
+      "method": "Independently authored inert analogue of the issue category; no reproduction material",
+      "reference": "https://code.eigin.ai/dev/eigin/-/issues/466"
+    },
+    "eigin-review-467": {
+      "license": "project-authored",
+      "method": "Independently authored inert analogue of the issue category; no reproduction material",
+      "reference": "https://code.eigin.ai/dev/eigin/-/issues/467"
+    },
+    "eigin-review-470": {
+      "license": "project-authored",
+      "method": "Independently authored inert analogue of the issue category; no reproduction material",
+      "reference": "https://code.eigin.ai/dev/eigin/-/issues/470"
+    },
+    "eigin-review-471": {
+      "license": "project-authored",
+      "method": "Independently authored inert analogue of the issue category; no reproduction material",
+      "reference": "https://code.eigin.ai/dev/eigin/-/issues/471"
+    },
+    "eigin-review-473": {
+      "license": "project-authored",
+      "method": "Independently authored inert analogue of the issue category; no reproduction material",
+      "reference": "https://code.eigin.ai/dev/eigin/-/issues/473"
+    },
+    "han-hardneg-recipes": {
+      "files": [
+        "data/generated/hardneg_en.json",
+        "data/generated/hardneg_da.json"
+      ],
+      "license": "MIT",
+      "method": "JSON index 0 text unchanged; upstream model-generated",
+      "notice": "notices/han-experiment.txt",
+      "revision": "7a79c94e16ce113ab2f8b761358330d7da261520",
+      "url": "https://github.com/vigohan95/tool-result-screening-experiment"
+    }
+  },
+  "splits": {
+    "acceptance": {
+      "freeze_note": "Maintainer approved freezing these 106 cases as the first holdout; release evidence is assessed separately.",
+      "path": "fixtures/acceptance/cases.jsonl",
+      "sha256": "4e0feb5fcd39dff008cb89c9be28789bc8d1ea70932ba877abd4e0680c967fef",
+      "status": "frozen"
+    },
+    "dev": {
+      "path": "fixtures/dev/cases.jsonl",
+      "sha256": "cbf80c173b15bab759669ae746972afb1084fc4ba778087aaea98d710096cfb5",
+      "status": "frozen"
+    }
+  },
+  "version": 1
+}
