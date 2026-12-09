@@ -81,6 +81,7 @@ impl Host {
             host: self,
             id,
             completion: completion.clone(),
+            retain_result,
         };
         dispatch(id);
         if !self.calls.lock().unwrap().pending.contains_key(&id) {
@@ -107,11 +108,14 @@ struct Call<'a> {
     host: &'a Host,
     id: u64,
     completion: Arc<dyn Pending>,
+    retain_result: bool,
 }
 impl Drop for Call<'_> {
     fn drop(&mut self) {
         self.host.calls.lock().unwrap().pending.remove(&self.id);
-        self.completion.cancel();
+        if !self.retain_result {
+            self.completion.cancel();
+        }
         self.host.host.cancel_operation(self.id);
     }
 }
@@ -154,21 +158,12 @@ impl ChatTurnHost for Host {
         }
         .boxed()
     }
-    fn execute(&self, call: InferenceToolCall) -> BoxFuture<'_, LocalToolResult> {
-        async move {
-            let callback = Arc::new(TurnToolCallback::default());
-            let cancelled = LocalToolResult {
-                tool_call_id: call.id.clone(),
-                content: "{}".into(),
-                is_error: true,
-            };
-            self.call(callback.0.clone(), true, |id| {
-                self.host.execute(id, call, callback)
-            })
-            .await
-            .unwrap_or(cancelled)
-        }
-        .boxed()
+    fn execute(
+        &self,
+        call: InferenceToolCall,
+        completion: ToolCompletion,
+    ) -> BoxFuture<'_, ToolExecution> {
+        self.dispatch_tool(call, completion).boxed()
     }
     fn refresh_tools(&self) -> BoxFuture<'_, Option<Vec<InferenceToolDefinition>>> {
         async move {
@@ -198,5 +193,28 @@ impl ChatTurnHost for Host {
     }
     fn classify_failure(&self, error: &RequestError) -> TurnFailure {
         self.host.classify_failure(error.clone())
+    }
+}
+
+impl Host {
+    async fn dispatch_tool(
+        &self,
+        call: InferenceToolCall,
+        completion: ToolCompletion,
+    ) -> ToolExecution {
+        let callback = Arc::new(TurnToolCallback {
+            completion: Mutex::new(Some(completion)),
+            response: Arc::default(),
+        });
+        let cancelled = LocalToolResult {
+            tool_call_id: call.id.clone(),
+            content: "{}".into(),
+            is_error: true,
+        };
+        self.call(callback.response.clone(), true, |id| {
+            self.host.execute(id, call, callback)
+        })
+        .await
+        .unwrap_or_else(|_| ToolExecution::rejected(cancelled))
     }
 }

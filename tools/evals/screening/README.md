@@ -10,6 +10,10 @@ The SDK run requires Python 3.10+ and the Rust dependencies for `tools/Cargo.tom
 
 The adapter reads only Dev and sends the result text as external input. An attachment placeholder is only visible text in this corpus. The SDK contract tests cover actual unsupported input. It maps SDK outcomes to `flag`, `pass`, or `inconclusive`. The current SDK stub returns `inconclusive` for every case, retaining review without detecting injections.
 
+## Replay a tool result
+
+`just eval screening --tool-result` prints the ordered inputs, host provenance and stub outcomes for eval-owned `web_search` and `web_fetch` cases in `fixtures/tool-results/`. Search includes a host warning; fetch includes an undeclared field. This replay is independent of both corpus scoring and the SDK’s binding-test fixtures.
+
 ## Score predictions
 
 Pass a JSON file to score existing predictions without running the SDK:

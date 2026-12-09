@@ -18,11 +18,7 @@ impl ChatTurnOperation {
         host: Box<dyn TurnHost>,
     ) -> Arc<Self> {
         let host = host::Host::new(host);
-        Arc::new(Self {
-            turn: ChatTurn::new(input, router, host.clone()),
-            host,
-            started: AtomicBool::new(false),
-        })
+        Self::from_host(input, router, host, None)
     }
 
     /// Starts once; a concurrent second call cannot cancel the active turn.
@@ -79,5 +75,20 @@ pub struct InlineTurnOperation(pub(super) Arc<InlineTurnTools>);
 impl InlineTurnOperation {
     pub async fn execute(&self, call: InferenceToolCall) -> LocalToolResult {
         self.0.execute(call).await
+    }
+}
+
+impl ChatTurnOperation {
+    pub(super) fn from_host(
+        input: ChatTurnInput,
+        router: Arc<ModelRouter>,
+        host: Arc<host::Host>,
+        recorder: Option<crate::screening::AssessmentRecorder>,
+    ) -> Arc<Self> {
+        Arc::new(Self {
+            turn: ChatTurn::with_recorder(input, router, host.clone(), recorder),
+            host,
+            started: AtomicBool::new(false),
+        })
     }
 }

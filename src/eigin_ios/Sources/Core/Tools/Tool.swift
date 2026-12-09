@@ -1,3 +1,4 @@
+import EiginSDK
 import Foundation
 
 /// Controls how the chat loop handles a tool's execution.
@@ -29,11 +30,17 @@ protocol Tool: Sendable {
     /// Optional disclosure for the permission sheet, built from the call args.
     /// Default `nil` keeps the generic "wants to use {tool}" prompt.
     func disclosure(for toolCall: ToolCall) -> ToolDisclosure?
+    /// Provenance for this invocation, including an optional origin for all implementation errors.
+    func screeningPolicy(for call: ToolCall) -> EiginSDK.Experimental.Agent.ResultPolicy?
     func definition() -> ToolDefinition
     @MainActor func execute(_ toolCall: ToolCall, agent: Agent) async -> ToolResult
 }
 
 extension Tool {
+    func screeningPolicy(for call: ToolCall) -> EiginSDK.Experimental.Agent.ResultPolicy? {
+        nil
+    }
+
     var isSmallContext: Bool {
         get { false }
         set {}

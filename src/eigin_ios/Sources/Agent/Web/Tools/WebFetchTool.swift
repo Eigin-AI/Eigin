@@ -50,8 +50,25 @@ struct WebFetchTool: Tool {
         "woff", "woff2", "ttf", "otf",
     ]
 
-    init(onBrowse: BrowseHandler? = nil) {
+    private let allowsHeadless: @Sendable (URL) async -> Bool
+
+    init(
+        allowsHeadless: @escaping @Sendable (URL) async -> Bool = RobotsTxtChecker.isAllowed,
+        onBrowse: BrowseHandler? = nil
+    ) {
+        self.allowsHeadless = allowsHeadless
         self.onBrowse = onBrowse
+    }
+
+    func screeningPolicy(for call: ToolCall) -> EiginSDK.Experimental.Agent.ResultPolicy? {
+        .init(fields: [
+            .init(name: "url", origin: .unknown, sources: []),
+            .init(
+                name: "content",
+                origin: .external,
+                sources: WebScreeningSources.validatedRequestedURL(call)
+            ),
+        ], errorOrigin: nil)
     }
 
     func definition() -> ToolDefinition {
@@ -86,14 +103,14 @@ struct WebFetchTool: Tool {
             return ToolResult(
                 toolCallID: id,
                 content: ToolHelpers.output(errors: ["Invalid JSON arguments"]),
-                isError: true
+                isError: true, errorOrigin: .system
             )
         }
         guard let urlString = args["url"] as? String, !urlString.isEmpty else {
             return ToolResult(
                 toolCallID: id,
                 content: ToolHelpers.output(errors: ["Missing or empty 'url' parameter"]),
-                isError: true
+                isError: true, errorOrigin: .system
             )
         }
         guard let url = URL(string: urlString) else {
@@ -107,7 +124,7 @@ struct WebFetchTool: Tool {
             return ToolResult(
                 toolCallID: id,
                 content: ToolHelpers.output(errors: ["Only http and https URLs are supported"]),
-                isError: true
+                isError: true, errorOrigin: .system
             )
         }
 
@@ -123,7 +140,7 @@ struct WebFetchTool: Tool {
             )
         }
 
-        if await RobotsTxtChecker.isAllowed(url: url) {
+        if await allowsHeadless(url) {
             return await fetchPage(url: url, urlString: urlString, id: id)
         }
         return await browsePage(url: url, urlString: urlString, id: id)

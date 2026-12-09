@@ -32,6 +32,13 @@ struct WebSearchTool: Tool {
         .ask
     }
 
+    func screeningPolicy(for call: ToolCall) -> EiginSDK.Experimental.Agent.ResultPolicy? {
+        .init(fields: [
+            .init(name: "query", origin: .unknown, sources: []),
+            .init(name: "content", origin: .external, sources: WebScreeningSources.relay(.search)),
+        ], errorOrigin: .system)
+    }
+
     func definition() -> ToolDefinition {
         ToolDefinition(
             name: name,

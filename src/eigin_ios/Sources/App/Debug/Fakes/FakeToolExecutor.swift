@@ -23,17 +23,17 @@ final class FakeToolExecutor: ToolExecutor, @unchecked Sendable {
         }
     }
 
-    @MainActor func execute(_ toolCall: ToolCall, agent: Agent) async -> ToolResult {
+    @MainActor func dispatch(_ toolCall: ToolCall, agent: Agent) async -> ToolDispatchResult {
         let result = lock.withLock {
             _calls.append(toolCall)
             return _results[toolCall.id]
         }
 
-        return result ?? ToolResult(
+        return .completed(result ?? .init(
             toolCallID: toolCall.id,
             content: "{\"result\":\"OK\"}",
             isError: false
-        )
+        ))
     }
 }
 #endif

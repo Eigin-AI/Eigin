@@ -68,3 +68,6 @@ pub mod prompts;
 
 /// OAuth authorization-code flow and reusable PKCE steps.
 pub mod oauth;
+
+/// Host declarations and prepared parts for tool-result screening.
+pub mod screening;

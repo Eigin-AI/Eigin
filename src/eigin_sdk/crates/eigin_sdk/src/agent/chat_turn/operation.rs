@@ -23,6 +23,7 @@ pub struct ChatTurn {
     pub(super) input: ChatTurnInput,
     pub(super) router: Arc<ModelRouter>,
     pub(super) host: Arc<dyn ChatTurnHost>,
+    pub(super) recorder: Option<crate::screening::AssessmentRecorder>,
     pub(super) progression: AgentTurn,
     pub(super) state: Mutex<State>,
     pub(super) started: AtomicBool,
@@ -36,6 +37,15 @@ impl ChatTurn {
         input: ChatTurnInput,
         router: Arc<ModelRouter>,
         host: Arc<dyn ChatTurnHost>,
+    ) -> Arc<Self> {
+        Self::with_recorder(input, router, host, None)
+    }
+
+    pub(super) fn with_recorder(
+        input: ChatTurnInput,
+        router: Arc<ModelRouter>,
+        host: Arc<dyn ChatTurnHost>,
+        recorder: Option<crate::screening::AssessmentRecorder>,
     ) -> Arc<Self> {
         let (sender, receiver) = oneshot::channel();
         Arc::new(Self {
@@ -51,6 +61,7 @@ impl ChatTurn {
             input,
             router,
             host,
+            recorder,
             progression: AgentTurn::new(),
             started: AtomicBool::new(false),
             sender: Mutex::new(Some(sender)),

@@ -12,13 +12,13 @@ extension ChatTurnPresentationTests {
     private final class HookToolExecutor: ToolExecutor, @unchecked Sendable {
         var onExecute: (@MainActor () -> Void)?
 
-        @MainActor func execute(_ toolCall: ToolCall, agent: Agent) async -> ToolResult {
+        @MainActor func dispatch(_ toolCall: ToolCall, agent: Agent) async -> ToolDispatchResult {
             onExecute?()
-            return ToolResult(
+            return .completed(.init(
                 toolCallID: toolCall.id,
                 content: "{\"result\":\"OK\"}",
                 isError: false
-            )
+            ))
         }
     }
 
@@ -211,10 +211,51 @@ extension ChatTurnPresentationTests {
         )
         let executor = FakeToolExecutor()
         execution.onChatGrant = { _ in withUnsafeCurrentTask { $0?.cancel() } }
-        let task = Task { await execution.execute(call, agent: agent, executor: executor) { _ in
-            .allowForChat
-        } }
-        #expect(await task.value.isError)
+        let task = Task {
+            await execution.executeRegistered(call, agent: agent, executor: executor) { _ in
+                .allowForChat
+            }
+        }
+        let cancelled = await task.value
+        #expect(cancelled.result.isError)
+        #expect(cancelled.result.content.utf8.elementsEqual(ToolResult.interruptedContent.utf8))
+        guard case .rejected = cancelled
+        else { Issue.record("Cancelled invocation was assessed"); return }
+        #expect(executor.calls.isEmpty)
+    }
+
+    @Test @MainActor func cancellationBeforeInlineExecutorPreservesContentAcrossBridge(
+    ) async throws {
+        let (agent, provider, container) = try makeTestContext()
+        defer { withExtendedLifetime(container) {} }
+        provider.baseURL = "local://test"
+        let service = FakeChatService()
+        let executor = FakeToolExecutor()
+        let call = ToolCall(
+            id: "cancel-before-executor", type: "function",
+            function: .init(name: "read_core", arguments: "{}")
+        )
+        service.enqueueInlineToolCalls([call])
+        service.enqueueEventStream([.contentDelta("Done"), .finished(.stop)])
+        let loop = ChatTurnPresentation(permissionPolicy: AgentPermissionPolicy(
+            builtInGrants: ["read_core": .ask], discoveredGrants: [:], chatGrants: [],
+            canPromptUser: true
+        ))
+        loop.onChatGrant = { [weak loop] _ in loop?.toolExecution.stop() }
+        let task = Task { @MainActor in
+            try await ChatTurnHost.run(
+                presenting: loop,
+                messages: [ChatMessage(role: "user", content: "Read")],
+                tools: toolDefinitions, agent: agent, provider: provider,
+                chatService: service, toolExecutor: executor
+            )
+        }
+        defer { task.cancel() }
+        let token = try await nextPrompt(in: loop)
+        loop.resolvePermission(.allowForChat, requestID: token)
+        let output = try await task.value
+        let result = try #require(output.first { $0.toolCallID == call.id })
+        #expect(result.content?.utf8.elementsEqual(ToolResult.interruptedContent.utf8) == true)
         #expect(executor.calls.isEmpty)
     }
 

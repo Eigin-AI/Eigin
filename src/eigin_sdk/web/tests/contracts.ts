@@ -2,6 +2,9 @@ import { htmlToMarkdown, initialize, truncateMarkdown } from "../src";
 import { diagnostics } from "./diagnostics";
 import { knowledgeWorkspaceContract } from "./knowledge";
 import {
+  prepareToolScreening,
+  relayScreeningSource,
+  ToolPartOrigin,
   BindingTestError,
   InferenceEvent,
   performanceEventsFixture,
@@ -27,6 +30,33 @@ async function rejection(operation: Promise<unknown>): Promise<unknown> {
 
 export const contracts = {
   knowledgeWorkspaceContract,
+  screening(content: string) {
+    const parts = prepareToolScreening(
+      "fixture",
+      { toolCallId: "search", content, isError: false },
+      {
+        errorOrigin: undefined,
+        fields: [
+          {
+            name: "query",
+            origin: ToolPartOrigin.Unknown,
+            sources: [],
+          },
+          {
+            name: "content",
+            origin: ToolPartOrigin.External,
+            sources: [relayScreeningSource("search")],
+          },
+        ],
+      },
+    );
+    return parts.map(({ id, text, origin, sources }) => ({
+      id,
+      text,
+      origin: ToolPartOrigin[origin],
+      sources,
+    }));
+  },
   async markdownConversion() {
     await initialize();
     const html = '<p><a href="/guide">Guide</a></p><p>More words here</p>';

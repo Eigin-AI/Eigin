@@ -4,3 +4,7 @@ version = "0.1.0"
 license-file = "../../../../LICENSE"
 edition = "2024"
 publish = false
+
+[dependencies]
+serde = { version = "1", features = ["derive"] }
+serde_json = { version = "1", features = ["raw_value"] }

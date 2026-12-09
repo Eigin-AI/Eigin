@@ -51,3 +51,5 @@ Keep output-to-app identity mapping scoped to the turn. The Apple wrapper handle
 A turn allows 40 requests and one shared recovery attempt for empty replies or recoverable cloud interruptions. Local inline tools return results to the same native generation.
 
 Rust consumers use `agent::chat_turn::ChatTurn` directly. Lower-level `Agent.Round`, `Turn`, and `Output` remain available for custom orchestration.
+
+Completed tool results pass through [prompt screening](prompt-screening.md) before transcript admission.

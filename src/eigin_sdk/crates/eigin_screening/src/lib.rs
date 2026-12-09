@@ -20,6 +20,9 @@ mod screen;
 mod types;
 
 pub use assessment::Assessment;
-pub use part::{Candidate, Identity, Input, Origin, Part, Provenance};
+pub use part::{Candidate, Identity, Input, Origin, Part, Provenance, relay_source};
 pub use screen::{policy_skip, screen, screen_part};
 pub use types::{Check, CheckState, Coverage, Finding, InvalidSpan, Outcome, StopReason};
+
+/// Prepare completed tool output using the dispatched host tool's declaration.
+pub mod tool_result;
