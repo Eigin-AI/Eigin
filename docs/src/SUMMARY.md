@@ -30,6 +30,7 @@
 - [Overview](./sdk/README.md)
 - [Getting started](./sdk/getting-started.md)
 - [Turn progression](sdk/turn-progression.md)
+- [Prompt screening](sdk/prompt-screening.md)
 - [Outgoing conversation preparation](./sdk/conversation-preparation.md)
 - [Model catalog](./sdk/model-catalog.md)
 - [Prompt catalog](sdk/prompt-catalog.md)

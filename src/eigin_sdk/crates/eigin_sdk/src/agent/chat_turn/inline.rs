@@ -32,7 +32,7 @@ impl InlineTurnTools {
         if !self.accepts(&turn.state.lock().unwrap()) {
             return rejected();
         }
-        let result = turn.host.execute(call.clone()).await;
+        let result = turn.execute_result(call.clone()).await;
         let entries = {
             let state = turn.state.lock().unwrap();
             if !self.accepts(&state) {

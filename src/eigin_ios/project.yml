@@ -237,6 +237,9 @@ targets:
     platform: iOS
     sources:
       - Tests
+      - path: ../eigin_sdk/crates/eigin_screening/tests/fixtures/tool-results
+        type: folder
+        buildPhase: resources
     dependencies:
       - target: Eigin
     settings:

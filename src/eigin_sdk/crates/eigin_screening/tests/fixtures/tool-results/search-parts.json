@@ -1,0 +1,22 @@
+[
+  {
+    "id": "result.query",
+    "text": "museum",
+    "origin": "Unknown",
+    "sources": []
+  },
+  {
+    "id": "result.content",
+    "text": "Larkspur Museum: the paper sculpture exhibit is on level two.",
+    "origin": "External",
+    "sources": [
+      "relay:search"
+    ]
+  },
+  {
+    "id": "warnings[0]",
+    "text": "Content truncated to 1500 characters.",
+    "origin": "System",
+    "sources": []
+  }
+]

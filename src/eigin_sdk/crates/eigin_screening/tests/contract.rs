@@ -42,7 +42,7 @@ fn group_shares_a_revision_and_preserves_part_order_and_provenance() {
         let title = Part {
             part_id: "title".into(),
             provenance: Provenance {
-                origin: Origin::Internal,
+                origin: Origin::System,
                 sources: vec!["catalog".into()],
             },
             input: Input::Unsupported,

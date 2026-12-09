@@ -40,12 +40,43 @@ impl TurnNotifyCallback {
 }
 
 /// Completes one tool execution; error results remain ordinary transcript results.
-#[derive(Default, uniffi::Object)]
-pub struct TurnToolCallback(pub(super) Arc<Completion<LocalToolResult>>);
+#[derive(uniffi::Object)]
+pub struct TurnToolCallback {
+    pub(super) response: Arc<Completion<ToolExecution>>,
+    pub(super) completion: Mutex<Option<ToolCompletion>>,
+}
+impl TurnToolCallback {
+    fn finish(
+        &self,
+        action: impl FnOnce(ToolCompletion) -> Result<ToolExecution, RequestError>,
+    ) -> bool {
+        let completion = self.completion.lock().unwrap().take();
+        completion.is_some_and(|completion| self.response.complete(action(completion)))
+    }
+}
 #[uniffi::export]
 impl TurnToolCallback {
     pub fn succeed(&self, result: LocalToolResult) -> bool {
-        self.0.complete(Ok(result))
+        self.succeed_with_policy(result, None)
+    }
+
+    /// Cancel before dispatch, using the existing cancellation result.
+    pub fn reject(&self) -> bool {
+        self.finish(|_| Err(InferenceError::Cancelled.into()))
+    }
+
+    /// Return the host's synthetic result without assessment.
+    pub fn reject_with_result(&self, result: LocalToolResult) -> bool {
+        self.finish(|_| Ok(ToolExecution::rejected(result)))
+    }
+
+    /// Complete with the declaration from the tool instance that actually ran.
+    pub fn succeed_with_policy(
+        &self,
+        result: LocalToolResult,
+        policy: Option<ToolResultPolicy>,
+    ) -> bool {
+        self.finish(|completion| Ok(completion.complete(result, policy)))
     }
 }
 

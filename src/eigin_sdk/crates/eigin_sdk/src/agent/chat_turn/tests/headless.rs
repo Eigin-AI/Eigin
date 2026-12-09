@@ -11,8 +11,12 @@ impl ChatTurnHost for HeadlessHost {
         self.0.prepare(context, inline)
     }
 
-    fn execute(&self, call: InferenceToolCall) -> BoxFuture<'_, LocalToolResult> {
-        self.0.execute(call)
+    fn execute(
+        &self,
+        call: InferenceToolCall,
+        completion: ToolCompletion,
+    ) -> BoxFuture<'_, ToolExecution> {
+        self.0.execute(call, completion)
     }
 
     fn refresh_tools(&self) -> BoxFuture<'_, Option<Vec<InferenceToolDefinition>>> {
@@ -29,7 +33,7 @@ impl ChatTurnHost for HeadlessHost {
 }
 
 #[test]
-fn headless_turn_runs_tools_and_finishes_without_presentation_or_observation() {
+fn headless_turn_runs_tools_and_finishes_without_presentation() {
     block_on(async {
         let host = Arc::new(HeadlessHost(Host::default()));
         host.0.scripts.lock().unwrap().extend([

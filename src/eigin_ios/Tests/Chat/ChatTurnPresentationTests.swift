@@ -43,9 +43,9 @@ struct ChatTurnPresentationTests {
             self.registry = registry
         }
 
-        @MainActor func execute(_ call: ToolCall, agent: Agent) async -> ToolResult {
+        @MainActor func dispatch(_ call: ToolCall, agent: Agent) async -> ToolDispatchResult {
             calls.append(call.id)
-            return await registry.execute(call, agent: agent)
+            return await registry.dispatch(call, agent: agent)
         }
     }
 
@@ -214,8 +214,8 @@ struct SuspendedOptionsExecutor: ToolExecutor {
         .interactive
     }
 
-    @MainActor func execute(_ toolCall: ToolCall, agent: Agent) async -> ToolResult {
+    @MainActor func dispatch(_ toolCall: ToolCall, agent: Agent) async -> ToolDispatchResult {
         await executeOptions(toolCall)
-        return ToolResult(toolCallID: toolCall.id, content: "Dismissed", isError: false)
+        return .completed(.init(toolCallID: toolCall.id, content: "Dismissed", isError: false))
     }
 }

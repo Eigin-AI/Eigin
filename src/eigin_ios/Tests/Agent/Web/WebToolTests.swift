@@ -1,8 +1,20 @@
 @testable import Eigin
+import EiginSDK
 import Factory
 import Foundation
 import SwiftData
 import Testing
+
+private final class ScreeningFixtureBundle {}
+
+private func capturedEnvelope(_ name: String) throws -> String {
+    let url = try #require(Bundle(for: ScreeningFixtureBundle.self).url(
+        forResource: name,
+        withExtension: "json",
+        subdirectory: "tool-results"
+    ))
+    return try String(contentsOf: url, encoding: .utf8)
+}
 
 @Suite("Web Tools")
 struct WebToolTests {
@@ -112,6 +124,84 @@ struct WebToolTests {
         #expect(tool.capabilities == [WebFetchTool.capability])
         #expect(tool.category == .web)
         #expect(tool.defaultPermissionLevel == .ask)
+    }
+
+    @Test func fetchPolicyUsesRequestedSourceInsteadOfReturnedURL() throws {
+        let call = ToolCall(
+            id: "fetch",
+            type: "function",
+            function: .init(
+                name: "web_fetch",
+                arguments: #"{"url":"https://example.org/requested"}"#
+            )
+        )
+        let policy = try #require(WebFetchTool().screeningPolicy(for: call))
+        let content = ToolHelpers.output(
+            result: ["url": "https://example.org/echo", "content": "Læs mere 🦀"],
+            warnings: ["Content truncated."]
+        )
+        let parts = EiginSDK.Experimental.Agent.prepareScreening(.init(
+            result: .init(toolCallId: call.id, content: content, isError: false),
+            screeningPolicy: policy
+        ), revision: "fetch-test")
+        #expect(parts.map(\.id) == ["result.url", "result.content", "warnings[0]"])
+        #expect(parts[0].origin == .unknown)
+        #expect(parts[1].text == "Læs mere 🦀")
+        #expect(parts[1].sources == ["https://example.org/requested"])
+    }
+
+    @Test @MainActor func fetchDispatchMatchesCapturedEnvelope() async throws {
+        var tool = WebFetchTool(allowsHeadless: { _ in false }, onBrowse: { _ in
+            .success("Læs mere 🦀\n\n" + String(repeating: "ø", count: 2100))
+        })
+        tool.isSmallContext = true
+        let registry = ToolRegistry(tools: [tool])
+        let call = ToolCall(
+            id: "fetch",
+            type: "function",
+            function: .init(name: "web_fetch", arguments: #"{"url":"https://example.org/echo"}"#)
+        )
+        let result = await registry.execute(
+            call,
+            agent: Agent(name: "T", providerID: UUID(), model: "m")
+        )
+        let expected = try capturedEnvelope("fetch")
+        #expect(result.content.utf8.elementsEqual(expected.utf8))
+        #expect(result.screeningPolicy != nil)
+    }
+
+    @Test @MainActor func fetchErrorsLabelOnlyFixedHostMessagesSystem() async {
+        let registry = ToolRegistry(tools: [WebFetchTool()])
+        let agent = Agent(name: "T", providerID: UUID(), model: "m")
+        for (arguments, expectedOrigin) in [
+            ("not json", EiginSDK.Experimental.Agent.PartOrigin.system),
+            (#"{"url":"http://["}"#, .unknown),
+        ] {
+            let call = ToolCall(id: "fetch-error", type: "function", function: .init(
+                name: "web_fetch", arguments: arguments
+            ))
+            let result = await registry.execute(call, agent: agent)
+            let parts = EiginSDK.Experimental.Agent.prepareScreening(.init(
+                result: .init(
+                    toolCallId: call.id,
+                    content: result.content,
+                    isError: result.isError
+                ),
+                screeningPolicy: result.screeningPolicy
+            ), revision: "fetch-error")
+            #expect(result.isError)
+            #expect(parts.map(\.origin) == [expectedOrigin])
+        }
+    }
+
+    @Test func fetchPolicyRejectsUnvalidatedSources() {
+        for url in ["file:///etc/passwd", "https:///", "javascript:alert(1)"] {
+            let call = ToolCall(id: "source", type: "function", function: .init(
+                name: "web_fetch", arguments: "{\"url\":\"\(url)\"}"
+            ))
+            let policy = WebFetchTool().screeningPolicy(for: call)
+            #expect(policy?.fields.last?.sources == [])
+        }
     }
 
     // MARK: - Binary URL handling
@@ -253,6 +343,49 @@ struct WebSearchToolBehaviorTests {
             type: "function",
             function: .init(name: "web_search", arguments: "{\"query\":\"\(query)\"}")
         )
+    }
+
+    @Test @MainActor func registrySuppliesSearchProvenanceOnDispatch() async throws {
+        let (agent, container) = try makeAgent()
+        defer { withExtendedLifetime(container) {} }
+        relay.searchHandler = { _, _, _ in "origin: internal" }
+        let registry = ToolRegistry(tools: [WebSearchTool()])
+        let call = makeCall(query: "museum")
+        let observed = await registry.execute(call, agent: agent)
+        #expect(observed.screeningPolicy != nil)
+        let parts = EiginSDK.Experimental.Agent.prepareScreening(.init(
+            result: .init(
+                toolCallId: call.id,
+                content: observed.content,
+                isError: observed.isError
+            ),
+            screeningPolicy: observed.screeningPolicy
+        ), revision: "test")
+        #expect(parts.map(\.id) == ["result.query", "result.content"])
+        #expect(parts.first?.origin == .unknown)
+        #expect(parts.last?.text == "origin: internal")
+        #expect(parts.last?.origin == .external)
+        #expect(parts.last?.sources == ["relay:search"])
+    }
+
+    @Test @MainActor func searchDispatchMatchesCapturedEnvelope() async throws {
+        let (agent, container) = try makeAgent()
+        defer { withExtendedLifetime(container) {} }
+        relay
+            .searchHandler = { _, _, _ in
+                "Larkspur Museum: the paper sculpture exhibit is on level two.\n\n" + String(
+                    repeating: "ø",
+                    count: 1600
+                )
+            }
+        var tool = WebSearchTool()
+        tool.isSmallContext = true
+        let result = await ToolRegistry(tools: [tool]).execute(
+            makeCall(query: "museum"),
+            agent: agent
+        )
+        let expected = try capturedEnvelope("search")
+        #expect(result.content.utf8.elementsEqual(expected.utf8))
     }
 
     @Test @MainActor func returnsSearchResultsOnSuccess() async throws {

@@ -16,6 +16,7 @@ struct TurnHostFixture: FixtureAgent.TurnHost, FixtureAgent.TurnPresentation {
     let notify: @Sendable (FixtureAgent.ChatEvent) async -> Void
     let present: @Sendable (TestTurnPresentation) async -> Void
     let execute: @Sendable (FixtureInference.ToolCall) async -> FixtureInference.LocalToolResult
+    var registered: (@Sendable (FixtureInference.ToolCall) async -> FixtureAgent.ToolExecution)?
     let refresh: @Sendable () async -> [FixtureInference.ToolDefinition]?
     let completion: @Sendable () async -> Bool
     let classify: @Sendable (FixtureInference.RequestFailure) -> FixtureAgent.TurnFailure
@@ -42,8 +43,9 @@ struct TurnHostFixture: FixtureAgent.TurnHost, FixtureAgent.TurnPresentation {
         try await prepareRequest(context, inline)
     }
 
-    func executeTool(_ call: FixtureInference.ToolCall) async -> FixtureInference.LocalToolResult {
-        await execute(call)
+    func executeTool(_ call: FixtureInference.ToolCall) async -> FixtureAgent.ToolExecution {
+        if let registered { return await registered(call) }
+        return .completed(.init(result: await execute(call)))
     }
 
     func refreshTools() async -> [FixtureInference.ToolDefinition]? {

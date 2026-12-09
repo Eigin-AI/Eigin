@@ -99,8 +99,8 @@ private struct HeadlessHost: Agent.TurnHost {
             : [.contentDelta(text: "answer"), .finished(reason: .stop)])
     }
 
-    func executeTool(_ call: Inference.ToolCall) async -> Inference.LocalToolResult {
-        .init(toolCallId: call.id, content: "result", isError: false)
+    func executeTool(_ call: Inference.ToolCall) async -> Agent.ToolExecution {
+        .completed(.init(result: .init(toolCallId: call.id, content: "result", isError: false)))
     }
 
     func refreshTools() async -> [Inference.ToolDefinition]? {

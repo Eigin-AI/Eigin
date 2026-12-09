@@ -116,8 +116,17 @@ final class NativeToolExecution {
 
     /// Returns the native result or a policy, cancellation, or timeout error for this call.
     func execute(
-        _ call: ToolCall, agent: Agent, executor: ToolExecutor, approval: Approval? = nil
+        _ call: ToolCall, agent: Agent, executor: ToolExecutor,
+        approval: Approval? = nil
     ) async -> ToolResult {
+        await executeRegistered(call, agent: agent, executor: executor, approval: approval).result
+    }
+
+    /// Preserves the dispatch boundary so synthetic returns bypass result assessment.
+    func executeRegistered(
+        _ call: ToolCall, agent: Agent, executor: ToolExecutor,
+        approval: Approval? = nil
+    ) async -> ToolDispatchResult {
         activeCalls += 1
         defer { activeCalls -= 1 }
         let permission = permissionPolicy.permissionLevel(for: call.function.name)
@@ -169,35 +178,22 @@ final class NativeToolExecution {
                 },
                 execute: { [self] in
                     guard !shouldStop, !Task.isCancelled, !cancelled.withLock({ $0 }) else {
-                        return ToolResult(
+                        return ToolDispatchResult.rejected(.init(
                             toolCallID: call.id,
                             content: ToolResult.interruptedContent,
                             isError: true
-                        )
+                        ))
                     }
-                    return await executor.execute(call, agent: agent)
+                    return await executor.dispatch(call, agent: agent)
                 }
             )
         } onCancel: {
             cancelled.withLock { $0 = true }
         }
-        let result: ToolResult = switch outcome {
-        case .executed(let value): value
-        case .denied(let reason):
-            ToolResult(
-                toolCallID: eventID,
-                content: ToolHelpers.output(errors: [ToolRunnerSDKConversion.error(reason)]),
-                isError: true
-            )
-        case .timedOut(let seconds):
-            ToolResult(
-                toolCallID: eventID,
-                content: ToolHelpers.output(errors: ["Tool timed out after \(seconds)s"]),
-                isError: true
-            )
-        }
+        let execution = Self.result(from: outcome, callID: eventID)
+        let result = execution.result
 
-        guard !Task.isCancelled, !shouldStop else { return result }
+        guard !Task.isCancelled, !shouldStop else { return execution }
         AppLogger.debug(
             "Tool \(public: toolName) result: isError=\(public: result.isError), content=\(private: result.content.prefix(100))",
             category: .chat
@@ -211,6 +207,27 @@ final class NativeToolExecution {
             updateToolEvent(id: eventID, status: .completed)
         }
 
-        return result
+        return execution
+    }
+
+    private static func result(
+        from outcome: EiginSDK.Experimental.Agent.CallOutcome<ToolDispatchResult>,
+        callID: String
+    ) -> ToolDispatchResult {
+        switch outcome {
+        case .executed(let value): value
+        case .denied(let reason):
+            .rejected(.init(
+                toolCallID: callID,
+                content: ToolHelpers.output(errors: [ToolRunnerSDKConversion.error(reason)]),
+                isError: true
+            ))
+        case .timedOut(let seconds):
+            .rejected(.init(
+                toolCallID: callID,
+                content: ToolHelpers.output(errors: ["Tool timed out after \(seconds)s"]),
+                isError: true
+            ))
+        }
     }
 }

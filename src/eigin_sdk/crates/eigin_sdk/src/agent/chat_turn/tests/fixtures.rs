@@ -26,6 +26,7 @@ pub(super) struct Host {
     pub(super) inline: Mutex<Vec<Arc<InlineTurnTools>>>,
     pub(super) refreshes: AtomicUsize,
     pub(super) local: AtomicBool,
+    pub(super) search_result: AtomicBool,
     pub(super) terminate: AtomicBool,
     pub(super) next_wait: Mutex<Option<oneshot::Receiver<()>>>,
     pub(super) prepare_wait: Mutex<Option<oneshot::Receiver<()>>>,
@@ -92,18 +93,46 @@ impl ChatTurnHost for Host {
         }
         .boxed()
     }
-    fn execute(&self, call: InferenceToolCall) -> BoxFuture<'_, LocalToolResult> {
+    fn execute(
+        &self,
+        call: InferenceToolCall,
+        completion: ToolCompletion,
+    ) -> BoxFuture<'_, ToolExecution> {
         async move {
             self.executed.lock().unwrap().push(call.clone());
             let wait = self.waits.lock().unwrap().remove(&call.id);
             if let Some(wait) = wait {
                 let _ = wait.await;
             }
-            LocalToolResult {
+            let mut result = LocalToolResult {
                 tool_call_id: call.id,
                 content: "result".into(),
                 is_error: false,
+            };
+            if !self.search_result.load(Ordering::SeqCst) {
+                return completion.complete(result, None);
             }
+            result.content = SEARCH.into();
+            use crate::screening::{ToolPartOrigin::*, ToolResultPolicy, ToolScreeningField};
+            let fields = [("query", Unknown), ("content", External)]
+                .into_iter()
+                .map(|(key, origin)| ToolScreeningField {
+                    name: key.into(),
+                    origin,
+                    sources: if key == "content" {
+                        vec![eigin_screening::relay_source("search")]
+                    } else {
+                        vec![]
+                    },
+                })
+                .collect();
+            completion.complete(
+                result,
+                Some(ToolResultPolicy {
+                    fields,
+                    error_origin: None,
+                }),
+            )
         }
         .boxed()
     }
@@ -225,7 +254,21 @@ pub(super) fn batch(ids: &[&str]) -> Script {
     Script::events(events)
 }
 pub(super) fn operation(host: Arc<dyn ChatTurnHost>) -> Arc<ChatTurn> {
-    ChatTurn::new(
+    configured_turn(host, None)
+}
+
+pub(super) fn recording_turn(
+    host: Arc<dyn ChatTurnHost>,
+) -> (Arc<ChatTurn>, crate::screening::AssessmentRecorder) {
+    let recorder = crate::screening::AssessmentRecorder::default();
+    (configured_turn(host, Some(recorder.clone())), recorder)
+}
+
+fn configured_turn(
+    host: Arc<dyn ChatTurnHost>,
+    recorder: Option<crate::screening::AssessmentRecorder>,
+) -> Arc<ChatTurn> {
+    ChatTurn::with_recorder(
         ChatTurnInput {
             messages: vec![],
             tools: None,
@@ -236,6 +279,7 @@ pub(super) fn operation(host: Arc<dyn ChatTurnHost>) -> Arc<ChatTurn> {
         },
         ModelRouter::new(),
         host,
+        recorder,
     )
 }
 
@@ -262,3 +306,8 @@ pub(crate) fn dispatch(events: Vec<InferenceEvent>) -> (bool, Vec<InferenceToolC
     let calls = host.executed.lock().unwrap().clone();
     (completed, calls)
 }
+
+pub(super) const SEARCH: &str = include_str!(concat!(
+    env!("CARGO_MANIFEST_DIR"),
+    "/../eigin_screening/tests/fixtures/tool-results/search.json"
+));

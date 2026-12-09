@@ -65,19 +65,28 @@ final class ChatTurnHost: EiginSDK.Experimental.Agent.TurnHost {
         ChatTurnErrorConversion.failure(errors.restore(error))
     }
 
-    func executeTool(_ call: EiginSDK.Experimental.Inference.ToolCall) async -> EiginSDK
-        .Experimental.Inference.LocalToolResult
+    func executeTool(_ call: EiginSDK.Experimental.Inference.ToolCall) async -> SDK
+        .ToolExecution
     {
-        let result = await toolExecution.execute(
+        let execution = await toolExecution.executeRegistered(
             InferenceSDKConversion.call(call),
             agent: request.agent,
-            executor: executor, approval: presentation?.active?.requestPermission
+            executor: executor,
+            approval: presentation?.active?.requestPermission
         )
-        return .init(
+        let result = execution.result
+        let native = EiginSDK.Experimental.Inference.LocalToolResult(
             toolCallId: result.toolCallID,
             content: result.content,
             isError: result.isError
         )
+        switch execution {
+        case .completed: return .completed(.init(
+                result: native,
+                screeningPolicy: result.screeningPolicy
+            ))
+        case .rejected: return .rejected(native)
+        }
     }
 
     func refreshTools() async -> [EiginSDK.Experimental.Inference.ToolDefinition]? {

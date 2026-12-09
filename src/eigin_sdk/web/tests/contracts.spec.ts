@@ -1,4 +1,4 @@
-import { test } from "@playwright/test";
+import { expect, test } from "@playwright/test";
 
 test.beforeEach(async ({ page }) => {
   test.setTimeout(15_000);
@@ -64,4 +64,30 @@ test("Markdown conversion and truncation run in browser WASM", async ({
   page,
 }) => {
   await page.evaluate(() => window.contracts.markdownConversion());
+});
+
+test("search parts keep their host provenance", async ({ page }) => {
+  const { readFile } = await import("node:fs/promises");
+  const fixture = await readFile(
+    new URL(
+      "../../crates/eigin_screening/tests/fixtures/tool-results/search.json",
+      import.meta.url,
+    ),
+    "utf8",
+  );
+  const expected = JSON.parse(
+    await readFile(
+      new URL(
+        "../../crates/eigin_screening/tests/fixtures/tool-results/search-parts.json",
+        import.meta.url,
+      ),
+      "utf8",
+    ),
+  );
+  expect(
+    await page.evaluate(
+      (content) => window.contracts.screening(content),
+      fixture,
+    ),
+  ).toEqual(expected);
 });

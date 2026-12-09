@@ -503,6 +503,10 @@ version = "0.1.0"
 [[package]]
 name = "eigin_screening"
 version = "0.1.0"
+dependencies = [
+ "serde",
+ "serde_json",
+]
 
 [[package]]
 name = "eigin_sdk"
@@ -512,6 +516,7 @@ dependencies = [
  "chrono",
  "ego-tree",
  "eigin_prompt_template",
+ "eigin_screening",
  "firm_core",
  "firm_lang",
  "futures",

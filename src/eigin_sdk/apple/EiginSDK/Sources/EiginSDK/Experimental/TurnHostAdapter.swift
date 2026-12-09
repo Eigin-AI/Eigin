@@ -77,16 +77,21 @@ final class TurnHostAdapter: TurnHost, @unchecked Sendable {
 
     func execute(operationId: UInt64, call: InferenceToolCall, completion: TurnToolCallback) {
         run(operationId, cancelled: {
-            _ = completion.succeed(result: .init(toolCallId: call.id, content: "{}", isError: true))
+            _ = completion.reject()
         }, schedule: scheduleTool) { [host, lifecycle, beforeToolExecution] in
             await beforeToolExecution()
             guard !Task.isCancelled else {
-                _ = completion.succeed(result: .init(toolCallId: call.id, content: "{}", isError: true))
+                _ = completion.reject()
                 return
             }
-            let result = await host.executeTool(call)
+            let execution = await host.executeTool(call)
             lifecycle.cancelIfCurrentTaskCancelled()
-            _ = completion.succeed(result: result)
+            switch execution {
+            case let .completed(completed):
+                _ = completion.succeedWithPolicy(result: completed.result, policy: completed.screeningPolicy)
+            case let .rejected(result):
+                _ = completion.rejectWithResult(result: result)
+            }
         }
     }
 

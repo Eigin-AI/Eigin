@@ -52,6 +52,8 @@ eval target input="":
         screening)
             if [[ "$input" == "--check-corpus" ]]; then
                 python3 -B tools/evals/screening/run.py --check-corpus
+            elif [[ "$input" == "--tool-result" ]]; then
+                cargo run --quiet --offline --locked --manifest-path tools/Cargo.toml --example screening-predict -- --tool-result
             elif [[ -n "$input" ]]; then
                 python3 -B tools/evals/screening/run.py -- "$input"
             else

@@ -68,6 +68,8 @@ fn collect_entries(root: &Path) -> Result<BTreeMap<String, Entry>> {
     Ok(entries)
 }
 
+const FIRST_PARTY: &[&str] = &["eigin_sdk", "eigin_prompt_template", "eigin_screening"];
+
 fn cargo_entries(
     root: &Path,
     manifest: &Path,
@@ -108,9 +110,7 @@ fn cargo_entries(
     {
         let name = string(package, "name")?;
         let version = string(package, "version")?;
-        if !selected.remove(&(name.into(), version.into()))
-            || matches!(name, "eigin_sdk" | "eigin_prompt_template")
-        {
+        if !selected.remove(&(name.into(), version.into())) || FIRST_PARTY.contains(&name) {
             continue;
         }
         let directory = Path::new(string(package, "manifest_path")?)

@@ -2,8 +2,16 @@
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Origin {
     Unknown,
-    Internal,
+    /// Text written by the host.
+    System,
     External,
+    /// Text the host can attribute directly to the user.
+    User,
+}
+
+/// Build the source reference for a host-declared relay operation.
+pub fn relay_source(operation: &str) -> String {
+    format!("relay:{operation}")
 }
 
 /// Where a part came from. A combined excerpt can reference multiple source documents.

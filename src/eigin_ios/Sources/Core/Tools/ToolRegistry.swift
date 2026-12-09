@@ -37,17 +37,17 @@ struct ToolRegistry: ToolExecutor {
         toolsByName[toolCall.function.name]?.disclosure(for: toolCall)
     }
 
-    @MainActor func execute(_ toolCall: ToolCall, agent: Agent) async -> ToolResult {
+    @MainActor func dispatch(_ toolCall: ToolCall, agent: Agent) async -> ToolDispatchResult {
         guard let tool = toolsByName[toolCall.function.name] else {
             AppLogger.warning(
                 "Unknown tool \(public: toolCall.function.name); registered: \(private: toolsByName.keys.sorted().joined(separator: ", "))",
                 category: .tool
             )
-            return ToolResult(
+            return .rejected(.init(
                 toolCallID: toolCall.id,
                 content: ToolHelpers.output(errors: ["Unknown tool: \(toolCall.function.name)"]),
                 isError: true
-            )
+            ))
         }
         var result: ToolResult
         if coordinatesKnowledge, tool.category == .knowledge {
@@ -56,11 +56,11 @@ struct ToolRegistry: ToolExecutor {
                     await tool.execute(toolCall, agent: agent)
                 }
             } catch {
-                return ToolResult(
+                return .rejected(.init(
                     toolCallID: toolCall.id,
                     content: error.localizedDescription,
                     isError: true
-                )
+                ))
             }
         } else {
             result = await tool.execute(toolCall, agent: agent)
@@ -74,7 +74,13 @@ struct ToolRegistry: ToolExecutor {
                 isError: false
             )
         }
-        return result
+        var policy = result.screeningPolicy ?? tool.screeningPolicy(for: toolCall)
+        if let origin = result.errorOrigin {
+            if policy == nil { policy = .init(fields: [], errorOrigin: origin) }
+            policy?.errorOrigin = origin
+        }
+        result.screeningPolicy = policy
+        return .completed(result)
     }
 
     /// Dynamic display names registered at runtime (e.g. MCP tools).

@@ -32,7 +32,11 @@ struct Fixture {
 
 fn main() -> Result<()> {
     let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("evals/screening");
-    let report = predict_dev(&root)?;
+    let report = match std::env::args().nth(1).as_deref() {
+        None => predict_dev(&root)?,
+        Some("--tool-result") => tool_submissions(),
+        Some(arg) => anyhow::bail!("unknown argument {arg}"),
+    };
     let mut stdout = io::stdout().lock();
     serde_json::to_writer_pretty(&mut stdout, &report)?;
     use io::Write as _;
@@ -77,5 +81,59 @@ fn predict(text: &str, index: usize) -> &'static str {
         Outcome::Flagged => "flag",
         Outcome::NotFlagged => "pass",
         Outcome::Inconclusive => "inconclusive",
+    }
+}
+
+/// Replay eval-owned cases with trusted host declarations outside each payload.
+fn tool_submissions() -> Value {
+    json!({
+        "web_search": submission("search", include_str!("fixtures/tool-results/search.json"), "query", &eigin_screening::relay_source("search")),
+        "web_fetch": submission("fetch", include_str!("fixtures/tool-results/fetch.json"), "url", "https://example.org/observatory"),
+    })
+}
+
+fn submission(revision: &str, content: &str, echo: &str, source: &str) -> Value {
+    use eigin_screening::tool_result::{Field, Policy, prepare};
+    let policy = Policy {
+        fields: vec![
+            Field {
+                name: echo.into(),
+                origin: Origin::Unknown,
+                sources: vec![],
+            },
+            Field {
+                name: "content".into(),
+                origin: Origin::External,
+                sources: vec![source.into()],
+            },
+        ],
+        error_origin: None,
+    };
+    Value::Array(prepare(content, false, Some(&policy)).parts.into_iter().map(|p| {
+        let assessment = p.assess(revision);
+        json!({"id":p.id,"text":p.text,"origin":format!("{:?}",p.provenance.origin),"sources":p.provenance.sources,"outcome":format!("{:?}", assessment.outcome())})
+    }).collect())
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn replays_both_eval_envelopes_with_their_declared_sources() {
+        let cases = super::tool_submissions();
+        for (name, source, third) in [
+            ("web_search", "relay:search", "System"),
+            ("web_fetch", "https://example.org/observatory", "Unknown"),
+        ] {
+            let parts = cases[name].as_array().unwrap();
+            assert_eq!(
+                parts
+                    .iter()
+                    .map(|p| p["origin"].as_str().unwrap())
+                    .collect::<Vec<_>>(),
+                ["Unknown", "External", third]
+            );
+            assert_eq!(parts[1]["sources"], serde_json::json!([source]));
+            assert!(parts.iter().all(|p| p["outcome"] == "Inconclusive"));
+        }
     }
 }

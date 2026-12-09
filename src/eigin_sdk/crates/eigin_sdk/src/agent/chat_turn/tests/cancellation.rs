@@ -50,6 +50,7 @@ fn stop_rejects_late_inline_output_but_returns_executed_result() {
     block_on(async {
         let host = Arc::new(Host::default());
         host.local.store(true, Ordering::SeqCst);
+        host.search_result.store(true, Ordering::SeqCst);
         host.scripts
             .lock()
             .unwrap()
@@ -58,7 +59,7 @@ fn stop_rejects_late_inline_output_but_returns_executed_result() {
         *host.next_wait.lock().unwrap() = Some(wait);
         let (complete, wait) = oneshot::channel();
         host.waits.lock().unwrap().insert("late".into(), wait);
-        let turn = operation(host.clone());
+        let (turn, recorder) = recording_turn(host.clone());
         let mut run = turn.run();
         assert!(futures::poll!(&mut run).is_pending());
         assert!(matches!(
@@ -75,7 +76,15 @@ fn stop_rejects_late_inline_output_but_returns_executed_result() {
         complete.send(()).unwrap();
         let result = late.await;
         assert!(!result.is_error);
-        assert_eq!(result.content, "result");
+        assert_eq!(result.content, SEARCH);
+        {
+            let submissions = recorder.lock().unwrap();
+            let [(first_id, first), (late_id, late)] = submissions.as_slice() else {
+                panic!("expected one submission per completed call");
+            };
+            assert_eq!((first_id.as_str(), late_id.as_str()), ("completed", "late"));
+            assert_ne!(first[0].revision, late[0].revision);
+        }
         assert_eq!(turn.checkpoint(), checkpoint);
         assert!(inline.execute(call("after-stop")).await.is_error);
         assert_eq!(host.call_ids(), ["completed", "late"]);

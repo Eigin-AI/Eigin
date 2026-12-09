@@ -82,3 +82,11 @@ export async function clearDiagnosticReceiver(): Promise<void> {
 }
 
 export * from "./conversation";
+
+export {
+  prepareToolScreening,
+  relayScreeningSource,
+  ToolPartOrigin,
+  ToolResultPolicy,
+} from "./generated";
+export type { ToolScreeningField, ToolScreeningPart } from "./generated";

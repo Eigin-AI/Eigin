@@ -148,6 +148,9 @@ pub(crate) mod tests {
     }
     impl DiagnosticReceiver for Receiver {
         fn receive(&self, event: DiagnosticEvent) {
+            if event.component != "test" {
+                return;
+            }
             // Recursive emission is dropped rather than recursing or deadlocking.
             emit(DiagnosticLevel::Error, "recursive", "Recursive", |_| {
                 panic!("recursive delivery")
@@ -229,7 +232,10 @@ pub(crate) mod tests {
             drops: Arc<AtomicUsize>,
         }
         impl DiagnosticReceiver for BlockingReceiver {
-            fn receive(&self, _: DiagnosticEvent) {
+            fn receive(&self, event: DiagnosticEvent) {
+                if event.message != "Blocked" {
+                    return;
+                }
                 self.entered.send(()).unwrap();
                 self.finish.lock().unwrap().recv().unwrap();
             }

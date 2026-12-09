@@ -6,6 +6,17 @@ use crate::{
 };
 
 impl ChatTurn {
+    pub(super) async fn execute_result(
+        &self,
+        call: InferenceToolCall,
+    ) -> crate::inference::local::LocalToolResult {
+        let completion = ToolCompletion {
+            call_id: call.id.clone(),
+            recorder: self.recorder.clone(),
+        };
+        self.host.execute(call, completion).await.0
+    }
+
     pub(super) async fn execute_tools(
         &self,
         round: &AgentRound,
@@ -25,7 +36,7 @@ impl ChatTurn {
         for call in calls {
             self.present(TurnPresentation::BeforeTool { call: call.clone() })
                 .await?;
-            let result = self.wait(self.host.execute(call)).await?;
+            let result = self.wait(self.execute_result(call)).await?;
             self.present(TurnPresentation::AfterTool).await?;
             let entry = self
                 .active_state()?
