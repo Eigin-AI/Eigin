@@ -82,13 +82,23 @@ struct AudioRouteCoordinatorTests {
         let (coordinator, counter) = Self.makeCoordinator(center: center)
         defer { coordinator.stop() }
 
-        // We trigger `.override` ourselves via speaker routing — acting on it
-        // would loop. `.categoryChange` is routine and shouldn't rebuild.
-        Self.postRouteChange(center, reason: .override)
+        // Routine category setup does not require graph recovery.
         Self.postRouteChange(center, reason: .categoryChange)
         await Self.settle()
 
         #expect(counter.value == 0)
+    }
+
+    @Test(arguments: [AVAudioSession.RouteChangeReason.override, .routeConfigurationChange])
+    func recoversWhenSystemSelectsAnAlreadyAvailableRoute(reason: AVAudioSession
+        .RouteChangeReason) async
+    {
+        let center = NotificationCenter()
+        let (coordinator, counter) = Self.makeCoordinator(center: center)
+        defer { coordinator.stop() }
+        Self.postRouteChange(center, reason: reason)
+        await Self.settle()
+        #expect(counter.value == 1)
     }
 
     @Test func recoversWhenAnInterruptionEnds() async {

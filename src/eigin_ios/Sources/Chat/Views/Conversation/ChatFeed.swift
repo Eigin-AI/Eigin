@@ -9,6 +9,7 @@ struct FeedPagination {
     var hasNewerMessages: Bool = false
     var onLoadNewer: (() -> Void)?
     var onSnapToBottom: (() -> Void)?
+    var bottomScrollRequest: UUID?
     var onScrollPositionChanged: ((Bool) -> Void)?
 }
 
@@ -91,6 +92,7 @@ struct ChatFeed: View {
     @Environment(\.colors) private var colors
     @Environment(\.gridBreakpoint) private var breakpoint
     @Environment(\.scenePhase) private var scenePhase
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Injected(\.speechService) private var speechService
     /// Presentation state for every sheet, picker, and cover the feed hosts.
     /// Owned here because the feed's rows and input trigger them; presented by
@@ -269,6 +271,10 @@ struct ChatFeed: View {
         )
     }
 
+    private var isFeedVisible: Bool {
+        isContentReady && scroll.isBottomRevealReady(for: pagination.bottomScrollRequest)
+    }
+
     private var feedContent: some View {
         ScrollViewReader { proxy in
             ScrollView {
@@ -352,13 +358,28 @@ struct ChatFeed: View {
             .ignoresSafeArea(.container, edges: .bottom)
             .ignoresSafeArea(.keyboard)
             .softEdge(header: { headerView }, footerHeight: composerHeight)
-            .opacity(isContentReady ? 1 : 0)
+            .opacity(isFeedVisible ? 1 : 0)
+            .accessibilityHidden(!isFeedVisible)
+            .animation(
+                isFeedVisible && !reduceMotion ? .easeIn(duration: Animations.fast) : nil,
+                value: isFeedVisible
+            )
             .defaultScrollAnchor(
                 scroll.initialAnchor(isAgentOpened: isAgentOpened),
                 for: .initialOffset
             )
             // One-time reveal at the bottom anchor; invisible mid-fade.
+            .onChange(of: pagination.bottomScrollRequest, initial: true) { _, request in
+                scroll.applyBottomScrollRequest(
+                    request,
+                    isContentReady: isContentReady,
+                    proxy: proxy
+                )
+            }
             .onChange(of: isContentReady) { _, isReady in
+                scroll.applyBottomScrollRequest(
+                    pagination.bottomScrollRequest, isContentReady: isReady, proxy: proxy
+                )
                 guard isReady,
                       scroll.shouldRevealAtBottom(isAgentOpened: isAgentOpened)
                 else { return }
@@ -380,7 +401,7 @@ struct ChatFeed: View {
                 updateViewportHeight()
             }
             .overlay(alignment: .bottom) {
-                if !scroll.isAtBottom {
+                if isFeedVisible, !scroll.isAtBottom {
                     Button {
                         Haptics.medium()
                         pagination.onSnapToBottom?()
@@ -459,6 +480,7 @@ struct ChatFeed: View {
             .onChange(of: items.last?.id) { _, _ in
                 scroll.applyScrollForNewItems(items, proxy: proxy)
             }
+            .allowsHitTesting(scroll.isBottomRevealReady(for: pagination.bottomScrollRequest))
             // Track streaming phase for idle-timer and preStream item capture.
             // No auto-scroll here — after the initial pin on send we never
             // touch the scroll position for the rest of the turn.

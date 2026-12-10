@@ -1,4 +1,5 @@
 @testable import Eigin
+import Foundation
 import Testing
 
 @MainActor
@@ -10,6 +11,63 @@ struct FeedScrollCoordinatorTests {
 
     private func assistantItem(_ id: String) -> ChatItem {
         .message(id: id, role: "assistant", content: "hi")
+    }
+
+    @Test("Returning to the latest content waits for layout and consumes its request once")
+    func bottomRequestWaitsForContentAndClearsOldAnchors() {
+        let coordinator = FeedScrollCoordinator()
+        coordinator.declareSending()
+        _ = coordinator.scrollBehaviorForNewItems([userItem("old")])
+        coordinator.beginLoadNewer(lastItemID: "old")
+        let request = UUID()
+
+        #expect(!coordinator.consumeBottomScrollRequest(request, isContentReady: false))
+        #expect(coordinator.pinnedUserMessageID == "old")
+        #expect(coordinator.consumeBottomScrollRequest(request, isContentReady: true))
+        #expect(coordinator.pinnedUserMessageID == nil)
+        #expect(coordinator
+            .scrollBehaviorForNewItems([userItem("old"), assistantItem("latest")]) == .none)
+        #expect(!coordinator.consumeBottomScrollRequest(request, isContentReady: true))
+        #expect(!coordinator.consumeBottomScrollRequest(nil, isContentReady: true))
+
+        coordinator.declareSending()
+        #expect(coordinator.scrollBehaviorForNewItems([userItem("new")]) == .pinToTop("new"))
+        #expect(!coordinator.consumeBottomScrollRequest(request, isContentReady: true))
+        #expect(coordinator.pinnedUserMessageID == "new")
+        #expect(coordinator.consumeBottomScrollRequest(UUID(), isContentReady: true))
+        #expect(coordinator.pinnedUserMessageID == nil)
+    }
+
+    @Test("A returning feed stays hidden until its bottom navigation completes")
+    func returnRevealWaitsForPreparationAndPositioning() {
+        let coordinator = FeedScrollCoordinator()
+        let request = UUID()
+        #expect(coordinator.isBottomRevealReady(for: nil))
+        #expect(!coordinator.isBottomRevealReady(for: request))
+        coordinator.completeBottomScrollRequest(request)
+        #expect(!coordinator.isBottomRevealReady(for: request))
+        #expect(!coordinator.consumeBottomScrollRequest(request, isContentReady: false))
+        #expect(!coordinator.isBottomRevealReady(for: request))
+        #expect(coordinator.consumeBottomScrollRequest(request, isContentReady: true))
+        #expect(!coordinator.isBottomRevealReady(for: request))
+        coordinator.completeBottomScrollRequest(request)
+        #expect(coordinator.isBottomRevealReady(for: request))
+    }
+
+    @Test("An earlier call return cannot reveal a later call's feed")
+    func stalePositioningCompletionCannotRevealReplacement() {
+        let coordinator = FeedScrollCoordinator()
+        let first = UUID()
+        let second = UUID()
+        #expect(coordinator.consumeBottomScrollRequest(first, isContentReady: true))
+        coordinator.completeBottomScrollRequest(first)
+        #expect(coordinator.isBottomRevealReady(for: first))
+        #expect(!coordinator.isBottomRevealReady(for: second))
+        #expect(coordinator.consumeBottomScrollRequest(second, isContentReady: true))
+        coordinator.completeBottomScrollRequest(first)
+        #expect(!coordinator.isBottomRevealReady(for: second))
+        coordinator.completeBottomScrollRequest(second)
+        #expect(coordinator.isBottomRevealReady(for: second))
     }
 
     @Test("A declared send pins the trailing user message")

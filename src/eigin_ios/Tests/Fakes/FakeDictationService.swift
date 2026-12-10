@@ -7,6 +7,8 @@ final class FakeDictationService: LiveCallDictation, @unchecked Sendable {
     var isRecovering = false
     func recover() {}
 
+    var startState: AppDictationState = .listening
+    private(set) var startCallCount = 0
     var state: AppDictationState = .idle
     var transcription = ""
     var error: String?
@@ -17,7 +19,8 @@ final class FakeDictationService: LiveCallDictation, @unchecked Sendable {
     private(set) var finishCallCount = 0
 
     func start() {
-        state = .listening
+        startCallCount += 1
+        state = startState
     }
 
     func stop() {

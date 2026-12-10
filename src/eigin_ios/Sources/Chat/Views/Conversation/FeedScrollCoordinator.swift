@@ -20,6 +20,8 @@ final class FeedScrollCoordinator {
     private(set) var preStreamItemIDs: Set<String> = []
     /// False until the feed's one-time reveal at the bottom has run.
     private var hasRevealed = false
+    private var lastBottomScrollRequest: UUID?
+    private var completedBottomScrollRequest: UUID?
 
     /// Item to anchor a "load newer" batch against, so the batch doesn't pin.
     private var appendAnchorID: String?
@@ -65,6 +67,42 @@ final class FeedScrollCoordinator {
     func snapToBottom(proxy: ScrollViewProxy) {
         pinnedUserMessageID = nil
         proxy.scrollTo("bottom-anchor", anchor: .bottom)
+    }
+
+    /// Consume explicit navigation once content is ready, releasing any previous send or page
+    /// anchor.
+    func consumeBottomScrollRequest(_ request: UUID?, isContentReady: Bool) -> Bool {
+        guard isContentReady, let request, request != lastBottomScrollRequest else { return false }
+        lastBottomScrollRequest = request
+        pinnedUserMessageID = nil
+        appendAnchorID = nil
+        intent = .idle
+        hasRevealed = true
+        return true
+    }
+
+    /// Call returns stay hidden until their bottom navigation has been applied.
+    func isBottomRevealReady(for request: UUID?) -> Bool {
+        request == nil || request == completedBottomScrollRequest
+    }
+
+    /// Complete only the navigation that still owns the returning feed.
+    func completeBottomScrollRequest(_ request: UUID) {
+        guard request == lastBottomScrollRequest else { return }
+        completedBottomScrollRequest = request
+    }
+
+    /// Wait for the unpinned layout before revealing trailing messages or an error card.
+    func applyBottomScrollRequest(_ request: UUID?, isContentReady: Bool, proxy: ScrollViewProxy) {
+        guard let request,
+              consumeBottomScrollRequest(request, isContentReady: isContentReady) else { return }
+        DispatchQueue.main.async { [weak self] in
+            guard let self, lastBottomScrollRequest == request else { return }
+            if pinnedUserMessageID == nil { proxy.scrollTo("bottom-anchor", anchor: .bottom) }
+            DispatchQueue.main.async { [weak self] in
+                self?.completeBottomScrollRequest(request)
+            }
+        }
     }
 
     // MARK: - Initial reveal
