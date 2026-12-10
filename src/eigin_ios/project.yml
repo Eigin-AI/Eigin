@@ -3,6 +3,16 @@ options:
   deploymentTarget:
     iOS: "26.0"
   xcodeVersion: "17"
+  # Match the CLI's worktree-local DerivedData when opening the project in Xcode.
+  postGenCommand: |
+    set -e
+    settings="Eigin-iOS.xcodeproj/project.xcworkspace/xcuserdata/$(id -un).xcuserdatad/WorkspaceSettings.xcsettings"
+    mkdir -p "$(dirname "$settings")"
+    if [ ! -f "$settings" ]; then
+      plutil -create xml1 "$settings"
+    fi
+    plutil -replace DerivedDataLocationStyle -string WorkspaceRelativePath "$settings"
+    plutil -replace DerivedDataCustomLocation -string DerivedData "$settings"
 
 packages:
   EiginSDK:

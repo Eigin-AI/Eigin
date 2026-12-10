@@ -20,7 +20,7 @@ The app hosts the [Eigin SDK](../sdk/README.md). Shared agent behavior is moving
 
 ## Build
 
-The Xcode project is generated from `project.yml` by [XcodeGen](https://github.com/yonaskolb/XcodeGen). Don't edit the `.xcodeproj` directly: edit `project.yml` and regenerate.
+The Xcode project is generated from `project.yml` by [XcodeGen](https://github.com/yonaskolb/XcodeGen). Don't edit the `.xcodeproj` directly: edit `project.yml` and regenerate. Generation sets Xcode's project-specific DerivedData location to `src/eigin_ios/DerivedData/`, so it is removed with the worktree.
 
 | Command | Use |
 | --- | --- |
