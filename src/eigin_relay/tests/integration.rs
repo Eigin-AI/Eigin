@@ -191,7 +191,7 @@ async fn search_with_wrong_key_returns_401() {
 }
 
 // When two keys are configured (primary + secondary during a rotation), either one
-// authenticates and an unconfigured key is still rejected. This is the property
+// passes the client gate and an unconfigured key is still rejected. This is the property
 // that lets a key be rotated without breaking already-shipped app builds.
 #[tokio::test]
 async fn search_accepts_either_configured_key_and_rejects_others() {
@@ -223,6 +223,66 @@ async fn search_accepts_either_configured_key_and_rejects_others() {
             .await
             .status(),
         StatusCode::UNAUTHORIZED
+    );
+}
+
+#[tokio::test]
+async fn search_rejects_malformed_and_mismatched_keys() {
+    for key in [
+        &b""[..],
+        b" ",
+        b"test-relay-ke",
+        b"test-relay-key-extra",
+        b"Xest-relay-key",
+        b"test-relay-keX",
+        b"test-relay-key\t",
+        b"\xff",
+    ] {
+        let app = router(test_state(1000, MockClient::new(Vec::new())).await);
+        let request = Request::builder()
+            .uri("/v1/search?q=test")
+            .extension(ConnectInfo(std::net::SocketAddr::from((
+                [127, 0, 0, 1],
+                8080,
+            ))))
+            .header(
+                "x-eigin-key",
+                axum::http::HeaderValue::from_bytes(key).unwrap(),
+            )
+            .body(axum::body::Body::empty())
+            .unwrap();
+
+        let response = app.oneshot(request).await.unwrap();
+
+        assert_eq!(response.status(), StatusCode::UNAUTHORIZED);
+        let body = to_bytes(response.into_body(), 1024).await.unwrap();
+        let json: serde_json::Value = serde_json::from_slice(&body).unwrap();
+        assert_eq!(json["error"]["message"], "invalid or missing API key");
+    }
+}
+
+#[tokio::test]
+async fn search_rejects_secondary_key_after_rotation_ends() {
+    let app = router(
+        test_state_with_keys(
+            1000,
+            MockClient::new(Vec::new()),
+            vec!["primary-key".to_string()],
+        )
+        .await,
+    );
+
+    assert_eq!(
+        call(&app, "/v1/search?q=test", Some("secondary-key"))
+            .await
+            .status(),
+        StatusCode::UNAUTHORIZED
+    );
+    assert_eq!(
+        call(&app, "/v1/search?q=test", Some("primary-key"))
+            .await
+            .status(),
+        StatusCode::OK
     );
 }
 

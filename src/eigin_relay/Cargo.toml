@@ -26,6 +26,7 @@ http = "1"
 # Credit ledger
 sqlx = { version = "0.8", default-features = false, features = ["runtime-tokio", "tls-rustls", "postgres", "uuid", "time", "migrate", "macros"] }
 sha2 = "0.10"
+subtle = "2.6"
 hex = "0.4"
 rand = "0.8"
 base64 = "0.22"

@@ -26,6 +26,7 @@ Direct dependencies of `src/eigin_relay/`. Resolved transitive dependencies are 
 | [serde_json](https://github.com/serde-rs/json) | 1.0.151 | runtime | MIT OR Apache-2.0 |
 | [sha2](https://github.com/RustCrypto/hashes) | 0.10.9 | runtime | MIT OR Apache-2.0 |
 | [sqlx](https://github.com/launchbadge/sqlx) | 0.8.6 | runtime | MIT OR Apache-2.0 |
+| [subtle](https://github.com/dalek-cryptography/subtle) | 2.6.1 | runtime | BSD-3-Clause |
 | [tempfile](https://github.com/Stebalien/tempfile) | 3.27.0 | test | MIT OR Apache-2.0 |
 | [thiserror](https://github.com/dtolnay/thiserror) | 1.0.69 | runtime | MIT OR Apache-2.0 |
 | [time](https://github.com/time-rs/time) | 0.3.55 | runtime | MIT OR Apache-2.0 |
