@@ -80,6 +80,24 @@ sys.exit(int(os.environ["XCODE_EXIT"]))
 
 
 class RunnerTests(unittest.TestCase):
+    def test_installed_formatter_is_allowed_locally_and_pinned_on_hosted_macs(self):
+        with patch.object(runner, "output", return_value="0.61.0"):
+            runner.check_swiftformat(local=True)
+            with self.assertRaisesRegex(RuntimeError, "found 0.61.0"):
+                runner.check_swiftformat(local=False)
+        with patch.object(runner, "output", return_value="0.64.5"):
+            runner.check_swiftformat(local=False)
+
+    def test_local_xcode_accepts_26_series_only(self):
+        for version in ('26', '26.2', '26.3', '26.4.1', '25.9', '27.0'):
+            output = f'Xcode {version}\nBuild version 17C529'
+            with self.subTest(version=version), patch('ios_xcode.subprocess.check_output', return_value=output):
+                if version.startswith('26'):
+                    self.assertEqual(runner.select_xcode(local=True), output)
+                else:
+                    with self.assertRaisesRegex(ValueError, 'Select Xcode 26.x'):
+                        runner.select_xcode(local=True)
+
     def test_runtime_selection_rejects_other_versions_and_unavailable(self):
         data = {"runtimes": [{"identifier": name, "isAvailable": True} for name in
                             (runner.RUNTIME, "com.apple.CoreSimulator.SimRuntime.watchOS-26-2")]}

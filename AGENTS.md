@@ -20,6 +20,7 @@ See the platform-specific AGENTS file for environment setup:
 ## Build and test
 
 ```
+just ci         # Run relevant MR checks locally, or use `just ci --plan` to preview them
 just build      # Build all targets
 just test       # Run all tests
 just format     # Format all code

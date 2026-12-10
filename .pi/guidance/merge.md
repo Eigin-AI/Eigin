@@ -1,14 +1,10 @@
 # Merge stage
 
-Open the GitLab MR, and drive review to a merge.
-
-The merge action itself is always manual, performed by the user.
-
-Signpost briefly what you expect the user to do — keep the flow tight and self-evident.
+Open the GitLab MR, address review comments, and hand off the tested revision.
 
 ## Open the MR
 
-1. Confirm the branch is pushed.
+1. Fetch the target branch. Run `just ci --base origin/<target>` and confirm the tested branch is pushed. Report any failed or unavailable check before opening the MR.
 2. Draft the MR description — use `.gitlab/merge_request_templates/Default.md` as a starting point and `.pi/guidance/mr-example.md` for length and tone. Omit empty or redundant sections.
     - Always put the issue-closing line first: `Closes #123` (use the actual issue number). Include all issues this MR closes. If no issue exists, omit the line; never invent an issue or leave a placeholder.
     - Keep it short, direct, readable, and clear. Describe in plain language what the MR is for, what it does, and anything noteworthy for review.
@@ -38,3 +34,9 @@ Repeat until the user merges:
 4. Answer questions in-thread via
    `glab api ...merge_requests/:iid/discussions/:id/notes`, prefixing replies with "**Agent**:".
 5. Summarize anything left in chat. Resolve each task as its thread is handled.
+
+## After review
+
+1. Fetch the MR target and run `just ci --base origin/<target>` on the final clean worktree.
+2. If a check fails or cannot run, report the suite and log path. Stop there.
+3. Confirm local HEAD matches the pushed MR head. Hand off the MR link, tested SHA and suite results. Flag any outstanding [cloud gate verification](../../.buildkite/operations.md#required-merge-gate-verification).

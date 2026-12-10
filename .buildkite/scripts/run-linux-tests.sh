@@ -31,7 +31,9 @@ trap cleanup EXIT
 trap 'exit 130' INT
 trap 'exit 143' TERM
 if [[ $component == postgres ]]; then
-    command -v timeout >/dev/null
+    timer=timeout
+    command -v "$timer" >/dev/null || timer=gtimeout
+    command -v "$timer" >/dev/null || { echo "Install GNU coreutils for the Postgres readiness timeout" >&2; exit 1; }
     docker run --detach --name "$postgres_container" \
         --env POSTGRES_PASSWORD=postgres "$POSTGRES_IMAGE"
     ready=false
@@ -39,7 +41,7 @@ if [[ $component == postgres ]]; then
     for ((attempt=0; attempt<60 && SECONDS<deadline; attempt++)); do
         remaining=$((deadline - SECONDS))
         if ((remaining <= 0)); then break; fi
-        if timeout --signal=KILL "${remaining}s" docker exec "$postgres_container" \
+        if "$timer" --signal=KILL "${remaining}s" docker exec "$postgres_container" \
             pg_isready -h 127.0.0.1 -U postgres -q -t 1; then
             ready=true
             break

@@ -23,6 +23,7 @@ def load(name, filename):
     return module
 
 
+from ci_selection import COMPONENTS, selected
 import mr_diff
 
 selection = load("selection", "select-linux-tests.py")
@@ -46,7 +47,7 @@ class SelectionTests(unittest.TestCase):
         ]
         for paths, expected in cases:
             with self.subTest(paths=paths):
-                self.assertEqual(selection.select_components(paths), expected)
+                self.assertEqual(COMPONENTS.intersection(selected(paths)), expected)
 
     def test_pipeline_limits_and_isolation(self):
         pipeline = selection.make_pipeline(selection.COMPONENTS)
@@ -66,7 +67,7 @@ class SelectionTests(unittest.TestCase):
                         {"BUILDKITE_PULL_REQUEST": "1", "MR_DIFF_TARGET": "a" * 40,
                          "BUILDKITE_COMMIT": "b" * 40}]:
             with contextlib.redirect_stderr(io.StringIO()):
-                self.assertIsNone(selection.changed_paths(context))
+                self.assertIsNone(mr_diff.changed_paths(context))
 
     def test_full_mr_diff_includes_earlier_commits_deletions_and_renames(self):
         with tempfile.TemporaryDirectory() as directory:
@@ -90,17 +91,15 @@ class SelectionTests(unittest.TestCase):
             commit = git("rev-parse", "HEAD")
             with patch.object(mr_diff, "git", side_effect=lambda *args: subprocess.check_output(
                     ["git", "-C", directory, *args])), contextlib.redirect_stderr(io.StringIO()):
-                paths = selection.changed_paths({"BUILDKITE_PULL_REQUEST": "1",
+                paths = mr_diff.changed_paths({"BUILDKITE_PULL_REQUEST": "1",
                                                  "MR_DIFF_TARGET": base, "BUILDKITE_COMMIT": commit})
             self.assertEqual(paths, {"old", "renamed", "src/eigin_relay/space\nname.rs"})
-            self.assertEqual(selection.select_components(paths), {"relay", "postgres"})
+            self.assertEqual(COMPONENTS.intersection(selected(paths)), {"relay", "postgres"})
 
-    def test_no_changes_emits_valid_noop_pipeline(self):
-        with patch.object(selection, "changed_paths", return_value=set()), \
-                contextlib.redirect_stdout(io.StringIO()) as output, \
-                contextlib.redirect_stderr(io.StringIO()):
+    def test_renderer_only_uploads_requested_components(self):
+        with patch.object(sys, 'argv', ['selector', 'sdk']), contextlib.redirect_stdout(io.StringIO()) as output:
             selection.main()
-        self.assertEqual(json.loads(output.getvalue())["steps"][0]["command"], "true")
+        self.assertEqual([s['key'] for s in json.loads(output.getvalue())['steps']], ['linux-sdk'])
 
 
 class CheckTests(unittest.TestCase):

@@ -16,12 +16,14 @@ Install the toolchain for the source project you want to work on:
 |---|---|
 | [Rustup](https://rustup.rs) | Required by repository commands; SDK and CLI toolchains are pinned |
 | [just](https://github.com/casey/just#installation) | `cargo install just` |
+| [Python 3.11+](https://www.python.org/downloads/) | Install as `python3` for `just ci` and `just ci --plan` |
+| Docker | Local CI Linux suites need a running engine with `linux/amd64` support; Postgres also needs GNU `timeout` (`brew install coreutils` on macOS) |
 | [Xcode 26](https://developer.apple.com/xcode/) | Install iOS 26 SDK and iPhone 17 Pro simulator; run `xcode-select -s /Applications/Xcode.app/Contents/Developer` |
 | [XcodeGen](https://github.com/yonaskolb/XcodeGen#installing) | `brew install xcodegen` |
 | [SwiftFormat](https://github.com/nicklockwood/SwiftFormat#how-do-i-install-it) | `brew install swiftformat` |
 | [Node.js](https://nodejs.org/) | With nvm: `nvm install 24 && nvm use 24` |
 | Browser test engines | After web generation: `npx playwright install chromium firefox webkit`; add `--with-deps` on Linux |
-| Optional tools | [mdBook](https://rust-lang.github.io/mdBook/guide/installation.html) for docs, Docker for Postgres tests, Terraform for infrastructure work |
+| Optional tools | [mdBook](https://rust-lang.github.io/mdBook/guide/installation.html) for docs, Terraform for infrastructure work |
 
 ## Setup
 

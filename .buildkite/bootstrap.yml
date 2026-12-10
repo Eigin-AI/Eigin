@@ -1,0 +1,20 @@
+# Install as the Buildkite pipeline settings steps (before repository upload).
+steps:
+  - block: Run cloud CI
+    key: mr-approval
+    if: build.pull_request.id != null && build.pull_request.repository == pipeline.repository
+    allowed_teams:
+      - REPLACE_WITH_MAINTAINER_TEAM_SLUG
+    blocked_state: running
+    prompt: Run all required checks for this MR head?
+
+  - label: ":pipeline: Upload"
+    depends_on: mr-approval
+    agents:
+      queue: linux-small
+    command: |
+      if [ -f .buildkite/scripts/upload-pipeline.sh ]; then
+        bash .buildkite/scripts/upload-pipeline.sh
+      else
+        buildkite-agent pipeline upload
+      fi

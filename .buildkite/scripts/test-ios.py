@@ -13,8 +13,8 @@ import zipfile
 from ci_tools import download, extract, run
 from ios_workspace import prepare
 
-XCODE = "26.2"
-RUNTIME = "com.apple.CoreSimulator.SimRuntime.iOS-26-2"
+from ios_xcode import RESOLUTION, RUNTIME, select_xcode, validate_runtimes
+
 DEVICE = "com.apple.CoreSimulator.SimDeviceType.iPhone-17-Pro"
 JUST_SHA = "6574cea774ed4cae12e24b6aa11857de33e80dab4667cf628fd5840df96a2a9d"
 XCODEGEN_SHA = "4d9e34b62172d645eed6457cac13fc222569974098ef4ee9c3368bedf0196806"
@@ -25,25 +25,15 @@ def output(*args):
     return subprocess.check_output(args, text=True).strip()
 
 
-def select_xcode():
-    """Select an installed stable Xcode explicitly, never the queue default."""
-    for app in sorted(Path("/Applications").glob("Xcode*.app")):
-        developer = app / "Contents/Developer"
-        try:
-            version = subprocess.check_output(
-                ["xcodebuild", "-version"], text=True,
-                env={**os.environ, "DEVELOPER_DIR": str(developer)},
-            ).strip()
-        except subprocess.CalledProcessError:
-            continue
-        if version == f"Xcode {XCODE}\nBuild version 17C52":
-            os.environ["DEVELOPER_DIR"] = str(developer)
-            print(version, flush=True)
-            return
-    raise RuntimeError(f"macos-medium must include Xcode {XCODE}")
+def check_swiftformat(local):
+    """Use the installed formatter locally; verify the hosted image pin in CI."""
+    version = output("swiftformat", "--version")
+    if not local and version != "0.64.5":
+        raise RuntimeError(f"Expected SwiftFormat 0.64.5 in macos-medium; found {version}")
+    print(f"SwiftFormat {version}", flush=True)
 
 
-def install_tools(cache, destination):
+def install_tools(cache, destination, local):
     """Install checksum-verified generation tools into a fresh job directory."""
     just = cache / "just-1.59.0-arm64.tar.gz"
     download("https://github.com/casey/just/releases/download/1.59.0/just-1.59.0-aarch64-apple-darwin.tar.gz", just, JUST_SHA)
@@ -62,19 +52,10 @@ def install_tools(cache, destination):
         raise RuntimeError("Expected just 1.59.0")
     if output("xcodegen", "--version") != "Version: 2.46.0":
         raise RuntimeError("Expected XcodeGen 2.46.0")
-    if output("swiftformat", "--version") != "0.64.5":
-        raise RuntimeError("Expected SwiftFormat 0.64.5 in macos-medium")
-    run("rustup", "toolchain", "install", "1.99.1", "--profile", "minimal")
+    check_swiftformat(local)
+    run("rustup", "toolchain", "install", "1.99.1", "--profile", "minimal", "--no-self-update")
     os.environ["RUSTUP_TOOLCHAIN"] = "1.99.1"
     print(output("rustc", "--version"), flush=True)
-
-
-def validate_runtimes(data):
-    """Require the selected iOS and watchOS simulator runtimes."""
-    available = {r["identifier"] for r in data["runtimes"] if r.get("isAvailable")}
-    required = {RUNTIME, "com.apple.CoreSimulator.SimRuntime.watchOS-26-2"}
-    if not required <= available:
-        raise RuntimeError(f"Missing simulator runtimes: {sorted(required - available)}")
 
 
 def reports(bundle, directory):
@@ -92,7 +73,7 @@ def reports(bundle, directory):
     print(text, flush=True)
 
 
-def main():
+def main(local_xcode=False):
     """Build/test with simulator identity and retain diagnostics, including on test failure."""
     directory = Path("logs/ios-ci").resolve()
     directory.mkdir(parents=True, exist_ok=True)
@@ -108,8 +89,8 @@ def main():
         bundle = workspace / "tests.xcresult"
         status = 1
         try:
-            select_xcode()
-            install_tools(cache, workspace / "tools")
+            select_xcode(local=local_xcode)
+            install_tools(cache, workspace / "tools", local=local_xcode)
             checkout = prepare(Path.cwd(), cache)
             os.environ.pop("CARGO_TARGET_DIR", None)
             runtime_data = json.loads(output("xcrun", "simctl", "list", "runtimes", "--json"))
@@ -128,7 +109,7 @@ def main():
                     print(line, end="", flush=True)
                     log.write(line)
                 status = process.wait()
-            resolved = checkout / "src/eigin_ios/Eigin-iOS.xcodeproj/project.xcworkspace/xcshareddata/swiftpm/Package.resolved"
+            resolved = checkout / RESOLUTION
             if resolved.exists():
                 (directory / "Package.resolved").write_bytes(resolved.read_bytes())
             try:
@@ -145,4 +126,4 @@ def main():
 
 
 if __name__ == "__main__":
-    sys.exit(main())
+    sys.exit(main(local_xcode=sys.argv[1:] == ['--local-xcode']))
