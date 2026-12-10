@@ -31,7 +31,8 @@ presigned download URLs — and the app verifies every file before use.
 
 ## Abuse prevention
 
-- A shared key (`x-eigin-key`) gates every request.
+- The bundled `x-eigin-key` is a public client identifier that filters untargeted traffic; it cannot prove client authenticity.
+- Wallet bearer tokens authorize balance access and inference; verified purchases and grants fund spending.
 - Per-IP rate limiting caps call speed.
 - Per-purchase rate limiting caps how many devices consume one credit pack.
 - Shared quota pools bound total usage; an exhausted pool pauses the feature until it resets.

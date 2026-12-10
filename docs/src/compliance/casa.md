@@ -66,7 +66,7 @@ The only credential is a per-wallet credit token from `POST /v1/credits/redeem`:
 | 2.2.2 | N/A | No passwords |
 | 2.2.3 | N/A | Tokens are stateful and revocable at any time |
 | 2.3.1, 2.3.2 | N/A | No cookies are set or read |
-| 2.3.3 | Met | Authorization uses per-wallet revocable tokens, 256 bits of CSPRNG generated at redemption ([`token.rs`](https://code.eigin.ai/dev/eigin/-/blob/main/src/eigin_relay/src/credits/token.rs)). The static `x-eigin-key` is not a credential: it filters untargeted internet traffic and, since it ships in the app binary and is extractable, is not treated as a secret ([`key.rs`](https://code.eigin.ai/dev/eigin/-/blob/main/src/eigin_relay/src/auth/key.rs)) |
+| 2.3.3 | Met | Authorization uses per-wallet revocable tokens, 256 bits of CSPRNG generated at redemption ([`token.rs`](https://code.eigin.ai/dev/eigin/-/blob/main/src/eigin_relay/src/credits/token.rs)). The static `x-eigin-key` is a public client identifier: it ships in the app binary, is extractable, and filters untargeted internet traffic. It cannot prove installation authenticity or authorize wallet access. Independent rate limits, quota pools, purchase verification, and wallet balance checks protect relay resources ([`key.rs`](https://code.eigin.ai/dev/eigin/-/blob/main/src/eigin_relay/src/auth/key.rs)) |
 | 2.3.4 | N/A | Tokens are opaque random values carrying no claims |
 | 2.4.1 | Met | Redemption requires a verified Apple transaction JWS ([`single.rs`](https://code.eigin.ai/dev/eigin/-/blob/main/src/eigin_relay/src/credits/apple/single.rs)) or an Ed25519-signed grant; spend requires the bearer token on every request. No account modifications exist. Sandbox transactions verify identically, in separate capped wallets |
 
@@ -214,7 +214,9 @@ Web search reaches one provider, Staan. MCP servers are added by the user and ga
 
 **Separation.** Non-secret settings are plain `environment_variables`. Secrets are `secret_environment_variables`, which Scaleway stores encrypted and never returns through the console or API ([`container.tf`](https://code.eigin.ai/dev/eigin/-/blob/main/infra/scaleway/modules/relay/container.tf)).
 
-**Origin.** Secrets we mint are automatically generated with Terraform: 32 random bytes for the token encryption key, a 32-character random relay key, an Ed25519 grant keypair ([`secrets.tf`](https://code.eigin.ai/dev/eigin/-/blob/main/infra/scaleway/modules/relay/secrets.tf)). Provider API keys come from an untracked `.env`, since only their issuer can create them.
+**Origin.** Secrets we mint are automatically generated with Terraform: 32 random bytes for the token encryption key and an Ed25519 grant keypair ([`secrets.tf`](https://code.eigin.ai/dev/eigin/-/blob/main/infra/scaleway/modules/relay/secrets.tf)). Provider API keys come from an untracked `.env`, since only their issuer can create them.
+
+Terraform also generates the 32-character relay client identifier. It is distributed in the app and public, even though deployment stores it alongside secrets.
 
 **Database.** Terraform creates a dedicated IAM application. Its API key is scoped to that database alone, so no credential is shared.
 
@@ -224,4 +226,4 @@ Web search reaches one provider, Staan. MCP servers are added by the user and ga
 
 **Monitoring.** Scaleway Audit Trail records IAM and database events for the organization, always on. Injected secrets are write-only — the console and API never return them — so the monitored surface is the IAM credentials able to replace them.
 
-**Rotation.** Every secret can be rotated. The relay key accepts a previous value alongside the current one, so shipped clients keep working during a change. The grant keypair and the token encryption key are replaced in place.
+**Rotation.** Every secret can be rotated. The public relay identifier separately accepts a previous value alongside the current one, so shipped clients keep working during a change. The grant keypair and the token encryption key are replaced in place.

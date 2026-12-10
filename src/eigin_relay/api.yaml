@@ -60,7 +60,7 @@ components:
       in: header
       name: x-eigin-key
       description: |
-        Shared secret for Eigin clients.
+        Public client identifier bundled with the app. Filters untargeted traffic.
 
     BearerToken:
       type: http

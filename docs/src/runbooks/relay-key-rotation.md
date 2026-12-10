@@ -4,6 +4,11 @@ Rotate the `x-eigin-key` client gate. It encrypts no stored data, so there's not
 migrate — the relay accepts a generated primary plus, during a rotation, an old secondary
 so already-shipped app builds keep working. Old builds age out.
 
+The bundled key is a public client identifier. Rotation preserves compatibility with
+shipped builds; it cannot establish installation authenticity or make the key confidential.
+Rate limits, quota pools, purchase verification, and wallet authorization protect resources
+independently of this gate.
+
 `ENV` is `staging` or `production`. Prepare your shell first:
 
 ```sh

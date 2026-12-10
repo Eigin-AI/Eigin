@@ -1,7 +1,7 @@
 # Eigin Relay
 Rust, Axum 0.8, Tower, Tokio.
 
-The relay provides connectivity services that can't be bundled into the app — primarily proxying search APIs (Staan) while managing a community pool of shared API quota. It also enforces per-IP rate limiting and authenticates requests from Eigin clients.
+The relay provides connectivity services that can't be bundled into the app — primarily proxying search APIs (Staan) while managing a community pool of shared API quota. It also enforces per-IP rate limiting and checks a public client identifier on key-gated routes.
 
 Going forward, this is the intended home for agent synchronisation and agent-to-agent discovery. Neither is implemented yet.
 
@@ -74,7 +74,7 @@ All configuration is via environment variables:
 | Variable | Default | Description |
 |---|---|---|
 | `STAAN_API_KEY` | required | Upstream search API key |
-| `EIGIN_RELAY_PRIMARY_KEY` | required | Shared auth key expected from Eigin clients (the key the app bakes in) |
+| `EIGIN_RELAY_PRIMARY_KEY` | required | Public client identifier bundled in the app; filters untargeted traffic |
 | `EIGIN_RELAY_SECONDARY_KEY` | — | Optional second accepted key. Holds the previous key during a rotation so already-shipped app builds keep working; clear it once they retire. |
 | `SEARCH_API_URL` | `https://api.staan.ai/v2` | Upstream search base URL |
 | `RATE_LIMIT_REQUESTS` | `10` | Max requests per window per IP |
@@ -129,7 +129,7 @@ MR bumps `assets.toml` (the image hash covers it, so the deploy is automatic). S
 
 ## Design principles
 
-**Stateless and anonymous by design.** The relay is a bridge, not a backend. It holds no user data and no user identifiers. The shared auth key exists to exclude non-Eigin clients, not to identify who is asking. This constraint applies to future work too — agent sync and agent-to-agent connectivity should be designed to preserve anonymity, not work around it.
+**Stateless and anonymous by design.** The relay is a bridge, not a backend. It holds no user data and no user identifiers. The bundled relay key is a public client identifier that filters untargeted traffic. It cannot establish installation authenticity. Rate limits, quota pools, purchase verification, and wallet bearer authorization protect resources independently. This constraint applies to future work too — agent sync and agent-to-agent connectivity should be designed to preserve anonymity, not work around it.
 
 **The credit ledger stores purchase fingerprints, never user identity.** A wallet is keyed by a SHA-256 hash of an Apple transaction ID — it identifies a purchase, not a person. The user never creates an Eigin account. We know about purchases; we do not know about users.
 
@@ -148,7 +148,7 @@ file so a deploy picks up changes automatically.
 
 - **Shared state**: `AppState` is wrapped in `Arc` and passed to all handlers via Axum's `.with_state()`
 - **Quota pool**: The monthly search quota is tracked in `Pool` and persisted via a `PoolBackend`. In production this is S3 with ETag-based optimistic locking; locally it can be a file or in-memory.
-- **Auth**: All routes except `/health` require a valid `x-eigin-key` header (matching the configured primary or secondary key), enforced via Tower middleware
+- **Auth**: API routes except `/health`, `/docs`, `/docs/scalar.js`, and `/webhooks/apple/appstore` require a valid `x-eigin-key` header (matching the configured primary or secondary key), enforced via Tower middleware
 - **Tests**: Integration tests mock the upstream search API with `httpmock`; quota tests use `InMemoryQuota` (Postgres quota tests are `#[ignore]`, gated on `DATABASE_URL`) — no env var mutation
 
 ## Deployment
