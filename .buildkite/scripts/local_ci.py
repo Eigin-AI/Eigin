@@ -158,10 +158,7 @@ def main():
     parser.add_argument('--force', action='store_true')
     args = parser.parse_args()
     os.chdir(os.fsdecode(git('rev-parse', '--show-toplevel').rstrip(b'\n')))
-    state = Path(os.fsdecode(git('rev-parse', '--absolute-git-dir').strip())) / 'local-ci'
-    # Keep large build caches outside both checkout and Git metadata.
-    worktree = hashlib.sha256(os.fsencode(state)).hexdigest()[:20]
-    state = Path.home() / '.cache' / 'eigin-local-ci' / worktree
+    state = Path.cwd() / '.ci'
     state.mkdir(parents=True, exist_ok=True)
     base = args.base or target_ref()
     errors = []

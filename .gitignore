@@ -54,6 +54,9 @@ Package.resolved
 src/eigin_ios/DerivedData/
 src/eigin_ios/Build/
 
+# Local CI state is disposable with the worktree.
+/.ci/
+
 # CocoaPods
 #
 # We recommend against adding the Pods directory to your .gitignore. However

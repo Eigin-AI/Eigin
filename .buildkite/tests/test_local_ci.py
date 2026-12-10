@@ -9,7 +9,8 @@ import tempfile
 import unittest
 from unittest.mock import patch
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'scripts'))
+ROOT = Path(__file__).resolve().parents[2]
+sys.path.insert(0, str(ROOT / '.buildkite' / 'scripts'))
 import local_ci
 from ci_selection import selected
 from local_inputs import changed, copy_checkout
@@ -28,7 +29,7 @@ class LocalCITests(unittest.TestCase):
         self.source = Path('src/eigin_relay/source')
         self.source.parent.mkdir(parents=True)
         self.source.write_text('initial')
-        Path('.gitignore').write_text('state/\nlogs/\n.env\n')
+        Path('.gitignore').write_text((ROOT / '.gitignore').read_text() + '\n/state/\n/logs/\n')
         self.git('add', '.')
         self.git('-c', 'user.name=CI', '-c', 'user.email=ci@example.test', 'commit', '-qm', 'base')
 
@@ -79,6 +80,9 @@ class LocalCITests(unittest.TestCase):
                                   capture_output=True, text=True, env=env)
         first = cli()
         self.assertEqual(first.returncode, 0, first.stdout + first.stderr)
+        self.assertTrue(Path('.ci/postgres.pass').is_file())
+        self.assertTrue(Path('.ci/build/postgres').is_dir())
+        self.assertFalse((self.state / '.cache/eigin-local-ci').exists())
         self.assertIn('postgres: reused', cli().stdout)
         (bin_dir / 'gtimeout').unlink()
         failed = cli()
@@ -147,11 +151,16 @@ class LocalCITests(unittest.TestCase):
         self.assertEqual(changed('HEAD'), {str(self.source), str(renamed), 'justfile'})
         self.assertEqual(set(selected(changed('HEAD'))), set(local_ci.CHECKS))
         self.assertIsNone(changed('unavailable-target'))
+        before = local_ci.fingerprint('worktree', '', all_inputs=True)
+        Path('.ci').mkdir()
+        Path('.ci/relay.pass').touch()
+        self.assertEqual(local_ci.fingerprint('worktree', '', all_inputs=True), before)
         with tempfile.TemporaryDirectory() as temp:
             dest = Path(temp) / 'checkout'
             copy_checkout(dest)
             self.assertFalse((dest / self.source).exists())
             self.assertFalse((dest / '.env').exists())
+            self.assertFalse((dest / '.ci').exists())
             self.assertEqual((dest / renamed).read_text(), 'unstaged')
             self.assertTrue((dest / 'justfile').is_file())
 

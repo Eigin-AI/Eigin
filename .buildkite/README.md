@@ -15,7 +15,9 @@ Install **Python 3.11+** as `python3`. Linux suites need Docker with `linux/amd6
 
 Local and hosted CI use the [same selection rules](scripts/ci_selection.py) for Versions, CI regressions, relay, Postgres, SDK and iOS. Local selection includes uncommitted changes and non-ignored untracked files. The target defaults to the open MR target (`glab`) or `origin/HEAD` before MR creation. An unknown comparison selects all suites.
 
-Successful local checks are reused when their inputs and toolchain match. SDK and iOS passes expire after 24 hours because external packages can change. iOS also requires the same saved Swift package resolution. Remove `~/.cache/eigin-local-ci/` for a cold start.
+Successful local checks are reused when their inputs and toolchain match. SDK and iOS passes expire after 24 hours because external packages can change. iOS also requires the same saved Swift package resolution.
+
+Each worktree keeps its local CI state in `.ci/`. Remove that directory for a cold start. Removing the worktree also removes its cache. If older runs left a cache at `~/.cache/eigin-local-ci/`, you can remove it separately once those runs have stopped.
 
 ## Cloud checks
 
