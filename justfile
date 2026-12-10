@@ -527,3 +527,8 @@ infra command env="staging":
             exit 1
             ;;
     esac
+
+# Run the applicable MR checks locally; use --plan to preview.
+[positional-arguments]
+ci *args:
+    python3 .buildkite/scripts/local_ci.py "$@"

@@ -50,7 +50,7 @@ Website releases and hosting CORS configuration are independent of docs fonts.
 - Uploads use `aws s3 sync --delete` to `s3://eigin-docs/` through Scaleway's
   `https://s3.fr-par.scw.cloud` endpoint.
 - Font and AWS secrets are restricted to main webhook builds. MR jobs cannot
-  access them. See `.buildkite/README.md` for setup and secret policies.
+  access them. See `.buildkite/operations.md` for setup and secret policies.
 - The build container receives the font token; the upload container receives AWS
   credentials. Neither uses the versions cache. No font-bearing CI artifacts are uploaded.
 

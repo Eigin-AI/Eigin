@@ -5,7 +5,11 @@ Eigin is a monorepo. Install the tools for the part you're working on. See [Buil
 ## Required for everything
 
 - [just](https://github.com/casey/just): the command runner. Every task in the repo runs through it.
-- [Rust](https://rustup.rs): the toolchain. Every `just` recipe runs through the Rust `tools/` CLI, even for iOS-only work.
+- [Rust](https://rustup.rs): the toolchain. Repository tools and iOS generation use Rust.
+
+## Local CI
+
+Install [Python 3.11 or newer](https://www.python.org/downloads/) as `python3` for `just ci`, including `--plan`. Install the [suite-specific prerequisites](./build-from-source.md#prerequisites) for the checks you run.
 
 ## The pi coding agent
 

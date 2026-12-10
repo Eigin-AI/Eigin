@@ -1,51 +1,42 @@
 steps:
   - label: ":rust: Versions"
     key: versions
+    depends_on: mr-approval
     agents:
       queue: linux-small
-    if: build.branch == "main" || (build.pull_request.id != null && build.pull_request.repository == pipeline.repository)
+    if: build.branch == "main" || (build.pull_request.id != null && build.pull_request.repository == pipeline.repository && "${EIGIN_VERSIONS:-yes}" == "yes")
     timeout_in_minutes: 30
     cache:
       name: versions-v1
       size: 20g
       paths:
         - /cache/eigin-versions
-    command: >-
-      docker run --rm
-      --volume "$$PWD:/work"
-      --volume /cache/eigin-versions:/ci-cache
-      --env CARGO_HOME=/ci-cache/cargo
-      --env CARGO_TARGET_DIR=/ci-cache/target
-      --workdir /work
-      rust:1-bookworm
-      python3 .buildkite/scripts/check-versions.py
+    command: bash .buildkite/scripts/run-baseline.sh versions
 
   - label: ":pipeline: Select Linux tests"
     key: linux-select
     depends_on:
+      - mr-approval
       - main-test-approval
     agents:
       queue: linux-small
-    if: build.branch == "main" || (build.pull_request.id != null && build.pull_request.repository == pipeline.repository)
+    if: build.branch == "main" || (build.pull_request.id != null && build.pull_request.repository == pipeline.repository && "${EIGIN_LINUX:-yes}" == "yes")
     timeout_in_minutes: 5
-    command: bash .buildkite/scripts/upload-linux-tests.sh
+    command: bash .buildkite/scripts/upload-tests.sh linux ${EIGIN_COMPONENTS:-all}
 
   - label: ":python: CI regression tests"
     key: ci-tests
+    if: build.pull_request.id == null || build.pull_request.repository != pipeline.repository || "${EIGIN_CI_TESTS:-yes}" == "yes"
+    depends_on: mr-approval
     agents:
       queue: linux-small
     timeout_in_minutes: 5
-    command: >-
-      docker run --rm
-      --volume "$$PWD:/work:ro"
-      --workdir /work
-      --env PYTHONDONTWRITEBYTECODE=1
-      rust:1-bookworm
-      python3 .buildkite/scripts/check-ci.py
+    command: bash .buildkite/scripts/run-baseline.sh ci
 
   # Same-repository branch writers are trusted with these CLA credentials.
   - label: ":memo: Contributor agreement"
     key: cla
+    depends_on: mr-approval
     agents:
       queue: linux-small
     if: build.pull_request.id != null && build.pull_request.repository == pipeline.repository
@@ -100,13 +91,11 @@ steps:
 
   - label: ":pipeline: Select iOS tests"
     key: ios-select
-    if: build.branch == "main" || (build.pull_request.id != null && build.pull_request.repository == pipeline.repository)
+    if: build.branch == "main" || (build.pull_request.id != null && build.pull_request.repository == pipeline.repository && "${EIGIN_IOS:-yes}" == "yes")
     depends_on:
+      - mr-approval
       - main-test-approval
-      - versions
-      - ci-tests
-      - cla
     agents:
       queue: linux-small
     timeout_in_minutes: 5
-    command: bash .buildkite/scripts/upload-ios-tests.sh
+    command: bash .buildkite/scripts/upload-tests.sh ios

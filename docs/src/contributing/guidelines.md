@@ -5,7 +5,7 @@ For SDK binding and testing guidance, see [Developing the SDK](sdk.md).
 ## Submitting changes
 
 - Keep merge requests focused. One thing at a time.
-- Run `just build` and `just test` before you open an MR. It should compile, build, and pass tests.
+- Set up the [local CI prerequisites](./development-environment.md#local-ci), then run `just ci` before opening an MR and again after review fixes. Use `--base origin/<target>` for a non-default target.
 - Run `just format`. The formatter does what's required, don't hand-format.
 - Follow the GitLab merge request template.
 - Write a clear description of what changed and why.

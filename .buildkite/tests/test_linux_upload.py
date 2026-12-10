@@ -11,10 +11,10 @@ ROOT = Path(__file__).resolve().parents[2]
 
 
 class UploadTests(unittest.TestCase):
-    script = ".buildkite/scripts/upload-linux-tests.sh"
+    script = ".buildkite/scripts/upload-pipeline.sh"
     target_variable = "MR_DIFF_TARGET"
 
-    def upload(self, failure="", branch="main", pull_request="12"):
+    def upload(self, failure="", branch="main", pull_request="12", checks="relay sdk"):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
             command = '''#!/usr/bin/env python3
@@ -22,22 +22,20 @@ import json, os, pathlib, sys
 name = pathlib.Path(sys.argv[0]).name
 args = sys.argv[1:]
 with open(os.environ["COMMAND_LOG"], "a") as log:
-    log.write(json.dumps([name, args, os.environ.get(os.environ["TARGET_VARIABLE"])]) + "\\n")
+    log.write(json.dumps([name, args, os.environ.get(os.environ["TARGET_VARIABLE"]), {key: value for key, value in os.environ.items() if key.startswith("EIGIN_")}]) + "\\n")
 if name == os.environ.get("FAIL_COMMAND"):
     sys.exit(7)
 if name == "git" and args[0] == "rev-parse":
     print("a" * 40)
 if name == "docker":
-    print('{"steps": [{"command": "true"}]}')
-if name == "buildkite-agent":
-    json.loads(pathlib.Path(args[2]).read_text())
+    print(os.environ["CHECKS"])
 '''
             for name in ("git", "docker", "buildkite-agent"):
                 path = root / name
                 path.write_text(command)
                 path.chmod(0o755)
             env = {**os.environ, "PATH": f"{root}:{os.environ['PATH']}",
-                   "COMMAND_LOG": str(root / "log"), "FAIL_COMMAND": failure,
+                   "COMMAND_LOG": str(root / "log"), "FAIL_COMMAND": failure, "CHECKS": checks,
                    "TARGET_VARIABLE": self.target_variable,
                    "BUILDKITE_PULL_REQUEST": pull_request,
                    "BUILDKITE_PULL_REQUEST_BASE_BRANCH": branch}
@@ -49,7 +47,7 @@ if name == "buildkite-agent":
     def test_fetched_sha_reaches_selector_and_pipeline_upload(self):
         result, calls = self.upload()
         self.assertEqual(result.returncode, 0, result.stderr)
-        self.assertIn(["git", ["fetch", "--no-tags", "origin", "refs/heads/main"], ""], calls)
+        self.assertIn(["git", ["fetch", "--no-tags", "origin", "refs/heads/main"], ""], [call[:3] for call in calls])
         docker = next(call for call in calls if call[0] == "docker")
         self.assertEqual(docker[2], "a" * 40)
         self.assertEqual(calls[-1][0], "buildkite-agent")
@@ -72,4 +70,17 @@ if name == "buildkite-agent":
         result, calls = self.upload(pull_request="false")
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertFalse(any(call[0] == "git" for call in calls))
-        self.assertEqual(next(call[2] for call in calls if call[0] == "docker"), "")
+        self.assertFalse(any(call[0] == "docker" for call in calls))
+
+    def test_upload_exposes_only_selected_suites(self):
+        for checks in ('', 'versions', 'ci-tests ios', 'relay postgres sdk'):
+            with self.subTest(checks=checks):
+                result, calls = self.upload(checks=checks)
+                self.assertEqual(result.returncode, 0, result.stderr)
+                env = calls[-1][3]
+                for name in ('versions', 'ci-tests', 'ios'):
+                    self.assertEqual(env['EIGIN_' + name.upper().replace('-', '_')],
+                                     'yes' if name in checks.split() else 'no')
+                components = [n for n in checks.split() if n in ('relay', 'postgres', 'sdk')]
+                self.assertEqual(env['EIGIN_COMPONENTS'].split(), components)
+                self.assertEqual(env['EIGIN_LINUX'], 'yes' if components else 'no')
