@@ -162,7 +162,9 @@ if args[0] == "run" and "python3" in args and os.environ.get("FAIL_TESTS") == "1
     def test_relay_does_not_require_database_or_network_options(self):
         result, calls = self.run_job("relay")
         self.assertEqual(result.returncode, 0, result.stderr)
-        self.assertEqual(sum(c[0] == "run" for c in calls), 1)
+        runs = [c for c in calls if c[0] == "run"]
+        self.assertEqual(len(runs), 1)
+        self.assertIn("CARGO_INCREMENTAL=0", runs[0])
         self.assertFalse(any(c[0] == "exec" for c in calls))
 
     def test_postgres_is_local_isolated_and_cleaned(self):

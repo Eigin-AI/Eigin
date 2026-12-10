@@ -137,6 +137,7 @@ class RunnerTests(unittest.TestCase):
                         self.assertEqual(runner.main(), exit_code)
                         command.assert_called_once()
                         self.assertEqual(command.call_args.args[0], ["just", "test", "ios", "--verbose"])
+                        self.assertEqual(os.environ["CARGO_INCREMENTAL"], "0")
                         self.assertEqual(os.environ["IOS_TEST_AD_HOC_SIGNING"], "true")
                         self.assertIn("id=device-id", os.environ["IOS_TEST_DESTINATION"])
                         self.assertEqual(os.environ["IOS_TEST_DERIVED_DATA"], str(Path(temp) / "cache/DerivedData"))

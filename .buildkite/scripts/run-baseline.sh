@@ -8,4 +8,5 @@ case "${1:-}" in
   ci) options=(--volume "$PWD:/work:ro" --env PYTHONDONTWRITEBYTECODE=1);;
   *) exit 2;;
 esac
-docker run --rm --platform linux/amd64 "${options[@]}" --workdir /work "$RUST_IMAGE" python3 ".buildkite/scripts/check-$1.py"
+docker run --rm --platform linux/amd64 --env CARGO_INCREMENTAL=0 \
+    "${options[@]}" --workdir /work "$RUST_IMAGE" python3 ".buildkite/scripts/check-$1.py"

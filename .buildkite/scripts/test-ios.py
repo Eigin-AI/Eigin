@@ -80,6 +80,7 @@ def main(local_xcode=False):
     cache = Path(os.environ.get("IOS_CACHE_DIR", str(Path.home() / ".cache/eigin-ios")))
     cache.mkdir(parents=True, exist_ok=True)
     os.environ["CARGO_HOME"] = str(cache / "cargo")
+    os.environ["CARGO_INCREMENTAL"] = "0"
     if Path(".env").exists():
         raise RuntimeError("CI expects a clean checkout without .env")
     simulator = None

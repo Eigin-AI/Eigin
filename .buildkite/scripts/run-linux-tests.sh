@@ -14,7 +14,7 @@ options=(--rm --name "eigin-test-$suffix"
     --volume "$PWD:/work" --workdir /work
     --volume "$cache:/ci-cache"
     --env CARGO_HOME=/ci-cache/cargo --env CARGO_TARGET_DIR=/ci-cache/target
-    --env PYTHONDONTWRITEBYTECODE=1)
+    --env CARGO_INCREMENTAL=0 --env PYTHONDONTWRITEBYTECODE=1)
 test_container="eigin-test-$suffix"
 postgres_container="eigin-postgres-$suffix"
 cleanup() {

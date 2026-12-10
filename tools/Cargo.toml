@@ -41,3 +41,6 @@ tempfile = "3"
 [[example]]
 name = "screening-predict"
 path = "evals/screening/predict.rs"
+
+[profile.dev]
+debug = "line-tables-only"
