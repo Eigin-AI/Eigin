@@ -24418,6 +24418,91 @@
           }
         }
       }
+    },
+    "errors.liveCall.alreadyActive": {
+      "comment": "Live call startup error and recovery guidance",
+      "localizations": {
+        "da": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Et andet opkald er stadig aktivt eller ved at afslutte. Vent et øjeblik, og prøv igen."
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Another call is still ending or active. Wait a moment, then try again."
+          }
+        }
+      }
+    },
+    "errors.liveCall.audioActivation": {
+      "comment": "Live call startup error and recovery guidance",
+      "localizations": {
+        "da": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Opkaldslyden blev ikke tilgængelig. Afslut andre opkald, tjek lydforbindelsen, og prøv igen."
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Call audio did not become available. End any other call, check your audio connection, and try again."
+          }
+        }
+      }
+    },
+    "errors.liveCall.captureStartup": {
+      "comment": "Live call startup error and recovery guidance",
+      "localizations": {
+        "da": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Mikrofonen kunne ikke starte. Tjek lydforbindelsen, og prøv at ringe igen."
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The microphone could not start. Check your audio connection and try calling again."
+          }
+        }
+      }
+    },
+    "errors.liveCall.microphonePermission": {
+      "comment": "Live call startup error and recovery guidance",
+      "localizations": {
+        "da": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Mikrofonadgang er slået fra. Slå den til for Eigin i Indstillinger, og ring igen."
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Microphone access is off. Enable it for Eigin in Settings, then call again."
+          }
+        }
+      }
+    },
+    "errors.liveCall.setupFailed": {
+      "comment": "Live call startup error and recovery guidance",
+      "localizations": {
+        "da": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Opkaldet kunne ikke starte. Tjek lydforbindelsen, og prøv igen."
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The call could not start. Check your audio connection and try again."
+          }
+        }
+      }
     }
   },
   "version": "1.1"

@@ -5,7 +5,7 @@ import SwiftUI
 /// - Listening: dictation text flows in centered and large, like the agent speaking.
 /// - Processing: "Thinking..." or the active tool name.
 /// - Speaking: the agent's words stream in as they are spoken.
-/// - Idle: "Connecting..."
+/// - Connecting: "Connecting..."
 ///
 /// Every state renders through one container: text starts under the avatar and
 /// grows downward, then pins to the bottom once it fills the region so new
@@ -80,7 +80,7 @@ struct LiveCallStatus: View {
         case .processing:
             service.activeToolDisplayName
                 ?? Localized.Agent.thinking
-        case .idle:
+        case .idle, .connecting:
             Localized.Network.connecting
         case .listening, .speaking:
             nil

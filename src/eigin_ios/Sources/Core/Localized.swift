@@ -1199,6 +1199,33 @@ enum Localized {
             }
         }
 
+        enum LiveCall {
+            /// Live call startup error and recovery guidance
+            static var alreadyActive: String {
+                Localized.get("errors.liveCall.alreadyActive")
+            }
+
+            /// Live call startup error and recovery guidance
+            static var audioActivation: String {
+                Localized.get("errors.liveCall.audioActivation")
+            }
+
+            /// Live call startup error and recovery guidance
+            static var captureStartup: String {
+                Localized.get("errors.liveCall.captureStartup")
+            }
+
+            /// Live call startup error and recovery guidance
+            static var microphonePermission: String {
+                Localized.get("errors.liveCall.microphonePermission")
+            }
+
+            /// Live call startup error and recovery guidance
+            static var setupFailed: String {
+                Localized.get("errors.liveCall.setupFailed")
+            }
+        }
+
         enum Network {
             /// Short error title when the device has no internet connection
             static var noConnection: String {

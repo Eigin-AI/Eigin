@@ -34,6 +34,14 @@ struct ChatView: View {
     /// False until the loaded history has been parsed into ``MarkdownDocumentCache``, so
     /// the feed's first frame draws at final heights instead of settling into them.
     @State private var isContentReady = false
+    @State private var isCallCoverActive = false
+    @State private var bottomScrollRequest: UUID?
+
+    private struct ContentPreparationID: Equatable {
+        var isLoaded: Bool
+        var callReturn: UUID?
+    }
+
     @Environment(\.dismiss) private var dismiss
     @Injected(\.chatAttachmentStore) private var attachmentStore
     @Injected(\.aiConsentStore) private var consentStore
@@ -145,7 +153,8 @@ struct ChatView: View {
     /// messages, and only the blocks the library draws: code, dividers and tables have
     /// their own views.
     private func prewarmMarkdown() async {
-        guard viewModel.window.isPreloaded, !isContentReady else { return }
+        guard viewModel.window.isPreloaded, !isContentReady, !isCallCoverActive else { return }
+        let callReturn = bottomScrollRequest
         // Documents are cached by block text, so the message ID here is immaterial.
         let texts = viewModel.window.messages
             .filter { $0.role != "user" }
@@ -154,7 +163,9 @@ struct ChatView: View {
             .filter { $0.kind.usesMarkdownRenderer }
             .map(\.text)
         await markdownDocumentCache.prewarm(texts, config: markdownRenderConfig)
-        withAnimation(.easeIn(duration: Animations.fast)) { isContentReady = true }
+        guard !Task.isCancelled, !isCallCoverActive,
+              bottomScrollRequest == callReturn else { return }
+        isContentReady = true
     }
 
     /// Changes that could alter which models are on offer.
@@ -225,6 +236,7 @@ struct ChatView: View {
                         hasNewerMessages: viewModel.window.hasNewerMessages,
                         onLoadNewer: { viewModel.window.loadNewerMessages() },
                         onSnapToBottom: { viewModel.window.snapToBottom() },
+                        bottomScrollRequest: bottomScrollRequest,
                         onScrollPositionChanged: { isAtBottom in
                             viewModel.window.isUserAtBottom = isAtBottom
                         }
@@ -321,7 +333,7 @@ struct ChatView: View {
         }
         .background(colors.surface.standard.base.ignoresSafeArea())
         .toolbar(.hidden, for: .navigationBar)
-        .fullScreenCover(isPresented: $showLiveCall) {
+        .fullScreenCover(isPresented: $showLiveCall, onDismiss: finishLiveCall) {
             if let agent, let provider = activeProvider {
                 LiveCallView(
                     agent: agent,
@@ -397,21 +409,15 @@ struct ChatView: View {
             }
         }
         .task(id: visionGateKey) { await refreshVisionSupport() }
-        .task(id: viewModel.window.isPreloaded) { await prewarmMarkdown() }
+        .task(id: ContentPreparationID(
+            isLoaded: viewModel.window.isPreloaded, callReturn: bottomScrollRequest
+        )) { await prewarmMarkdown() }
         .task(id: viewModel.window.isPreloaded) { replyFirstIfAwaited() }
         // Attempts are what change model health, so re-ask once each turn settles:
         // the last vision-capable model may have been quarantined mid-conversation.
         .onChange(of: viewModel.isTurnInProgress) { _, inProgress in
             guard !inProgress else { return }
             Task { await refreshVisionSupport() }
-        }
-        .onChange(of: showLiveCall) { wasPresented, isPresented in
-            if wasPresented, !isPresented {
-                viewModel.syncLiveCallMessages()
-                if let agent, let provider = activeProvider {
-                    viewModel.generateTitle(agent: agent, provider: provider)
-                }
-            }
         }
         .onChange(of: supportsVision) { _, nowSupports in
             // When the model switches away from vision, clear any staged images.
@@ -477,9 +483,21 @@ struct ChatView: View {
         }
     }
 
+    private func finishLiveCall() {
+        isCallCoverActive = false
+        isContentReady = false
+        viewModel.syncLiveCallMessages()
+        bottomScrollRequest = UUID()
+        if let agent, let provider = activeProvider {
+            viewModel.generateTitle(agent: agent, provider: provider)
+        }
+    }
+
     private func openLiveCall() {
         guard canSend, let history = viewModel.historyForLiveCall() else { return }
         liveCallHistory = history
+        isCallCoverActive = true
+        isContentReady = false
         showLiveCall = true
     }
 

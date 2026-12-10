@@ -13,6 +13,9 @@ final class AudioRouteCoordinator {
     /// Called, debounced, when the active audio graph should be rebuilt.
     var onRecover: (() -> Void)?
 
+    /// Delivers route policy events before debounced graph recovery.
+    var onRouteChange: ((AVAudioSession.RouteChangeReason) -> Void)?
+
     private var observers: [NSObjectProtocol] = []
     private var debounceTask: Task<Void, Never>?
     private let debounceInterval: Duration
@@ -59,12 +62,11 @@ final class AudioRouteCoordinator {
     // MARK: - Handlers
 
     private func handleRouteChange(_ reason: AVAudioSession.RouteChangeReason?) {
-        // Only act when a device appears or disappears — this covers every
-        // Bluetooth/headphone/car switch, including swaps between two devices
-        // with the same audio format. Deliberately ignore `.override` (which we
-        // trigger ourselves via speaker routing) to avoid a feedback loop.
+        LiveCallAudioDiagnostics.record("route reason=\(reason?.rawValue ?? 0)")
+        if let reason { onRouteChange?(reason) }
+        // Recovery never changes routing, so user overrides can safely rebuild the graph.
         switch reason {
-        case .newDeviceAvailable, .oldDeviceUnavailable:
+        case .newDeviceAvailable, .oldDeviceUnavailable, .routeConfigurationChange, .override:
             scheduleRecover()
         default:
             break
@@ -73,6 +75,7 @@ final class AudioRouteCoordinator {
 
     private func handleInterruption(_ type: AVAudioSession.InterruptionType?) {
         // Rebuild once an interruption ends and the session is ours again.
+        LiveCallAudioDiagnostics.record("interruption type=\(type?.rawValue ?? 0)")
         if type == .ended { scheduleRecover() }
     }
 
