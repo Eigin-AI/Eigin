@@ -226,11 +226,9 @@ const content: HomeContent = {
     title: "Make AI yours.\nStarting now.",
     visual: "Eigin on an iPhone, offering to fill in a school trip form.",
     badge: {
-      eyebrow: "Join the beta",
-      label: "TestFlight",
-      accessibleLabel: "Join the Eigin iPhone beta on TestFlight",
+      accessibleLabel: "Download Eigin for iPhone on the App Store",
     },
-    instructions: "Sign up for early access on iPhone.",
+    instructions: "Get the beta for iOS on the App Store.",
     more: "Coming soon to more platforms.",
     roadmap: { label: "See our roadmap", href: "/en/roadmap/" },
   },

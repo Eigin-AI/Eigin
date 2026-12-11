@@ -81,7 +81,7 @@ export type HomeContent = {
     motion: { pause: string; play: string };
     title: string;
     visual: string;
-    badge: { eyebrow: string; label: string; accessibleLabel: string };
+    badge: { accessibleLabel: string };
     instructions: string;
     more: string;
     roadmap: { label: string; href: string };

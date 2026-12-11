@@ -3,7 +3,7 @@
 Eigin is a personal AI agent built to be private, safe and under your control.
 
 [![License: AGPL-3.0](https://img.shields.io/badge/license-AGPL--3.0-2F2D2B)](LICENSE)
-[![Platform: iOS 26](https://img.shields.io/badge/platform-iOS%2026-2F2D2B)](https://tally.so/r/rDDpKM)
+[![Platform: iOS 26](https://img.shields.io/badge/platform-iOS%2026-2F2D2B)](https://apps.apple.com/dk/app/eigin/id6801064030)
 [![Matrix](https://img.shields.io/badge/chat-Matrix-2F2D2B)](https://chat.eigin.ai)
 
 <img src="docs/src/images/banner.gif" alt="The Eigin blob, surrounded by things people tell it and ask of it: Plan my week around the kids. I feel tired today. Move my 3pm and let Anna know. Why do I always get anxious on Sundays?">
@@ -16,9 +16,9 @@ Technology this personal should belong to the people who use it. That's why we'r
 
 ![Eigin on iPhone.](docs/src/images/get-eigin.jpg)
 
-[![Join the beta on TestFlight](docs/src/images/testflight-badge.svg)](https://tally.so/r/rDDpKM)
+[![Download on the App Store](docs/src/images/app-store-badge.svg)](https://apps.apple.com/dk/app/eigin/id6801064030)
 
-Available on iOS. See what's new in the [changelog](CHANGELOG.md).
+Get the beta for iOS on the App Store. See what's new in the [changelog](CHANGELOG.md).
 
 ## What it does
 

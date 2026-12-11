@@ -14,6 +14,10 @@ Technology this personal should belong to the people who use it. That's why we'r
 
 ![Eigin on iPhone.](images/get-eigin.jpg)
 
+[![Download on the App Store](images/app-store-badge.svg)](https://apps.apple.com/dk/app/eigin/id6801064030)
+
+Get the beta for iOS on the App Store.
+
 ## What it does
 
 - **Personal context.** An on-device knowledge graph of your people, goals and routines, with an editable agent character. See [The Agent](./agents/README.md).

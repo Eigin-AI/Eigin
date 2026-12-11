@@ -58,6 +58,16 @@ Apple retains rights to the artwork and trademarks. These assets are outside the
 `src/eigin_website/src/lib/assets/badges/testflight.png` is Apple's TestFlight
 app icon, sourced from https://testflight.apple.com/images/tf-web-ios-512-dark.png.
 Apple retains rights to the artwork and TestFlight mark; it is not covered by
-this repository's open-source license. The website and the README badge at
-`docs/src/images/testflight-badge.svg` use it to identify the beta installation
-service. The surrounding badge is custom, not an Apple-issued badge.
+this repository's open-source license. The legacy badge at `docs/src/images/testflight-badge.svg` embeds it to
+identify the beta installation service. The surrounding badge is custom, not an Apple-issued badge.
+
+## App Store badges
+
+`src/eigin_website/src/lib/assets/badges/app-store-*.svg` and
+`docs/src/images/app-store-badge.svg` contain Apple's App Store badge artwork.
+The English badges are Apple's US-UK artwork; the Danish black badge is from
+[Apple's badge service](https://tools.applemediaservices.com/api/badges/download-on-the-app-store/black/da-dk?size=250x83).
+Artwork is used under Apple's [App Store Marketing Artwork License Agreement](https://developer.apple.com/app-store/marketing/guidelines/), outside this repository's open-source license.
+
+Apple, the Apple logo, iPhone and App Store are trademarks of Apple Inc.,
+registered in the U.S. and other countries.

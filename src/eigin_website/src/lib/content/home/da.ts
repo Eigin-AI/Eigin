@@ -226,11 +226,9 @@ const content: HomeContent = {
     title: "Ej din AI.\nFra nu af.",
     visual: "Eigin på en iPhone, der tilbyder at udfylde en blanket til en skoletur.",
     badge: {
-      eyebrow: "Prøv betaen",
-      label: "TestFlight",
-      accessibleLabel: "Prøv Eigin-betaen til iPhone via TestFlight",
+      accessibleLabel: "Hent Eigin til iPhone i App Store",
     },
-    instructions: "Tilmeld dig tidlig adgang på iPhone.",
+    instructions: "Hent betaen til iOS i App Store.",
     more: "Snart på flere platforme.",
     roadmap: { label: "Se vores roadmap", href: "/da/roadmap/" },
   },

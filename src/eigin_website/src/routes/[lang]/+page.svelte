@@ -7,7 +7,8 @@
   import FeatureSection from "#lib/components/FeatureSection.svelte";
   import HeroSection from "#lib/components/HeroSection.svelte";
   import Disclosure from "#lib/components/Disclosure.svelte";
-  import testflightIcon from "#lib/assets/badges/testflight.png";
+  import appStoreEnglish from "#lib/assets/badges/app-store-black.svg";
+  import appStoreDanish from "#lib/assets/badges/app-store-black-da.svg";
   import getVisual from "#lib/assets/get-eigin.webp";
   import type { PageData } from "./$types";
   let { data }: { data: PageData } = $props();
@@ -135,18 +136,14 @@
         <h2 class="t-display section-title" id="get-title">{copy.get.title}</h2>
         <a
           class="get-badge"
-          href="https://tally.so/r/rDDpKM"
+          href="https://apps.apple.com/dk/app/eigin/id6801064030"
           target="_blank"
           rel="noopener noreferrer"
           aria-label={copy.get.badge.accessibleLabel}
         >
-          <img src={testflightIcon} alt="" width="36" height="36" />
-          <span class="get-badge-text">
-            <span class="get-badge-eyebrow">{copy.get.badge.eyebrow}</span>
-            <span class="get-badge-label">{copy.get.badge.label}</span>
-          </span>
+          <img src={data.locale === "da" ? appStoreDanish : appStoreEnglish} alt="" height="60" />
         </a>
-        <p class="get-beta t-body">{copy.get.instructions}</p>
+        <p class="get-instructions t-body">{copy.get.instructions}</p>
         <p class="t-body muted get-more">
           {copy.get.more} <a href={copy.get.roadmap.href}>{copy.get.roadmap.label}</a>
         </p>

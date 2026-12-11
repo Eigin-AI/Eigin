@@ -140,23 +140,23 @@ for (const locale of ["en", "da"]) {
     await expect(page).toHaveURL(new RegExp(`/${locale}/#get$`));
     const badge = page.locator("#get .get-badge");
     await expect(badge).toBeVisible();
-    await expect(badge).toHaveAttribute("href", "https://tally.so/r/rDDpKM");
+    await expect(badge).toHaveAttribute("href", "https://apps.apple.com/dk/app/eigin/id6801064030");
     await expect(badge).toHaveAttribute("target", "_blank");
     await expect(badge).toHaveAttribute("rel", "noopener noreferrer");
     await expect(badge).toHaveAccessibleName(
       locale === "en"
-        ? "Join the Eigin iPhone beta on TestFlight"
-        : "Prøv Eigin-betaen til iPhone via TestFlight",
+        ? "Download Eigin for iPhone on the App Store"
+        : "Hent Eigin til iPhone i App Store",
     );
-    await expect(page.locator("#get .get-beta")).toHaveText(
+    await expect(page.locator("#get .get-instructions")).toHaveText(
       locale === "en"
-        ? "Sign up for early access on iPhone."
-        : "Tilmeld dig tidlig adgang på iPhone.",
+        ? "Get the beta for iOS on the App Store."
+        : "Hent betaen til iOS i App Store.",
     );
     await expect(page.locator("#get .get-more")).toContainText(
       locale === "en" ? "Coming soon to more platforms." : "Snart på flere platforme.",
     );
-    await expect(page.locator('#get a[href^="https://apps.apple.com"]')).toHaveCount(0);
+    await expect(page.locator('#get a[href^="https://apps.apple.com"]')).toHaveCount(1);
     await badge.focus();
     await expect(badge).toBeFocused();
   });
