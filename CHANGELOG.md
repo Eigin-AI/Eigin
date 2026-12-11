@@ -1,3 +1,36 @@
+## [1.0.0] - 2026-12-11
+
+First public App Store release. Includes SDK **0.1.0**.
+
+### Features
+
+- Memory consolidation and maintenance.
+- Conversation history search and context paging.
+- Semantic skill discovery and activation.
+- App Intents, Shortcuts, and Quick Actions widget.
+- Private-space chats hidden from the default list.
+- ChatGPT subscription and Infercom sign-in.
+- Background reflections, scheduled follow-ups, and due initiatives in For You.
+- Apple Watch companion with fresh daily conversations.
+- Notion, Basecamp, Pleo, and Dinero MCP presets.
+- Read PDF email attachments.
+- Context-aware model selection and verified European inference routes.
+- Clearer onboarding, connections, and cloud AI consent.
+- *(sdk)* Shared agent execution, tool calls, and recovery.
+- *(sdk)* Model catalog, routing, and cloud/local inference support.
+- *(sdk)* Knowledge processing, context management, and system hints.
+- *(sdk)* Host-native tools and privacy-aware diagnostics.
+- *(sdk)* Apple bindings and experimental browser bindings.
+- *(website)* Bilingual website, News, RSS, and contributor portal.
+- *(relay)* Inference-cost reservations and token-encryption key rotation.
+
+### Bug Fixes
+
+- Better email folder discovery and search.
+- Clearer voice, faster chat, and better recovery from interruptions.
+- Credit recovery after interrupted purchases or reinstalls.
+- *(relay)* Rate limits, security headers, and Apple notification freshness checks.
+
 ## [0.16.0] - 2026-08-13
 
 ### Features
