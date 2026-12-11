@@ -3,7 +3,8 @@ import type { IconName } from "@eigin/ui";
 /** A short chat that plays back beside a feature bullet. */
 export type ChatExample = {
   label: string;
-  ask: string;
+  /** Omit for an agent-initiated update. */
+  ask?: string;
   /** A short, human-readable description of the illustrative background work. */
   tools: string[];
   reply: string;

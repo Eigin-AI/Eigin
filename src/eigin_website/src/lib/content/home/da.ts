@@ -10,17 +10,17 @@ const content: HomeContent = {
     placeholder: "Brandillustration",
   },
   mission: {
-    title: "Hvad ville du sige til en AI, hvis den var helt din egen?",
+    title: "Hvad ville du dele med en AI, hvis den var helt din egen?",
     paragraphs: [
-      "Før havde vi private rum til eftertanke. Nu tænker vi højt med AI, og hvert ord ender på en virksomheds server.",
+      "Jo mere AI bliver en del af vores hverdag, jo mere magt giver vi virksomhederne bag den.",
       "Teknologi, der er så personlig, bør tilhøre dem, der bruger den. Derfor bygger vi Eigin.",
     ],
   },
   personal: {
     id: "personal",
     label: "Til dig",
-    title: "Agenten, der kender dig bedst",
-    body: "Bare tal med den. Den lærer, hvad du går op i, og hjælper med stort og småt på dine vilkår.",
+    title: "Støtte i din hverdag",
+    body: "Eigin hjælper dig på jobbet og derhjemme, fra hverdagens opgaver til større beslutninger.",
     placeholder: "Chatvisning",
     chat: {
       agent: "Eigin",
@@ -44,30 +44,15 @@ const content: HomeContent = {
         },
       },
       {
-        label: "Tænk en svær beslutning igennem",
-        ask: "Hvilket job passer til mine prioriteter?",
-        tools: ["Tjekker dine prioriteter"],
+        label: "Dit morgenoverblik",
+        tools: ["Din morgenopdatering"],
         reply:
-          "Du ville gerne lede et team. Du ville også have mere tid med din søster. Hvilket tilbud giver plads til begge dele?",
+          "Godmorgen. Pak regntøj til skoleturen. Dit første møde er flyttet til kl. 10, og der er en ny rapport om emnet for din præsentation i morgen. Vil du have hovedpunkterne?",
         options: [
           {
-            label: "Sammenlign tilbuddene",
-            description: "Dine prioriteter, side om side",
+            label: "Vis hovedpunkterne",
+            description: "Rapporten kort fortalt",
             symbol: "illustration/tree",
-          },
-        ],
-      },
-      {
-        label: "Få styr på familielivet",
-        ask: "Noget til børnehaven i dag?",
-        tools: ["Tjekker Aula"],
-        reply:
-          "Der er udedag i børnehaven. Pak varmt tøj og vandtætte støvler. Vil du have en påmindelse, før I går?",
-        options: [
-          {
-            label: "Sæt en påmindelse",
-            description: "Pak tøj til udedagen",
-            symbol: "functional/timer",
           },
         ],
       },
@@ -83,6 +68,20 @@ const content: HomeContent = {
           value: "“Tirsdag kl. 8 passer mig.”",
         },
       },
+      {
+        label: "Tænk en svær beslutning igennem",
+        ask: "Hvilket job passer til mine prioriteter?",
+        tools: ["Tjekker dine prioriteter"],
+        reply:
+          "Du ville gerne lede et team. Du ville også have mere tid med din søster. Hvilket tilbud giver plads til begge dele?",
+        options: [
+          {
+            label: "Sammenlign tilbuddene",
+            description: "Dine prioriteter, side om side",
+            symbol: "illustration/tree",
+          },
+        ],
+      },
     ],
   },
   privacy: {
@@ -93,7 +92,7 @@ const content: HomeContent = {
       {
         illustration: "illustration/tree",
         title: "Den bor hos dig",
-        body: "Dine personlige data gemmes på din egen enhed. Med en lokal model virker den endda offline.",
+        body: "Dine data gemmes på din enhed. Understøtter den lokal AI, kan du chatte offline.",
       },
       {
         illustration: "illustration/person-1",
@@ -108,7 +107,7 @@ const content: HomeContent = {
       {
         illustration: "illustration/butterfly",
         title: "Den tjener kun dig",
-        body: "Ingen reklamer eller sporing. Vores AI-modeller kører i Europa uden at gemme dine data.",
+        body: "Ingen reklamer eller sporing. Vores AI-modeller kører i Europa uden at gemme data.",
       },
     ],
   },
@@ -134,7 +133,7 @@ const content: HomeContent = {
   },
   pricing: {
     title: "Din AI. På dine vilkår.",
-    body: "Alle bør eje deres AI. Eigin er gratis til personlig brug, finansieret af valgfri cloud-AI og erhvervsaftaler.",
+    body: "Gratis at downloade. Betal for cloud AI efter forbrug, eller chat gratis offline med lokal AI på understøttede enheder.",
     action: "Læs mere",
     actionHref: "#faq",
     plans: [
@@ -142,13 +141,13 @@ const content: HomeContent = {
         name: "Personlig",
         href: "#get",
         price: "Gratis",
-        detail: "Hele appen og de nødvendige tjenester, der understøtter den.",
+        detail: "Hele appen, de nødvendige tjenester og lokal AI.",
       },
       {
-        name: "Cloud-AI",
+        name: "Cloud AI",
         href: "#faq",
         price: "Betal pr. brug",
-        detail: "Vores indkøbspris + 10 %. Eller brug din egen gratis.",
+        detail: "Vores indkøbspris plus 10 % og App Store-gebyrer.",
       },
       {
         name: "Team",
@@ -191,19 +190,19 @@ const content: HomeContent = {
     items: [
       {
         question: "Hvad koster det?",
-        answer: `<p>Appen er gratis. Vores cloud-AI betales efter forbrug. Ud fra vores eget forbrug koster en typisk måned 10–20 €, alt efter hvor meget du bruger den.</p><p>Din første samtale på iOS kræver Relay-credits. Efter opsætningen bruger lokale chats ingen credits.</p>`,
+        answer: `<p>Appen, de nødvendige tjenester og lokal AI er gratis. Cloud AI betales efter forbrug.</p><p>Du skal bruge cloud AI for at komme i gang. På understøttede enheder kan du derefter hente lokal AI og chatte offline uden at bruge credits.</p><p>I vores eget brug har cloud AI typisk kostet 100–200 kr. om måneden. Din pris afhænger af, hvor meget du bruger den.</p>`,
       },
       {
         question: "Hvordan vælger jeg en AI-model?",
-        answer: `<p>Det behøver du ikke. Eigin vælger automatisk en egnet model hos din udbyder, så du ikke behøver vide, hvilken du skal vælge.</p><p>Start med vores cloud-AI. Den er hurtig, dygtig og europæisk.</p><p>Du kan også hente en lokal model i appen og chatte offline.</p>`,
+        answer: `<p>Det behøver du ikke. Eigin vælger automatisk en egnet cloud-model til dig. Vores cloud AI er hurtig, dygtig og europæisk.</p><p>På understøttede enheder kan du også hente en lokal model og chatte offline uden at bruge credits.</p>`,
       },
       {
         question: "Bliver alt på min enhed?",
-        answer: `<p>Dine chats, minder og indstillinger gemmes på din enhed. Cloud-AI kan modtage din samtale, relevante minder og tilladte data fra tilsluttede tjenester.</p><p>Vores cloud-AI kører i Europa og gemmer ikke dine prompts eller svar.</p><p>Med en lokal model bliver samtalen på din enhed. Værktøjer med særskilt tilladelse kan stadig kontakte tilsluttede tjenester. <a href="/da/trust/">Sådan virker det</a></p>`,
+        answer: `<p>Dine chats, minder og indstillinger gemmes på din enhed. Cloud AI kan modtage din samtale, relevante minder og tilladte data fra tilsluttede tjenester.</p><p>Vores cloud AI kører i Europa og gemmer ikke dine prompts eller svar.</p><p>Med en lokal model bliver samtalen på din enhed. Værktøjer med særskilt tilladelse kan stadig kontakte tilsluttede tjenester. <a href="/da/trust/">Sådan virker det</a></p>`,
       },
       {
         question: "Hvordan virker credits?",
-        answer: `<p>Du betaler for vores cloud-AI med credits købt i appen.</p><p>Én credit dækker cirka én eurocent i AI-forbrug hos vores europæiske AI-udbydere. Når du køber credits, er App Store-gebyret og vores tillæg på 10 % til driften med i prisen.</p><p>Credits udløber ikke. De er knyttet direkte til dit køb, så du ikke behøver oprette en Eigin-konto.</p>`,
+        answer: `<p>Du betaler for vores cloud AI med credits købt i appen.</p><p>Én credit dækker cirka én eurocent i AI-forbrug hos vores europæiske AI-udbydere. Når du køber credits, er App Store-gebyret og vores tillæg på 10 % til driften med i prisen.</p><p>Credits udløber ikke. De er knyttet direkte til dit køb, så du ikke behøver oprette en Eigin-konto.</p>`,
       },
       {
         question: "Hvad hvis jeg mister min enhed?",

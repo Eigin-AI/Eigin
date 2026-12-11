@@ -10,17 +10,17 @@ const content: HomeContent = {
     placeholder: "Brand illustration",
   },
   mission: {
-    title: "What would you tell an AI, if you knew it was truly yours?",
+    title: "What would you share with AI if it was truly yours?",
     paragraphs: [
-      "Our places for reflection used to be private. Now we think out loud with AI, and every word lands on a corporate server.",
+      "The more AI becomes part of our everyday lives, the more power we give to the companies behind it.",
       "Technology this personal should belong to the people who use it. That's why we're building Eigin.",
     ],
   },
   personal: {
     id: "personal",
     label: "For you",
-    title: "The agent that knows you best",
-    body: "Just talk to it. It learns what matters to you and helps with things big and small, on your terms.",
+    title: "Support for everyday life",
+    body: "Eigin helps you at work and at home, from keeping up with everyday tasks to thinking through bigger decisions.",
     placeholder: "Chat preview",
     chat: {
       agent: "Eigin",
@@ -44,30 +44,15 @@ const content: HomeContent = {
         },
       },
       {
-        label: "Think through a hard decision",
-        ask: "Which job offer fits my priorities?",
-        tools: ["Checking your priorities"],
+        label: "Your morning brief",
+        tools: ["Your morning update"],
         reply:
-          "You wanted a chance to lead a team. You also wanted more time with your sister. Which offer leaves room for both?",
+          "Good morning. Pack waterproofs for the school trip. Your first meeting moved to 10, and there’s a new report on the topic you’re presenting tomorrow. Want the highlights?",
         options: [
           {
-            label: "Compare the offers",
-            description: "Your priorities, side by side",
+            label: "Show the highlights",
+            description: "The report at a glance",
             symbol: "illustration/tree",
-          },
-        ],
-      },
-      {
-        label: "Keep up with family life",
-        ask: "Anything for kindergarten today?",
-        tools: ["Checking Aula"],
-        reply:
-          "It’s outdoor day at kindergarten. Pack warm clothes and waterproof boots. Want a reminder before you leave?",
-        options: [
-          {
-            label: "Set a reminder",
-            description: "Pack outdoor clothes",
-            symbol: "functional/timer",
           },
         ],
       },
@@ -83,6 +68,20 @@ const content: HomeContent = {
           value: "“Tuesday at 8 works for me.”",
         },
       },
+      {
+        label: "Think through a hard decision",
+        ask: "Which job offer fits my priorities?",
+        tools: ["Checking your priorities"],
+        reply:
+          "You wanted a chance to lead a team. You also wanted more time with your sister. Which offer leaves room for both?",
+        options: [
+          {
+            label: "Compare the offers",
+            description: "Your priorities, side by side",
+            symbol: "illustration/tree",
+          },
+        ],
+      },
     ],
   },
   privacy: {
@@ -93,7 +92,7 @@ const content: HomeContent = {
       {
         illustration: "illustration/tree",
         title: "It lives with you",
-        body: "Your personal data is stored on your own device. With a local model, it even works offline.",
+        body: "Your data is stored on your device. On supported devices, a local model lets you chat offline.",
       },
       {
         illustration: "illustration/person-1",
@@ -134,7 +133,7 @@ const content: HomeContent = {
   },
   pricing: {
     title: "Your AI. On your terms.",
-    body: "Everyone should own their AI. Eigin is free for personal use, funded by optional cloud AI and commercial plans.",
+    body: "Free to download. Pay as you go for cloud AI, or chat offline with local AI on supported devices for free.",
     action: "Learn more",
     actionHref: "#faq",
     plans: [
@@ -142,13 +141,13 @@ const content: HomeContent = {
         name: "Personal",
         href: "#get",
         price: "Free",
-        detail: "The full app and the essential services that support it.",
+        detail: "The full app, essential services and local AI.",
       },
       {
         name: "Cloud AI",
         href: "#faq",
         price: "Pay as you go",
-        detail: "You pay what we pay, plus 10%. Or bring your own for free.",
+        detail: "You pay what we pay, plus 10% and App Store fees.",
       },
       {
         name: "Team",
@@ -191,11 +190,11 @@ const content: HomeContent = {
     items: [
       {
         question: "What does it cost?",
-        answer: `<p>The app is free. Our cloud AI is pay as you go. Based on our own usage, a typical month costs €10–20, depending on how much you use it.</p><p>Your first conversation on iOS requires Relay credits. After setup, local chats use no credits.</p>`,
+        answer: `<p>The app, essential services and local AI are free. Cloud AI is pay as you go.</p><p>You need cloud AI to get started. On supported devices, you can then download local AI to chat offline without using credits.</p><p>In our own use, cloud AI has typically cost €10–20 a month, with lighter use as low as €5. Your cost depends on how much you use it.</p>`,
       },
       {
         question: "How do I choose an AI model?",
-        answer: `<p>You don't have to. Eigin automatically picks a suitable model from the provider you're using, so you don't need to know which one to choose.</p><p>Start with our cloud AI. It's fast, capable and European.</p><p>You can also download a local model in the app to chat offline.</p>`,
+        answer: `<p>You don't have to. Eigin automatically picks a suitable cloud model for you. Our cloud AI is fast, capable and European.</p><p>On supported devices, you can also download a local model to chat offline without using credits.</p>`,
       },
       {
         question: "Does everything stay on my device?",

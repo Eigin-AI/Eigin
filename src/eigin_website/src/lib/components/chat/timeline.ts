@@ -14,8 +14,8 @@ export function timeline(example: ChatExample) {
   const lift = 650;
   const compose = lift + 700;
   const typeStart = compose + 200;
-  const send = typeStart + example.ask.length * 30 + 1500;
-  const move = send + 200;
+  const send = example.ask ? typeStart + example.ask.length * 30 + 1500 : compose;
+  const move = example.ask ? send + 200 : compose;
   const ask = move + 650;
   const reply = ask + 700;
   const ending = reply + words(example.reply).length * 65 + 250;
@@ -67,10 +67,10 @@ export function frame(example: ChatExample, line: Timeline, elapsed: number) {
     said: words(example.reply)
       .slice(0, Math.max(0, Math.floor((elapsed - line.reply) / 65)))
       .join(""),
-    draft: example.ask.slice(0, Math.max(0, Math.floor((elapsed - line.typeStart) / 30))),
-    composer: reveal(elapsed, line.compose) * (1 - reveal(elapsed, line.send)),
+    draft: (example.ask ?? "").slice(0, Math.max(0, Math.floor((elapsed - line.typeStart) / 30))),
+    composer: example.ask ? reveal(elapsed, line.compose) * (1 - reveal(elapsed, line.send)) : 0,
     tool: reveal(elapsed, line.ask) * (1 - clearing),
-    question: reveal(elapsed, line.ask) * (1 - clearing),
+    question: example.ask ? reveal(elapsed, line.ask) * (1 - clearing) : 0,
     answer: reveal(elapsed, line.reply) * (1 - clearing),
     ending: reveal(elapsed, line.ending) * (1 - clearing),
   };

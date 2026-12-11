@@ -37,7 +37,7 @@
       time,
       screenWidth,
       screenHeight,
-      (screenHeight - turnHeight) / 2 + askHeight + 44,
+      (screenHeight - turnHeight) / 2 + (example.ask ? askHeight + 24 : 0) + 20,
       (screenWidth - turnWidth) / 2 + 20,
     ),
   );
@@ -187,13 +187,17 @@
     >
       <AgentBlob active={running && now.wobbling} />
     </div>
-    <div class="chat-compose t-chatMessageUser" style:--chat-prompt={JSON.stringify(example.ask)}>
-      <ChatInput value={now.draft} placeholder={labels.placeholder} isSendEnabled={!!now.draft} />
-    </div>
-    <div class="chat-turn" bind:clientHeight={turnHeight} bind:clientWidth={turnWidth}>
-      <div class="chat-ask" bind:clientHeight={askHeight}>
-        <ChatUserMessage text={example.ask} />
+    {#if example.ask}
+      <div class="chat-compose t-chatMessageUser" style:--chat-prompt={JSON.stringify(example.ask)}>
+        <ChatInput value={now.draft} placeholder={labels.placeholder} isSendEnabled={!!now.draft} />
       </div>
+    {/if}
+    <div class="chat-turn" bind:clientHeight={turnHeight} bind:clientWidth={turnWidth}>
+      {#if example.ask}
+        <div class="chat-ask" bind:clientHeight={askHeight}>
+          <ChatUserMessage text={example.ask} />
+        </div>
+      {/if}
       <div class="chat-answer">
         <p class="chat-tool t-body">{example.tools[0]}</p>
         <div class="chat-response">
@@ -233,7 +237,7 @@
     {/if}
   </div>
   <div class="sr-only">
-    <p>{example.ask}</p>
+    {#if example.ask}<p>{example.ask}</p>{/if}
     <p>{example.reply}</p>
     {#if example.permission}<p>{labels.allow}: {example.permission.value}</p>{/if}
     {#if example.options}<p>

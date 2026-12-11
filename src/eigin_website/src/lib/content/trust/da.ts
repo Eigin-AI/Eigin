@@ -19,7 +19,7 @@ const content: TrustContent = {
       title: "Dine data",
       summary: "Dine samtaler og din agents data gemmes på din enhed, ikke vores.",
       details: [
-        "Dine data gemmes på din enhed. Cloud-AI kan modtage minder og data fra tilsluttede tjenester.",
+        "Dine data gemmes på din enhed. Cloud AI kan modtage minder og data fra tilsluttede tjenester.",
         "Din stemme behandles på din enhed og forlader den ikke.",
         "Tilsluttede konti tilgås fra din enhed, ikke gennem os.",
       ],
@@ -31,7 +31,7 @@ const content: TrustContent = {
       summary: "Dine beskeder går kun til den AI-model, du vælger, og kun når du har sagt ja.",
       details: [
         "Eigin spørger, før noget sendes til en cloud-model første gang.",
-        "Vores cloud-AI gemmer ikke dine chats og kræver ingen konto.",
+        "Vores cloud AI gemmer ikke dine chats og kræver ingen konto.",
         "Lokale modeller kører på din enhed. Værktøjer med særskilt tilladelse kan stadig kontakte tilsluttede tjenester.",
       ],
     },
@@ -63,7 +63,7 @@ const content: TrustContent = {
       id: "money",
       diagram: "money",
       title: "Sådan tjener vi penge",
-      summary: "Vi lever af privat cloud-AI og erhvervsaftaler, ikke af dine data.",
+      summary: "Vi lever af privat cloud AI og erhvervsaftaler, ikke af dine data.",
       details: [
         "Der er ingen reklamer eller sporing i appen.",
         "Vores cloud-tjeneste behøver ikke vide, hvem du er.",
@@ -128,8 +128,8 @@ const content: TrustContent = {
     },
     money: {
       description:
-        "Eigin finansieres af dem, der bruger vores cloud-AI efter forbrug, og af teams til én fast pris. Intet går til annoncører, trackere eller datamæglere.",
-      cloud: "cloud-AI",
+        "Eigin finansieres af dem, der bruger vores cloud AI efter forbrug, og af teams til én fast pris. Intet går til annoncører, trackere eller datamæglere.",
+      cloud: "cloud AI",
       cloudNote: "Betal pr. brug.",
       team: "teamplaner",
       teamNote: "Én fast pris.",
@@ -142,10 +142,10 @@ const content: TrustContent = {
       trustUs: "“Stol på os.”",
       eigin: "Eigin, open source",
       items: [
-        "Hvordan den gemmer data",
-        "Hvordan den synkroniserer",
+        "Sådan gemmer den data",
+        "Sådan synkroniserer den",
         "Hvad den må gøre",
-        "Hvor den sender data hen",
+        "Hvor den sender data",
         "Alt det andet",
       ],
     },
@@ -156,7 +156,7 @@ const content: TrustContent = {
     items: [
       {
         title: "Cloud-modeller kan læse din aktuelle samtale",
-        body: "For at svare dig skal en cloud-model læse det, du sender. Vores cloud-AI-modeller gemmer ikke dine samtaler, men hos din egen udbyder gælder dens vilkår.",
+        body: "For at svare dig skal en cloud-model læse det, du sender. Vores cloud AI-modeller gemmer ikke dine samtaler, men hos din egen udbyder gælder dens vilkår.",
       },
       {
         title: "Din enhed er pengeskabet",
