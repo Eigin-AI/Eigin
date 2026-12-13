@@ -34,6 +34,7 @@ struct ChatFeedRow: View {
                 onUserMessageFooterAction: onUserMessageFooterAction
             )
             .equatable()
+            .confirmChatLinks()
         case .status(_, let text):
             HStack(spacing: Spacing.n8) {
                 ProgressView()

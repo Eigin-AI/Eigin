@@ -43,6 +43,7 @@ private struct ParagraphTextView: UIViewRepresentable {
     }
 
     func updateUIView(_ view: ParagraphUIView, context: Context) {
+        view.onUrlTap = openURL.callAsFunction(_:)
         if view.paragraphContents != contents || view.lineBox != lineBox {
             view.setParagraphContents(contents, lineBox: lineBox, animatedByWord: false)
         }

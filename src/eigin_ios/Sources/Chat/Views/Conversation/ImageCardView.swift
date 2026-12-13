@@ -11,12 +11,6 @@ enum ImageLoadState: Equatable {
     case failed
 }
 
-/// A link awaiting the user's leave-Eigin check, presented as a sheet.
-private struct PendingLink: Identifiable {
-    let id = UUID()
-    let href: String
-}
-
 /// A standalone image in a conversation, as a card.
 ///
 /// Height is fixed (from the design tokens) for every image and every state, so
@@ -32,6 +26,17 @@ struct ImageCardView: View {
     var alt: String?
     var href: String?
 
+    var body: some View {
+        ImageCardContent(src: src, alt: alt, href: href)
+            .confirmChatLinks()
+    }
+}
+
+private struct ImageCardContent: View {
+    let src: String
+    var alt: String?
+    var href: String?
+
     @Environment(\.colors) private var colors
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Injected(\.imageCache) var cache: ImageCache
@@ -42,7 +47,7 @@ struct ImageCardView: View {
     /// the ratio cap alone doesn't know how narrow the column is.
     @State private var plateWidth: CGFloat = 0
     @State private var previewURL: URL?
-    @State private var pendingLink: PendingLink?
+    @Environment(\.requestChatLink) private var requestChatLink
     /// The card grows in once, on its first arrival; a card restored from the
     /// in-memory cache skips it, so a list recycle never replays the reveal.
     @State private var appeared: Bool
@@ -84,9 +89,6 @@ struct ImageCardView: View {
         .scaleEffect(appeared ? 1 : 0.96, anchor: .leading)
         .onAppear(perform: growIn)
         .task(id: src) { await checkCache() }
-        .sheet(item: $pendingLink) { link in
-            ExternalLinkSheet(href: link.href)
-        }
         .fullScreenCover(isPresented: viewerBinding) {
             if let previewURL {
                 AttachmentPreview(url: previewURL, title: alt, isPresented: viewerBinding)
@@ -260,7 +262,10 @@ struct ImageCardView: View {
         if case .blocked = state { return load }
         guard let href else { return openViewer }
         // The model chose the link, not you: leaving is a second, deliberate tap.
-        return { pendingLink = .init(href: href) }
+        return {
+            guard let url = URL.fromMixedEncodingString(href) else { return }
+            _ = requestChatLink?(url)
+        }
     }
 
     /// Withheld → fetching. The request is the thing being withheld: one tap
@@ -386,48 +391,6 @@ struct ImageCardView: View {
         case .failed:
             return coverHeadline
         }
-    }
-}
-
-// MARK: - External link check
-
-/// The check before a link leaves Eigin. The model chose the link, not the
-/// user, so the host is named plainly and opening is a second, deliberate tap.
-/// Mirrors `ExternalLinkSheet.svelte`.
-private struct ExternalLinkSheet: View {
-    let href: String
-
-    @Environment(\.dismiss) private var dismiss
-    @Environment(\.openURL) private var openURL
-
-    private var destination: String {
-        let host = ImageSource.host(of: href)
-        return host.isEmpty ? href : host
-    }
-
-    var body: some View {
-        AppFittedSheet(
-            header: {
-                AppSheetHeader(
-                    title: Localized.ImageCard.leaveTitle,
-                    description: Localized.ImageCard.leaveDescription(destination)
-                )
-            },
-            primary: {
-                VStack(spacing: Spacing.n8) {
-                    AppButton(Localized.ImageCard.openLink) {
-                        dismiss()
-                        if let url = URL.fromMixedEncodingString(href) {
-                            openURL(url)
-                        }
-                    }
-                    AppButton(Localized.ImageCard.stayHere, variant: .secondary) {
-                        dismiss()
-                    }
-                }
-                .padding(.horizontal, Spacing.n16)
-            }
-        )
     }
 }
 

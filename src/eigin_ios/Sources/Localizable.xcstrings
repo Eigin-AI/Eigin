@@ -1,6 +1,125 @@
 {
   "sourceLanguage": "en",
   "strings": {
+    "chatLink.show": {
+      "comment": "Chat link confirmation: show",
+      "localizations": {
+        "da": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Vis link"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Show link"
+          }
+        }
+      }
+    },
+    "chatLink.hide": {
+      "comment": "Chat link confirmation: hide",
+      "localizations": {
+        "da": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Skjul link"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Hide link"
+          }
+        }
+      }
+    },
+    "chatLink.mail": {
+      "comment": "Chat link confirmation: mail",
+      "localizations": {
+        "da": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Dette åbner en mail til %@."
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "This opens an email to %@."
+          }
+        }
+      }
+    },
+    "chatLink.call": {
+      "comment": "Chat link confirmation: call",
+      "localizations": {
+        "da": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Dette starter et opkald til %@."
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "This starts a call to %@."
+          }
+        }
+      }
+    },
+    "chatLink.message": {
+      "comment": "Chat link confirmation: message",
+      "localizations": {
+        "da": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Dette åbner en besked til %@."
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "This opens a message to %@."
+          }
+        }
+      }
+    },
+    "chatLink.runShortcut": {
+      "comment": "Chat link confirmation: runShortcut",
+      "localizations": {
+        "da": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Dette kører genvejen “%@”."
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "This runs the shortcut “%@”."
+          }
+        }
+      }
+    },
+    "chatLink.openShortcut": {
+      "comment": "Chat link confirmation: openShortcut",
+      "localizations": {
+        "da": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Dette åbner genvejen “%@”."
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "This opens the shortcut “%@”."
+          }
+        }
+      }
+    },
     "relay.preference.empty": {
       "localizations": {
         "da": {
