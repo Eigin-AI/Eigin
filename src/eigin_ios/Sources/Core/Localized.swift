@@ -459,6 +459,43 @@ enum Localized {
         }
     }
 
+    enum ChatLink {
+        /// Chat link confirmation: call
+        static func call(_ p1: String) -> String {
+            String(format: Localized.get("chatLink.call"), p1)
+        }
+
+        /// Chat link confirmation: hide
+        static var hide: String {
+            Localized.get("chatLink.hide")
+        }
+
+        /// Chat link confirmation: mail
+        static func mail(_ p1: String) -> String {
+            String(format: Localized.get("chatLink.mail"), p1)
+        }
+
+        /// Chat link confirmation: message
+        static func message(_ p1: String) -> String {
+            String(format: Localized.get("chatLink.message"), p1)
+        }
+
+        /// Chat link confirmation: openShortcut
+        static func openShortcut(_ p1: String) -> String {
+            String(format: Localized.get("chatLink.openShortcut"), p1)
+        }
+
+        /// Chat link confirmation: runShortcut
+        static func runShortcut(_ p1: String) -> String {
+            String(format: Localized.get("chatLink.runShortcut"), p1)
+        }
+
+        /// Chat link confirmation: show
+        static var show: String {
+            Localized.get("chatLink.show")
+        }
+    }
+
     enum Common {
         enum Actions {
             /// Generic add button label
