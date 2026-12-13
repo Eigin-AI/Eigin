@@ -1,0 +1,1 @@
+chat,chatbot,privat,lokal,offline,hukommelse,kalender,påmindelser,noter,opgaver,planlægning

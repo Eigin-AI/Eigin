@@ -1,0 +1,9 @@
+Eigin er en personlig AI-agent, der er bygget til at være privat, sikker og under din kontrol. Fra hverdagens opgaver til større beslutninger hjælper den dig på jobbet og derhjemme.
+
+Planlæg din dag, hold styr på kalender og påmindelser, og vend dine idéer. Eigin husker det, der betyder noget for dig, og spørger, før den sender eller ændrer noget.
+
+Dine chats og minder gemmes på din enhed. Cloud AI kører i Europa uden at gemme dine prompts eller svar. På understøttede enheder kan du også chatte offline med en lokal model.
+
+Udviklet i Danmark. Open source. Ingen reklamer eller sporing. Gratis at downloade, med cloud AI betalt efter forbrug.
+
+Eigin er stadig i en tidlig fase, og din feedback er med til at forme det næste.

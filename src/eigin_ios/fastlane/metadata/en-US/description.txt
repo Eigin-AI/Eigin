@@ -1,9 +1,9 @@
-What would you tell an AI if you knew it was truly yours?
+Eigin is a personal AI agent built to be private, safe and under your control. From everyday tasks to bigger decisions, it helps you at work and at home.
 
-Eigin is that AI. It runs on your device, under your control. You choose the model, and you own the memory.
+Plan your day, keep up with your calendar and reminders, and think through ideas. Eigin remembers what matters to you and asks before it sends or changes anything.
 
-It starts blank and learns what matters to you: your people, projects, and plans. It keeps your calendar and reminders, searches the web, and follows up on the things you care about. When it acts, it asks first.
+Your chats and memories are stored on your device. Cloud AI runs in Europe without storing your prompts or responses. On supported devices, you can also chat with a local model offline.
 
-The more you share, the better it works. And because it's yours, you can actually share.
+Built in Denmark. Open source. No ads or tracking. Free to download, with cloud AI paid for as you go.
 
-Own your AI, starting now.
+Eigin is still early, and your feedback helps shape what comes next.

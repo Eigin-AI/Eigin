@@ -1,1 +1,1 @@
-assistant,chat,chatbot,agent,llm,local,offline,memory,private,calendar,reminders,companion,notes
+chat,chatbot,private,local,offline,memory,calendar,reminders,notes,tasks,planning
