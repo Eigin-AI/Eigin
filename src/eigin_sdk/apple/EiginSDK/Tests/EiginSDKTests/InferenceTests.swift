@@ -143,7 +143,7 @@ private final class CancellationWallets: EiginSDK.Experimental.Inference.EiginRe
         excluded.isEmpty ? "token" : nil
     }
 
-    func markExhausted(token _: String) throws {
+    func walletRejected(token _: String, reason _: EiginSDK.Experimental.Inference.EiginRelayWalletRejection) throws {
         Issue.record("Cancellation must not exhaust a wallet")
     }
 }

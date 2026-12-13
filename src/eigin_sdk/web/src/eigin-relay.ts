@@ -12,7 +12,7 @@ import { FetchTransport } from "./http";
 import { withCancellation } from "./cancellation";
 import { InferenceEventIterator } from "./inference-stream";
 
-export { EiginRelayWalletError } from "./generated";
+export { EiginRelayWalletError, EiginRelayWalletRejection } from "./generated";
 export type {
   EiginRelayProviderConfig,
   EiginRelayWalletSource,

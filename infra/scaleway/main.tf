@@ -26,6 +26,10 @@ module "relay" {
   apple_bundle_id                   = var.apple_bundle_id
   apple_environments                = var.apple_environments
   apple_app_apple_id                = var.apple_app_apple_id
+  starter_credit_amount             = var.starter_credit_amount
+  starter_validity_days             = var.starter_validity_days
+  starter_production_credit_cap     = var.starter_production_credit_cap
+  starter_sandbox_credit_cap        = var.starter_sandbox_credit_cap
   sandbox_monthly_credit_budget     = var.sandbox_monthly_credit_budget
   eigin_relay_secondary_key         = var.eigin_relay_secondary_key
   token_encryption_secondary_key    = var.token_encryption_secondary_key

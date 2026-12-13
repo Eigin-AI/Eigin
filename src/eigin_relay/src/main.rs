@@ -103,9 +103,30 @@ struct RunningRelay {
     health_worker: tokio::task::JoinHandle<()>,
 }
 
+fn configure_starter(durable: bool) -> eigin_relay::credits::starter::StarterConfig {
+    let starter = eigin_relay::credits::starter::StarterConfig::from_env_credit_limits(
+        &env::var("STARTER_PRODUCTION_CREDIT_CAP").unwrap_or_else(|_| "0".into()),
+        &env::var("STARTER_SANDBOX_CREDIT_CAP").unwrap_or_else(|_| "0".into()),
+    )
+    .and_then(|config| {
+        config.with_env_terms(
+            &env::var("STARTER_CREDIT_AMOUNT").unwrap_or_else(|_| "100".into()),
+            &env::var("STARTER_VALIDITY_DAYS").unwrap_or_else(|_| "30".into()),
+        )
+    })
+    .expect("invalid starter credit configuration");
+    assert!(
+        (starter.production_cap == 0 && starter.sandbox_cap == 0) || durable,
+        "starter issuance requires durable PostgreSQL storage"
+    );
+
+    starter
+}
+
 async fn configure_relay() -> RunningRelay {
     // One database pool, shared by the ledger and the quota (or none in dev).
     let db_pool = configure_database().await;
+    let starter = configure_starter(db_pool.is_some());
 
     let eigin_relay_keys = configure_relay_keys();
     let search = configure_search().await;
@@ -147,6 +168,7 @@ async fn configure_relay() -> RunningRelay {
         token_encryption_key: credits.token_encryption_key,
         token_encryption_key_secondary: credits.token_encryption_key_secondary,
         sandbox_budget_credits: credits.sandbox_budget_credits,
+        starter_credits: starter,
         sandbox_budget_window: credits.sandbox_budget_window,
         provider_clients: inference.provider_clients,
         provider_keys: inference.provider_keys,

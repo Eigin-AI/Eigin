@@ -15,6 +15,10 @@ final class EiginCreditsModel {
     /// Summed balance across wallets. Local-first: seeded immediately from the locally persisted
     /// wallets on init, then reconciled against the relay on refresh.
     private(set) var totalCredits = 0
+    private(set) var purchasedCredits = 0
+    private(set) var starterWallets: [CreditWallet] = []
+    private(set) var restoredStarterOffer: StarterCreditOffer?
+    private(set) var acquiredWallet: CreditWallet?
     private(set) var hasUsableCredits = false
 
     @discardableResult
@@ -77,7 +81,10 @@ final class EiginCreditsModel {
 
     /// Sum of the locally persisted wallet balances — the last value reconciled from the relay.
     private func cachedBalance() -> Int {
-        walletManager.wallets().reduce(0) { $0 + $1.credits }
+        let usable = walletManager.wallets().filter(\.isSpendable)
+        starterWallets = usable.filter { $0.kind == "starter" }
+        purchasedCredits = usable.filter { $0.kind != "starter" }.reduce(0) { $0 + $1.credits }
+        return purchasedCredits + starterWallets.reduce(0) { $0 + $1.credits }
     }
 
     /// Load the purchasable catalog the first time only — it changes rarely.
@@ -102,15 +109,25 @@ final class EiginCreditsModel {
     /// Restore past purchases and refresh the balance. Returns `true` when wallets were restored
     /// without
     /// hitting the sandbox limit. Otherwise the sheet stays open to explain the outcome.
-    func restorePurchases() async -> Bool {
+    func restorePurchases(acceptStarterOffer: Bool = false) async -> Bool {
         guard !isRestoring, !isPurchasing else { return false }
         isRestoring = true
+        restoredStarterOffer = nil
+        acquiredWallet = nil
         error = nil
         defer { isRestoring = false }
         do {
-            let wallets = try await creditsService.restorePurchases()
+            let restoration = try await creditsService.restorePurchases()
             await refresh()
-            guard !wallets.isEmpty else {
+            acquiredWallet = restoration.wallets.first(where: \.isSpendable)
+            if acceptStarterOffer, let availability = restoration.starter,
+               case .available(let offer) = availability
+            {
+                restoredStarterOffer = offer
+                return true
+            }
+            if let failure = restoration.failure { throw failure }
+            guard !restoration.wallets.isEmpty else {
                 error = Localized.Provider.Eigin.nothingToRestore
                 return false
             }
@@ -136,11 +153,13 @@ final class EiginCreditsModel {
         if onlyIfNeeded, checkSpendability() { return true }
         guard purchasingID == nil, !isRestoring, !awaitingApproval else { return false }
         let previousWallets = Set(walletManager.wallets().map(\.token))
+        restoredStarterOffer = nil
+        acquiredWallet = nil
         purchasingID = productID
         error = nil
         defer { purchasingID = nil }
         do {
-            _ = try await creditsService.purchaseCredits(productID: productID)
+            acquiredWallet = try await creditsService.purchaseCredits(productID: productID)
             totalCredits = cachedBalance()
             checkSpendability()
             return true

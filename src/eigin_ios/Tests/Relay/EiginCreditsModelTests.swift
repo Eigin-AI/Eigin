@@ -42,7 +42,7 @@ struct EiginCreditsModelTests {
         )
         wallets.add(wallet)
         let model = EiginCreditsModel(walletManager: wallets)
-        #expect(model.totalCredits == 20)
+        #expect(model.totalCredits == 0)
         #expect(!model.hasUsableCredits)
         wallets.add(CreditWallet(
             token: "active",
@@ -61,7 +61,7 @@ struct EiginCreditsModelTests {
         relay.redeemHandler = { _, proof in RedeemResponse(
             token: proof,
             credits: 500,
-            status: .active
+            status: .active, kind: nil, expiresAt: nil, serverTime: nil
         ) }
         let store = FakeStoreKitPurchaseService()
         store.purchaseProofs = ["first", "second"]
@@ -92,7 +92,14 @@ struct EiginCreditsModelTests {
         store.historical = ["new", "existing"]
         relay.redeemHandler = { _, proof in
             guard proof == "existing" else { throw RelayClientError.sandboxBudgetExhausted }
-            return RedeemResponse(token: proof, credits: 500, status: .active)
+            return RedeemResponse(
+                token: proof,
+                credits: 500,
+                status: .active,
+                kind: nil,
+                expiresAt: nil,
+                serverTime: nil
+            )
         }
         let wallets = DefaultCreditWalletManager(
             relayClient: relay,
@@ -120,7 +127,7 @@ struct EiginCreditsModelTests {
         relay.redeemHandler = { _, proof in RedeemResponse(
             token: proof,
             credits: 500,
-            status: .active
+            status: .active, kind: nil, expiresAt: nil, serverTime: nil
         ) }
         await service.startOutstandingRedemption()
         #expect(store.finished == ["new"])

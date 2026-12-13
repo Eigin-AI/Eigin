@@ -1,7 +1,7 @@
 use super::{
     RelayApiError, RelayAssetManifest, RelayBalanceResponse, RelayCreditProduct,
-    RelayModelStatusResponse, RelayRedeemResponse, RelaySearchQuery, http, requests::RedeemRequest,
-    responses::ProductCatalog,
+    RelayCreditProofType, RelayModelStatusResponse, RelayRedeemResponse, RelaySearchQuery, http,
+    requests::CreditProof, responses::ProductCatalog,
 };
 use crate::http::{HttpOperation, HttpRequest};
 use std::{collections::HashMap, sync::Arc};
@@ -75,15 +75,21 @@ impl RelayApiClient {
     pub async fn redeem(
         &self,
         operation: Arc<HttpOperation>,
-        kind: String,
+        kind: RelayCreditProofType,
         proof: String,
     ) -> Result<RelayRedeemResponse, RelayApiError> {
-        let mut request = self.request("POST", self.endpoint(&["credits", "redeem"]));
-        request
-            .headers
-            .insert("Content-Type".into(), "application/json".into());
-        request.body =
-            serde_json::to_vec(&RedeemRequest { kind, proof }).expect("strings serialize to JSON");
+        let request = self.credit_request("redeem", CreditProof { kind, proof });
+        http::json(operation, request).await
+    }
+
+    /// Check any entitlement without issuing credits or reserving budget.
+    pub async fn check_credits(
+        &self,
+        operation: Arc<HttpOperation>,
+        kind: RelayCreditProofType,
+        proof: String,
+    ) -> Result<super::RelayCreditCheck, RelayApiError> {
+        let request = self.credit_request("check", CreditProof { kind, proof });
         http::json(operation, request).await
     }
 
@@ -120,6 +126,15 @@ impl RelayApiClient {
 }
 
 impl RelayApiClient {
+    fn credit_request(&self, action: &str, proof: CreditProof) -> HttpRequest {
+        let mut request = self.request("POST", self.endpoint(&["credits", action]));
+        request
+            .headers
+            .insert("Content-Type".into(), "application/json".into());
+        request.body = serde_json::to_vec(&proof).expect("strings serialize to JSON");
+        request
+    }
+
     fn endpoint(&self, segments: &[&str]) -> Url {
         let mut url = self.base_url.clone();
         url.path_segments_mut()

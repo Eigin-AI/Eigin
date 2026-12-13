@@ -12,6 +12,8 @@ enum CreditsError: LocalizedError, Equatable {
     case purchaseVerificationFailed
     /// No StoreKit product matched the configured product ID.
     case productNotFound
+    /// Wallet acquisition succeeded remotely but could not be saved locally.
+    case persistenceFailed
 
     var errorDescription: String? {
         switch self {
@@ -20,6 +22,7 @@ enum CreditsError: LocalizedError, Equatable {
         case .purchasePending: "Purchase is pending approval"
         case .purchaseVerificationFailed: "Purchase could not be verified"
         case .productNotFound: "Credit product not found"
+        case .persistenceFailed: Localized.Relay.Credits.persistenceFailed
         }
     }
 }

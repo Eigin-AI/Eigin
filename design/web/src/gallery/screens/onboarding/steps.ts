@@ -2,7 +2,7 @@ import type { IconName, VisualCardVariant } from "@lib";
 
 /** Steps in the gallery’s first-launch flow, in order. */
 export type OnboardingStep =
-  "welcome" | "name" | "priority" | "relay-setup" | "relay-profile" | "conversation" | "reveal";
+  "welcome" | "name" | "priority" | "relay-setup" | "conversation" | "reveal";
 
 /** Coarse avatar fill per setup step. The conversation drives the rest. */
 export const avatarProgress: Record<OnboardingStep, number> = {
@@ -10,7 +10,6 @@ export const avatarProgress: Record<OnboardingStep, number> = {
   name: 0.14,
   priority: 0.23,
   "relay-setup": 0.32,
-  "relay-profile": 0.41,
   conversation: 0.5,
   reveal: 1,
 };
@@ -25,7 +24,7 @@ export function speech(step: OnboardingStep, name: string): { title: string; tex
     case "welcome":
       return {
         title: "Hi there.",
-        text: "I’m Eigin, your personal AI.\n\nI live on your device, and I answer only to you.\n\nFirst, I’d like to get to know you.",
+        text: "I’m Eigin, your personal AI.\n\nYour conversations and memories live on your device.\n\nFirst, I’d like to get to know you.",
       };
     case "name":
       return { title: "First things first.", text: "What should I call you?" };
@@ -53,8 +52,8 @@ export const priorities: {
     variant: "brand",
   },
   {
-    title: "Keep in touch",
-    explainer: "The people who matter to you and what’s going on in their lives.",
+    title: "Get stuff done",
+    explainer: "Everyday admin or something you’ve been putting off. Take the next step.",
     symbol: "illustration/person-2",
     variant: "warm",
   },

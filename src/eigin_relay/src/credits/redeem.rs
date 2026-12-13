@@ -1,44 +1,23 @@
-//! POST /credits/redeem — entitlement redemption and restore handler.
-//!
-//! Flow:
-//! 1. Verify the entitlement proof (dispatched by `type`: `apple_iap` or `grant`).
-//! 2. Map the product ID to a credit amount via `config/products.toml`.
-//! 3. Fingerprint = SHA-256 of the source's stable id (Apple's originalTransactionId,
-//!    or `iss:jti` for a grant), scoped by origin.
-//! 4. If no wallet exists: generate a new token, mint, return.
-//!    If a wallet exists: decrypt and return the same stable token.
-//!
-//! Calling redeem with the same entitlement always returns the same
-//! token and the current (spent-down) balance. Credits are never re-minted.
-//! New store types slot in by adding a `type` variant and a verifier — the
-//! wallet and token machinery is origin-agnostic.
+//! Redeem verified entitlements into new or existing wallets.
+
+use super::units::millicredits_to_whole_credits;
 
 use std::sync::Arc;
 
+use super::proof::{CreditProof, ProductEntitlement, VerifiedEntitlement};
 use axum::Json;
 use axum::extract::State;
 use axum::response::IntoResponse;
-use serde::{Deserialize, Serialize};
+use serde::Serialize;
 
 use crate::AppState;
-use crate::credits::apple::AppleEnvironment;
 use crate::credits::ledger::{LedgerError, NewWallet, WalletOrigin};
 use crate::credits::token;
 use crate::error::AppError;
 use crate::quota::QuotaError;
 
 /// Quota key for the Apple Sandbox credit-issuance budget.
-const SANDBOX_QUOTA_KEY: &str = "apple_sandbox_credits";
-
-#[derive(Deserialize)]
-pub struct RedeemRequest {
-    /// Entitlement source discriminator. Determines how `proof` is interpreted.
-    pub r#type: String,
-    /// Credential issued by the entitlement source.
-    /// For `apple_iap`: a StoreKit 2 `Transaction.jwsRepresentation`.
-    /// For `grant`: an Ed25519-signed grant JWT.
-    pub proof: String,
-}
+pub(super) const SANDBOX_QUOTA_KEY: &str = "apple_sandbox_credits";
 
 #[derive(Serialize)]
 pub struct RedeemResponse {
@@ -46,8 +25,41 @@ pub struct RedeemResponse {
     pub token: String,
     /// Whole credits remaining in this wallet.
     pub credits: i64,
-    /// Wallet status: "active", "refunded", or "closed".
+    /// Wallet status including spending expiry.
     pub status: String,
+    pub kind: &'static str,
+    #[serde(with = "time::serde::rfc3339::option")]
+    pub expires_at: Option<time::OffsetDateTime>,
+    #[serde(with = "time::serde::rfc3339")]
+    pub server_time: time::OffsetDateTime,
+}
+
+impl RedeemResponse {
+    pub(super) fn restore(
+        state: &AppState,
+        wallet: &super::Wallet,
+    ) -> Result<RedeemResponse, AppError> {
+        let token = token::decrypt_with_fallback(
+            &wallet.token_ciphertext,
+            &wallet.token_hash,
+            &state.token_encryption_key,
+            state.token_encryption_key_secondary.as_ref(),
+        )?;
+        Ok(RedeemResponse::from_wallet(token, wallet))
+    }
+
+    /// Build a public snapshot without extending or resetting a wallet.
+    pub fn from_wallet(token: String, wallet: &crate::credits::Wallet) -> Self {
+        let now = time::OffsetDateTime::now_utc();
+        Self {
+            token,
+            credits: wallet.credits(),
+            status: wallet.public_status(now).into(),
+            kind: wallet.kind(),
+            expires_at: wallet.expires_at,
+            server_time: now,
+        }
+    }
 }
 
 /// Mint a new wallet or restore an existing one for the given (origin, fingerprint) pair.
@@ -101,48 +113,34 @@ async fn mint_or_restore(
     }
 }
 
+/// Redeem a verified product or starter entitlement into its stable wallet.
+#[tracing::instrument(name = "credit_redeem", skip_all)]
 pub async fn handle(
     State(state): State<Arc<AppState>>,
-    Json(req): Json<RedeemRequest>,
-) -> Result<impl IntoResponse, AppError> {
-    // 1. Dispatch on entitlement type, verify the proof, and derive the wallet's
-    //    origin, fingerprint, and product. Each source supplies its own stable,
-    //    unique identifier for the fingerprint so re-redeeming restores the wallet.
-    let (origin, fingerprint, product_id) = match req.r#type.as_str() {
-        "apple_iap" => {
-            let tx = state.apple_verifier.verify_transaction(&req.proof)?;
-            let origin = match tx.environment {
-                AppleEnvironment::Production => WalletOrigin::AppleAppStore,
-                AppleEnvironment::Sandbox => WalletOrigin::AppleAppStoreSandbox,
-            };
-            (
-                origin,
-                token::hash(&tx.original_transaction_id),
-                tx.product_id,
-            )
-        }
-        "grant" => {
-            let grant = state.grant_verifier.verify(&req.proof)?;
-            (
-                WalletOrigin::Grant,
-                token::hash(&format!("{}:{}", grant.issuer, grant.grant_id)),
-                grant.product_id,
-            )
-        }
-        other => {
-            return Err(AppError::BadRequest(format!(
-                "unknown entitlement type: {other}"
-            )));
-        }
+    Json(proof): Json<CreditProof>,
+) -> Result<axum::response::Response, AppError> {
+    tracing::info!(
+        event = "credit_redeem",
+        outcome = "started",
+        "redeeming credits"
+    );
+    let response = match proof.verify(&state)? {
+        VerifiedEntitlement::Product(product) => redeem_product(&state, product).await?,
+        VerifiedEntitlement::Starter(identity) => super::starter::redeem(&state, identity).await?,
     };
+    Ok(no_store(Json(response).into_response()))
+}
 
-    // 2. Map productId → millicredits.
-    let millicredits = state
-        .product_credits
-        .get(&product_id)
-        .copied()
-        .ok_or_else(|| AppError::BadRequest(format!("unknown productId: {product_id}")))?;
-
+async fn redeem_product(
+    state: &AppState,
+    product: ProductEntitlement,
+) -> Result<RedeemResponse, AppError> {
+    let ProductEntitlement {
+        origin,
+        fingerprint,
+        product_id,
+        millicredits,
+    } = product;
     // 3. Check quota for Apple Sandbox purchases. Only new mints consume the budget; the
     // fingerprint lookup doubles as the mint-vs-restore outcome for the log below
     // (the fingerprint itself never leaves the ledger).
@@ -153,7 +151,7 @@ pub async fn handle(
         .map_err(|e| AppError::Internal(format!("ledger error: {e}")))?
         .is_some();
     if origin == WalletOrigin::AppleAppStoreSandbox && !fingerprint_exists {
-        let credits = (millicredits / 1000).max(0) as u64;
+        let credits = (millicredits_to_whole_credits(millicredits)).max(0) as u64;
         match state
             .quota
             .try_consume(
@@ -181,9 +179,13 @@ pub async fn handle(
         "credits redeemed"
     );
 
-    Ok(Json(RedeemResponse {
-        token: resolved_token,
-        credits: wallet.credits(),
-        status: wallet.status.as_str().to_owned(),
-    }))
+    Ok(RedeemResponse::from_wallet(resolved_token, &wallet))
+}
+/// Recovery responses contain bearer credentials and must never be cached.
+pub(super) fn no_store(mut response: axum::response::Response) -> axum::response::Response {
+    response.headers_mut().insert(
+        axum::http::header::CACHE_CONTROL,
+        axum::http::HeaderValue::from_static("no-store"),
+    );
+    response
 }

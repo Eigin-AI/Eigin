@@ -13,12 +13,13 @@ use super::ledger::{CreditLedger, LedgerError, NewWallet, Wallet, WalletOrigin, 
 
 #[derive(Default)]
 pub struct InMemoryLedger {
-    inner: Mutex<Inner>,
+    pub(super) inner: Mutex<Inner>,
 }
 
 #[derive(Default)]
-struct Inner {
-    wallets: Vec<Wallet>,
+pub(super) struct Inner {
+    pub(super) starter_issued: HashMap<(String, String), i64>,
+    pub(super) wallets: Vec<Wallet>,
     notifications: HashMap<String, ()>,
 }
 
@@ -47,9 +48,32 @@ impl CreditLedger for InMemoryLedger {
             initial_millicredits: new.millicredits,
             balance_millicredits: new.millicredits,
             status: WalletStatus::Active,
+            expires_at: None,
         };
         inner.wallets.push(wallet.clone());
         Ok(wallet)
+    }
+
+    async fn claim_starter(
+        &self,
+        new: NewWallet<'_>,
+        issuance: super::starter::StarterIssuance<'_>,
+    ) -> Result<Wallet, LedgerError> {
+        self.issue_starter(new, issuance)
+    }
+
+    async fn starter_issued(
+        &self,
+        origin: &WalletOrigin,
+        bundle: &str,
+    ) -> Result<i64, LedgerError> {
+        Ok(*self
+            .inner
+            .lock()
+            .unwrap()
+            .starter_issued
+            .get(&(origin.as_str().into(), bundle.into()))
+            .unwrap_or(&0))
     }
 
     async fn find_by_fingerprint(
@@ -94,9 +118,13 @@ impl CreditLedger for InMemoryLedger {
             .iter_mut()
             .find(|w| w.id == wallet_id)
             .ok_or(LedgerError::NotFound)?;
+        wallet.admission(time::OffsetDateTime::now_utc())?;
+        if millicredits < 0 {
+            return Err(LedgerError::Internal("negative reservation".into()));
+        }
         // The Mutex holds across the check and the update, so no other task can
         // read the same balance and slip in between them.
-        if wallet.balance_millicredits - millicredits < 0 {
+        if wallet.balance_millicredits < millicredits {
             return Err(LedgerError::InsufficientBalance);
         }
         wallet.balance_millicredits -= millicredits;

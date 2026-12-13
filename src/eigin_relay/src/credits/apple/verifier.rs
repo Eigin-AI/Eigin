@@ -44,6 +44,17 @@ pub struct VerifiedTransaction {
     pub environment: AppleEnvironment,
 }
 
+/// Verified app/account entitlement, separate from a consumable purchase.
+#[derive(Clone)]
+pub struct VerifiedAppTransaction {
+    /// Apple's stable app/account identifier used as the entitlement fingerprint basis.
+    pub app_transaction_id: String,
+    /// The verified app bundle whose lifetime issuance budget applies.
+    pub bundle_id: String,
+    /// The environment whose verifier accepted this app transaction.
+    pub environment: AppleEnvironment,
+}
+
 /// The notification type from App Store Server Notifications V2.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum NotificationType {
@@ -71,6 +82,13 @@ pub struct VerifiedNotification {
 
 /// Verifies Apple JWS payloads.
 pub trait AppleVerifier: Send + Sync {
+    /// Verify the signed app transaction used for one-time starter entitlement.
+    fn verify_app_transaction(&self, _jws: &str) -> Result<VerifiedAppTransaction, AppError> {
+        Err(AppError::UnprocessableEntity(
+            "app transaction verification unavailable".into(),
+        ))
+    }
+
     /// Verify a StoreKit 2 `Transaction.jwsRepresentation` and extract the fields we need.
     fn verify_transaction(&self, jws: &str) -> Result<VerifiedTransaction, AppError>;
 

@@ -17,6 +17,8 @@ use super::verifier::{
 pub struct AppStoreVerifier {
     verifier: app_store_server_library::signed_data_verifier::SignedDataVerifier,
     environment: AppleEnvironment,
+    bundle_id: String,
+    app_apple_id: Option<i64>,
 }
 
 impl AppStoreVerifier {
@@ -44,18 +46,44 @@ impl AppStoreVerifier {
         let inner = app_store_server_library::signed_data_verifier::SignedDataVerifier::new(
             root_certs_der,
             env,
-            bundle_id,
+            bundle_id.clone(),
             app_apple_id,
         );
 
         Ok(Self {
             verifier: inner,
             environment,
+            bundle_id,
+            app_apple_id,
         })
     }
 }
 
 impl AppleVerifier for AppStoreVerifier {
+    fn verify_app_transaction(&self, jws: &str) -> Result<super::VerifiedAppTransaction, AppError> {
+        let payload = self
+            .verifier
+            .verify_and_decode_app_transaction(jws)
+            .map_err(|_| AppError::UnprocessableEntity("invalid app transaction proof".into()))?;
+        let matches_app = self.app_apple_id.is_some() && payload.app_apple_id == self.app_apple_id;
+        if self.environment == AppleEnvironment::Production && !matches_app {
+            return Err(AppError::UnprocessableEntity(
+                "app identity mismatch".into(),
+            ));
+        }
+        let app_transaction_id = payload
+            .app_transaction_id
+            .filter(|id| !id.trim().is_empty())
+            .ok_or_else(|| {
+                AppError::UnprocessableEntity("missing app transaction identity".into())
+            })?;
+        Ok(super::VerifiedAppTransaction {
+            app_transaction_id,
+            bundle_id: self.bundle_id.clone(),
+            environment: self.environment,
+        })
+    }
+
     fn verify_transaction(&self, jws: &str) -> Result<VerifiedTransaction, AppError> {
         let payload = self
             .verifier

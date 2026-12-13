@@ -12,7 +12,11 @@ final class EiginRelayWalletAdapter: EiginSDK.Experimental.Inference.EiginRelayW
         manager.wallets().first { $0.isSpendable && !excluded.contains($0.token) }?.token
     }
 
-    func markExhausted(token: String) throws {
-        manager.markExhausted(token: token)
+    func walletRejected(
+        token: String,
+        reason: EiginSDK.Experimental.Inference.EiginRelayWalletRejection
+    ) throws {
+        manager.walletRejected(token: token, reason: reason)
+        Task { await manager.refreshBalances() }
     }
 }

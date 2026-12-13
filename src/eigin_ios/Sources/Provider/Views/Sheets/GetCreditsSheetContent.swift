@@ -115,7 +115,8 @@ struct GetCreditsSheetContent: View {
         if model.hasLoadedProducts {
             Button {
                 Task {
-                    if await model.restorePurchases() { onPurchased() }
+                    if await model
+                        .restorePurchases(acceptStarterOffer: onlyIfNeeded) { onPurchased() }
                 }
             } label: {
                 HStack(spacing: Spacing.n4) {

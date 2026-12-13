@@ -42,12 +42,20 @@ Prompts can contain anything a person tells their agent, including health, belie
 | Prompt and response content | Forward inference to a hosted provider | Contract (6(1)(b)) | None. Held in memory only while streaming, not logged | [`handler.rs`](https://code.eigin.ai/dev/eigin/-/blob/main/src/eigin_relay/src/inference/handler.rs), [CASA Annex A](./casa.md#annex-a-user-data) |
 | Search query | Forward to the search provider | Contract (6(1)(b)) | None. Not logged | [`search/handler.rs`](https://code.eigin.ai/dev/eigin/-/blob/main/src/eigin_relay/src/search/handler.rs) |
 | Client IP address | Rate limiting and abuse prevention; platform access logs | Legitimate interest (6(1)(f)) | Minutes in process memory for the rate limiter. Scaleway edge and object-storage logs, platform default retention | [`rate_limit.rs`](https://code.eigin.ai/dev/eigin/-/blob/main/src/eigin_relay/src/rate_limit.rs), [`client_ip.rs`](https://code.eigin.ai/dev/eigin/-/blob/main/src/eigin_relay/src/client_ip.rs) |
-| Credit wallet: hash of the purchase or grant, token digest and ciphertext, balance, product | Deliver purchased or granted credits and settle usage | Contract (6(1)(b)); legal obligation (6(1)(c)) for bookkeeping | Credits do not expire, so the wallet persists. Bookkeeping records follow Danish law, then delete | [`0001_create_wallets.sql`](https://code.eigin.ai/dev/eigin/-/blob/main/src/eigin_relay/migrations/0001_create_wallets.sql) |
+| Credit wallet: hash of the purchase or grant, token digest and ciphertext, balance, product | Deliver purchased or granted credits and settle usage | Contract (6(1)(b)); legal obligation (6(1)(c)) for bookkeeping | Purchased credits do not expire, so their wallet persists. Starter entitlements have separate retention below. Bookkeeping records follow Danish law, then delete | [`0001_create_wallets.sql`](https://code.eigin.ai/dev/eigin/-/blob/main/src/eigin_relay/migrations/0001_create_wallets.sql) |
 | Service logs: wallet ID and error text on failures | Operate and reconcile the service | Legitimate interest (6(1)(f)) | Scaleway Cockpit, platform default retention | [infra alerts](../runbooks/infra-alerts.md) |
 
 Content and queries foreseeably contain personal data, so they are treated as such throughout.
 
-The Relay stores no names, emails, accounts, or device identifiers. A wallet is keyed by a hash of its App Store transaction or grant ID ([`redeem.rs`](https://code.eigin.ai/dev/eigin/-/blob/main/src/eigin_relay/src/credits/redeem.rs)).
+The Relay stores no names, emails, Apple login credentials or device identifiers. Purchased wallets use a hash of their App Store transaction or grant ID. Starter wallets use a pseudonymous app/account entitlement fingerprint.
+
+### Starter credit entitlements
+
+- **Data and purpose:** Apple-signed AppTransaction proof is verified in memory, not retained or logged. A hash of the canonical bundle-ID/app-transaction-ID tuple, scoped by verified environment, links the wallet and its recovery token, balance and expiry. Lifetime issuance totals limit promotional exposure.
+- **Classification and retention:** This stable app/account fingerprint is pseudonymous personal data. Hashing does not anonymize it. Balance expiry does not delete the entitlement; it remains to prevent repeat claims, with no automatic deletion. Deletion requests need a policy because removing the record permits another grant.
+- **Basis and release review:** Proposed bases are contract for delivery/recovery and legitimate interest for duplicate-claim prevention. Confirm these, the public notice, retention and rights handling before distributing an inspecting client, including TestFlight. Inspection sends proof even with zero caps; claiming and AI-sharing consent remain separate.
+
+See the [starter-credit runbook](../runbooks/starter-credits.md) for operational controls.
 
 ## Early access signup
 
@@ -70,11 +78,11 @@ The assessment tables below concern the Relay; signup processing is recorded abo
 
 | Principle | Verdict | Evidence |
 |---|---|---|
-| Lawfulness, fairness, transparency | Met | Bases above. Privacy policy names the controller, the providers, and the rights |
+| Lawfulness, fairness, transparency | Pending human review | Bases above. Privacy policy names the controller, the providers, and the rights |
 | Purpose limitation | Met | Each flow serves the request that triggered it. No secondary use, analytics, profiling, or training ([relay](../relay.md)) |
-| Data minimisation | Met | The Relay parses only `model` and `stream` from a prompt and reads only token usage from a response. No identity is collected at all |
+| Data minimisation | Met | The Relay parses only `model` and `stream` from a prompt and reads only token usage from a response. Starter recovery uses a minimal pseudonymous app/account entitlement; raw identity proofs are not retained |
 | Accuracy | N/A | The Relay holds no facts about a person to keep accurate |
-| Storage limitation | Met | Content is not stored. The wallet persists because credits do not expire, which is what the user bought |
+| Storage limitation | Pending human review | Content is not stored. Purchased wallets persist because purchased credits do not expire. Starter-entitlement retention requires the launch review described above |
 | Integrity and confidentiality | Met | TLS, encryption at rest, secret handling, scanning, and access control are assessed in [CASA](./casa.md) |
 | Accountability | Met | This document, the CASA assessment, and Terraform-declared infrastructure |
 
@@ -82,9 +90,9 @@ The assessment tables below concern the Relay; signup processing is recorded abo
 
 | Requirement | Verdict | Evidence |
 |---|---|---|
-| Information to data subjects (Art. 13) | Met | [Privacy policy](https://www.eigin.ai/privacy/) covers controller, purposes, bases, recipients, retention, rights, and the supervisory authority |
-| Data subject rights (Art. 15 to 22) | Met | The Relay cannot identify a person, so Art. 11 applies: rights are exercised by presenting the credit token, which addresses the only record that exists. A wallet can be revoked and deleted on request. No automated decision-making |
-| Data protection by design and default (Art. 25) | Met | Local-first architecture, no accounts, purchase-hash wallets, unread forwarding, zero retention ([philosophy](../philosophy.md), [CASA Annex A](./casa.md#annex-a-user-data)) |
+| Information to data subjects (Art. 13) | Pending human review | [Privacy policy](https://www.eigin.ai/privacy/) covers controller, purposes, bases, recipients, retention, rights, and the supervisory authority |
+| Data subject rights (Art. 15 to 22) | Pending human review | Wallet tokens and Apple-backed entitlement recovery address pseudonymous records. Confirm request verification and deletion handling for retained starter entitlements before client distribution |
+| Data protection by design and default (Art. 25) | Pending human review | Local-first architecture, no accounts, purchase-hash wallets, unread forwarding, zero retention ([philosophy](../philosophy.md), [CASA Annex A](./casa.md#annex-a-user-data)) |
 | Processors (Art. 28) | Met | See [Annex B](#annex-b-processors). Each processor is bound by a DPA |
 | Records of processing (Art. 30) | Met | [Annex A](#annex-a-records-of-processing) is the record |
 | Security (Art. 32) | Met | [CASA](./casa.md) sections 4 to 6 |

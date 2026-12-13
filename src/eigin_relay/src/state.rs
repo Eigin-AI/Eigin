@@ -65,6 +65,8 @@ pub struct AppState {
     /// Max sandbox credits this relay will issue within `sandbox_budget_window`.
     /// Bounds the cost of free TestFlight/App-Review (Sandbox) purchases.
     pub sandbox_budget_credits: u64,
+    /// Lifetime starter issuance caps, independently funded per environment.
+    pub starter_credits: crate::credits::starter::StarterConfig,
     /// Trailing window over which the sandbox issuance budget is measured.
     pub sandbox_budget_window: Duration,
 

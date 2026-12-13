@@ -13,7 +13,9 @@ line. Keep each item one line and checkable.
 - Cite `file:line` and quote the offending text. A finding you can't point at isn't one.
 - Cap at ~10 findings. A few sharp and relevant comments beats a long list.
 - At final review, use CodeScene if available. Report final Code Health scores for changed, supported source files and compare existing files with the MR base. Flag regressions and identify scores below the target in `AGENTS.md`; distinguish pre-existing findings from new ones.
-- If CodeScene is unavailable or cannot score a changed source file, mark the check as skipped for that scope and continue the review.
+- If tool discovery finds no CodeScene tools, run `pi mcp list` and check the configured server command (`cs-mcp`); an empty session tool list or missing `cs`/`codescene` executable does not establish unavailability.
+- If CodeScene connects outside the session, use its configured MCP connection (stdio for `cs-mcp`) to run the analysis; report any connection or authentication failure precisely.
+- Mark CodeScene unavailable only after checking both session discovery and configured servers; distinguish unsupported files from tooling failures, and preserve the score report with the baseline reference.
 - No findings is a valid result. Say that and stop - LGTM.
 - Skip formatting issues. Skip praise and change summaries.
 

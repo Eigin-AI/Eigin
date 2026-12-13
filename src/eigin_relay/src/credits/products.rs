@@ -5,6 +5,8 @@
 //! relay's authority; price and display name belong to the store, so they are not
 //! carried here.
 
+use super::units::millicredits_to_whole_credits;
+
 use std::sync::Arc;
 
 use axum::Json;
@@ -33,7 +35,7 @@ pub async fn handle(State(state): State<Arc<AppState>>) -> impl IntoResponse {
         .iter()
         .map(|(id, millicredits)| ProductInfo {
             id: id.clone(),
-            credits: millicredits / 1000,
+            credits: millicredits_to_whole_credits(*millicredits),
         })
         .collect();
     // Stable, deterministic ordering for clients and tests.

@@ -10398,13 +10398,13 @@
         "da": {
           "stringUnit": {
             "state": "translated",
-            "value": "Jeg kan bruge privat AI i skyen eller køre på din enhed. Få kreditter til vores første chat."
+            "value": "Vores første chat bruger privat AI i skyen. Du kan også downloade en lokal model til senere."
           }
         },
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "I can use private cloud AI or run on your device. Get credits for our first chat."
+            "value": "Our first chat uses private cloud AI. You can download a local model for later, too."
           }
         }
       }
@@ -10517,13 +10517,13 @@
         "da": {
           "stringUnit": {
             "state": "translated",
-            "value": "Jeg er Eigin, din personlige AI.\n\nJeg bor på din enhed, og jeg svarer kun til dig.\n\nFørst vil jeg gerne lære dig at kende."
+            "value": "Jeg er Eigin, din personlige AI.\n\nDine samtaler og minder gemmes på din enhed.\n\nFørst vil jeg gerne lære dig at kende."
           }
         },
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "I’m Eigin, your personal AI.\n\nI live on your device, and I answer only to you.\n\nFirst, I’d like to get to know you."
+            "value": "I’m Eigin, your personal AI.\n\nYour conversations and memories live on your device.\n\nFirst, I’d like to get to know you."
           }
         }
       }
@@ -10908,13 +10908,13 @@
         "da": {
           "stringUnit": {
             "state": "translated",
-            "value": "Alt du fortæller mig, gemmes på din enhed og ingen andre steder. \n\nHvis du ikke vil dele dit rigtige navn, er det også fint. Brug et kælenavn, et initial, eller skriv bare „Anonym“. Det er op til dig."
+            "value": "Dit navn gemmes på denne enhed, så jeg ved, hvad jeg skal kalde dig.\n\nEt kælenavn, et initial eller “Anonym” er også fint. Det er op til dig."
           }
         },
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Everything you tell me is stored on your device, and nowhere else. \n\nIf you’d rather not share your real name, that’s also okay. Use a nickname, an initial, or just write “Anonymous”. It’s up to you."
+            "value": "Your name is saved on this device so I know what to call you.\n\nA nickname, an initial, or “Anonymous” is fine too. It’s up to you."
           }
         }
       }
@@ -14723,6 +14723,40 @@
           "stringUnit": {
             "state": "translated",
             "value": "Never"
+          }
+        }
+      }
+    },
+    "provider.relay.facts.starterCredits": {
+      "comment": "Spendable starter-credit balance, shown separately from purchased credits.",
+      "localizations": {
+        "da": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Startkreditter"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Starter credits"
+          }
+        }
+      }
+    },
+    "provider.relay.facts.purchasedCredits": {
+      "comment": "Non-expiring credit balance, shown separately from starter credits.",
+      "localizations": {
+        "da": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Købte credits"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Purchased credits"
           }
         }
       }
@@ -24415,6 +24449,310 @@
           "stringUnit": {
             "state": "translated",
             "value": "Start refleksion"
+          }
+        }
+      }
+    },
+    "onboarding.starter.checking": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Checking credits…"
+          }
+        },
+        "da": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tjekker kreditter…"
+          }
+        }
+      }
+    },
+    "onboarding.starter.claiming": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Claiming credits…"
+          }
+        },
+        "da": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Henter kreditter…"
+          }
+        }
+      }
+    },
+    "onboarding.starter.claim": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Claim credits"
+          }
+        },
+        "da": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Få kreditter"
+          }
+        }
+      }
+    },
+    "onboarding.starter.download": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Download for later"
+          }
+        },
+        "da": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Download til senere"
+          }
+        }
+      }
+    },
+    "onboarding.starter.offerTitle": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ starter credits"
+          }
+        },
+        "da": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ startkreditter"
+          }
+        }
+      }
+    },
+    "onboarding.starter.offerBody": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Try free cloud AI. No subscription or automatic charge. Tap for details."
+          }
+        },
+        "da": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Prøv gratis AI i skyen. Intet abonnement eller automatisk betaling. Tryk for detaljer."
+          }
+        }
+      }
+    },
+    "onboarding.starter.readyTitle": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ starter credits ready"
+          }
+        },
+        "da": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ startkreditter klar"
+          }
+        }
+      }
+    },
+    "onboarding.starter.readyBody": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "You’re ready. Starter credits expire in %@ days. Tap for details."
+          }
+        },
+        "da": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Du er klar. Startkreditter udløber om %@ dage. Tryk for detaljer."
+          }
+        }
+      }
+    },
+    "onboarding.starter.detailsTitle": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Starter credits"
+          }
+        },
+        "da": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Startkreditter"
+          }
+        }
+      }
+    },
+    "onboarding.starter.detailsIntro": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Try Eigin for free with starter credits for cloud AI."
+          }
+        },
+        "da": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Prøv Eigin gratis med startkreditter til AI i skyen."
+          }
+        }
+      }
+    },
+    "onboarding.starter.privacyTitle": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Private European AI"
+          }
+        },
+        "da": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Privat europæisk AI"
+          }
+        }
+      }
+    },
+    "onboarding.starter.privacyBody": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Your first chat uses European-owned providers. They don’t save your chats or use them to train models."
+          }
+        },
+        "da": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Din første chat bruger europæisk ejede udbydere. De gemmer ikke dine chats og bruger dem ikke til at træne modeller."
+          }
+        }
+      }
+    },
+    "onboarding.starter.agentTitle": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Your agent is yours"
+          }
+        },
+        "da": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Din agent er din"
+          }
+        }
+      }
+    },
+    "onboarding.starter.agentBody": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Your agent runs on your device. Your chats and what it remembers about you are stored there too."
+          }
+        },
+        "da": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Din agent kører på din enhed. Dine chats og det, den husker om dig, gemmes også der."
+          }
+        }
+      }
+    },
+    "onboarding.starter.expiryTitle": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Starter credit expiry"
+          }
+        },
+        "da": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Udløb af startkreditter"
+          }
+        }
+      }
+    },
+    "onboarding.starter.remainingValidity": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Starter credits expire in %@ days. Purchased credits don’t expire."
+          }
+        },
+        "da": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Startkreditter udløber om %@ dage. Købte kreditter udløber ikke."
+          }
+        }
+      }
+    },
+    "onboarding.starter.expiryGeneral": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Starter credits have limited validity. Purchased credits don’t expire."
+          }
+        },
+        "da": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Startkreditter har begrænset gyldighed. Købte kreditter udløber ikke."
+          }
+        }
+      }
+    },
+    "onboarding.starter.expiryBody": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Starter credits expire %@ days after claiming. Purchased credits don’t expire. Eigin is free with a local model."
+          }
+        },
+        "da": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Startkreditter gælder %@ dage, fra du får dem. Købte kreditter udløber ikke. Eigin er gratis med en lokal model."
+          }
+        }
+      }
+    },
+    "relay.credits.persistenceFailed": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Credits could not be saved. Please try again."
+          }
+        },
+        "da": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Kreditterne kunne ikke gemmes. Prøv igen."
           }
         }
       }

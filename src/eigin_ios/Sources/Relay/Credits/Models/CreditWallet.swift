@@ -13,6 +13,11 @@ struct CreditWallet: Codable, Identifiable, Equatable, Sendable {
     var productID: String?
     /// When the local snapshot was last updated from the relay.
     var updatedAt: Date
+    /// Missing on legacy, non-expiring wallets.
+    var kind: String? = nil
+    var expiresAt: Date? = nil
+    /// Relay time relative to the device clock when refreshed.
+    var serverTimeOffset: TimeInterval? = nil
 
     var id: String {
         token
@@ -20,19 +25,25 @@ struct CreditWallet: Codable, Identifiable, Equatable, Sendable {
 
     /// Whether this wallet can currently be spent against.
     var isSpendable: Bool {
-        status == .active && credits > 0
+        guard status == .active, credits > 0 else { return false }
+        if kind == "starter", expiresAt == nil { return false }
+        guard let expiresAt else { return true }
+        let now = Date()
+        guard now >= updatedAt else { return false }
+        return now.addingTimeInterval(serverTimeOffset ?? 0) < expiresAt
     }
 }
 
 /// Persisted spendability in the Keychain wallet snapshot.
 enum WalletStatus: String, Codable, Sendable {
-    case active, refunded, closed
+    case active, refunded, closed, expired
 
     init(_ status: SDKRelay.WalletStatus) {
         switch status {
         case .active: self = .active
         case .refunded: self = .refunded
         case .closed: self = .closed
+        case .expired: self = .expired
         }
     }
 }

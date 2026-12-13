@@ -32,6 +32,10 @@ src/
     postgres.rs   — PostgresLedger + connect_and_migrate (sqlx, shared pool)
     apple/        — AppleVerifier trait, AppStoreVerifier + MultiEnvironmentVerifier, webhook
     redeem.rs     — POST /credits/redeem (purchase + idempotent restore, sandbox budget gate)
+    check.rs      — POST /credits/check (advisory eligibility and wallet recovery)
+    proof.rs      — shared typed verification for checking and redemption
+    starter/      — starter entitlement, configuration and atomic ledger issuance
+    units.rs      — checked whole-credit/millicredit conversions
     balance.rs    — GET /credits/balance
     webhook.rs    — POST /webhooks/apple/appstore (App Store Server Notifications V2)
   inference/      — OpenAI-compatible inference proxy with credit metering
@@ -97,6 +101,10 @@ The search pool is backed by the shared rolling-window quota in Postgres (see Cr
 | `APPLE_BUNDLE_ID` | — | Comma-separated set of accepted app bundle IDs, e.g. `ai.eigin.finch`. List several to serve multiple apps at once, e.g. `com.42futures.carrel,ai.eigin.finch` during a bundle-ID migration. Each bundle ID is verified across every `APPLE_ENVIRONMENTS` entry. |
 | `APPLE_ENVIRONMENTS` | `Sandbox` | Comma-separated environments to accept, e.g. `Sandbox` (staging) or `Production,Sandbox` (production accepts TestFlight/App-Review sandbox purchases). Terraform models this as a `list(string)` and joins it for this var. |
 | `APPLE_APP_APPLE_ID` | — | Numeric App Store app ID. Required in Production. |
+| `STARTER_CREDIT_AMOUNT` | `100` | 1–1,000 whole credits per new starter claim. |
+| `STARTER_VALIDITY_DAYS` | `30` | Whole days from new claim, 1–36500. |
+| `STARTER_PRODUCTION_CREDIT_CAP` | `0` | Lifetime starter credits issued per verified bundle in production. Requires PostgreSQL. Restores are never gated. |
+| `STARTER_SANDBOX_CREDIT_CAP` | `0` | Separate lifetime starter cap for sandbox/TestFlight; never replenished by spending or expiry. |
 | `SANDBOX_MONTHLY_CREDIT_BUDGET` | `25000` | Max credits issued to Sandbox purchases per rolling window. Bounds free-credit abuse cost. |
 | `SANDBOX_BUDGET_WINDOW_DAYS` | `30` | Trailing window over which the sandbox issuance budget is measured. |
 | `WEBHOOK_RATE_LIMIT_REQUESTS` | `20` | Max Apple webhook requests per window per IP. Sized well above Apple's retry cadence (hours apart), just to bound flood cost on this unauthenticated route. |
@@ -129,9 +137,9 @@ MR bumps `assets.toml` (the image hash covers it, so the deploy is automatic). S
 
 ## Design principles
 
-**Stateless and anonymous by design.** The relay is a bridge, not a backend. It holds no user data and no user identifiers. The bundled relay key is a public client identifier that filters untargeted traffic. It cannot establish installation authenticity. Rate limits, quota pools, purchase verification, and wallet bearer authorization protect resources independently. This constraint applies to future work too — agent sync and agent-to-agent connectivity should be designed to preserve anonymity, not work around it.
+**Privacy by design.** The relay retains no conversation content. Its credit ledger holds pseudonymous entitlement identifiers for accounting and recovery. The bundled relay key is a public client identifier that filters untargeted traffic. It cannot establish installation authenticity. Rate limits, quota pools, purchase verification, and wallet bearer authorization protect resources independently. Future agent sync and agent-to-agent connectivity should minimize retained data and avoid unnecessary identifiers.
 
-**The credit ledger stores purchase fingerprints, never user identity.** A wallet is keyed by a SHA-256 hash of an Apple transaction ID — it identifies a purchase, not a person. The user never creates an Eigin account. We know about purchases; we do not know about users.
+**The credit ledger stores hashed entitlement identifiers.** Purchased wallets use a purchase fingerprint. Starter wallets use a hash of the verified bundle ID and Apple app-transaction ID, scoped by environment. This is a pseudonymous app/account identifier used for one-time issuance and recovery. No Eigin account is created. Never log the raw identifier or signed recovery proof.
 
 **Zero content retention.** The inference proxy reads upstream usage metadata (token counts, model ID) from responses to compute cost. It never logs or stores prompt or response content. No content should appear in traces, logs, or debug output — do not add `tracing` calls that include request/response bodies.
 

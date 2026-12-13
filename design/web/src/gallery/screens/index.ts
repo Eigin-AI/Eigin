@@ -288,13 +288,8 @@ export const screenEntries: ScreenEntry[] = [
     section: "onboarding",
     component: OnboardingFlow,
     props: { start: "relay-setup" },
-  },
-  {
-    id: "relay-profiles",
-    title: "Relay profile",
-    section: "onboarding",
-    component: OnboardingFlow,
-    props: { start: "relay-profile" },
+    about:
+      "Starter offer, redeemed credits, unavailable offer and purchased credits. Claim or buy credits, then allow cloud sharing before the first chat. Scripted gallery state; no live claims or purchases.",
   },
   {
     id: "onboarding-conversation",

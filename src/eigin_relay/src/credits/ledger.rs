@@ -4,6 +4,8 @@
 //! designed to be atomic — particularly debits, which must be a single
 //! `UPDATE ... SET balance = balance - n` with no read-modify-write.
 
+use super::units::millicredits_to_whole_credits;
+
 use async_trait::async_trait;
 use uuid::Uuid;
 
@@ -19,6 +21,10 @@ pub enum WalletOrigin {
     AppleAppStoreSandbox,
     /// Credits granted directly by a trusted issuer (not via a store)
     Grant,
+    /// One-time starter entitlement in production.
+    AppleStarter,
+    /// One-time starter entitlement in sandbox.
+    AppleStarterSandbox,
 }
 
 impl WalletOrigin {
@@ -27,6 +33,8 @@ impl WalletOrigin {
             WalletOrigin::AppleAppStore => "apple_app_store",
             WalletOrigin::AppleAppStoreSandbox => "apple_app_store_sandbox",
             WalletOrigin::Grant => "grant",
+            WalletOrigin::AppleStarter => "apple_starter",
+            WalletOrigin::AppleStarterSandbox => "apple_starter_sandbox",
         }
     }
 }
@@ -45,6 +53,8 @@ impl TryFrom<&str> for WalletOrigin {
             "apple_app_store" => Ok(WalletOrigin::AppleAppStore),
             "apple_app_store_sandbox" => Ok(WalletOrigin::AppleAppStoreSandbox),
             "grant" => Ok(WalletOrigin::Grant),
+            "apple_starter" => Ok(WalletOrigin::AppleStarter),
+            "apple_starter_sandbox" => Ok(WalletOrigin::AppleStarterSandbox),
             other => Err(LedgerError::Internal(format!(
                 "unknown wallet origin: {other}"
             ))),
@@ -107,14 +117,58 @@ pub struct Wallet {
     pub balance_millicredits: i64,
     /// Current wallet status.
     pub status: WalletStatus,
+    /// Admission deadline; settlement remains possible afterward.
+    pub expires_at: Option<time::OffsetDateTime>,
 }
 
 impl Wallet {
+    /// Whether this entitlement is promotional starter credit.
+    pub fn is_starter(&self) -> bool {
+        matches!(
+            self.origin,
+            WalletOrigin::AppleStarter | WalletOrigin::AppleStarterSandbox
+        )
+    }
+
+    /// Credit classification derived from the verified entitlement source.
+    pub fn kind(&self) -> &'static str {
+        if self.is_starter() {
+            "starter"
+        } else if self.origin == WalletOrigin::Grant {
+            "grant"
+        } else {
+            "purchased"
+        }
+    }
+
+    /// Admission status at a server-provided time, without changing ledger history.
+    pub fn admission(&self, now: time::OffsetDateTime) -> Result<(), LedgerError> {
+        if self.status != WalletStatus::Active {
+            return Err(LedgerError::Inactive);
+        }
+        if self.expires_at.is_some_and(|expiry| now >= expiry) {
+            return Err(LedgerError::Expired);
+        }
+        Ok(())
+    }
+
+    /// Public lifecycle state; expiry is derived rather than persisted.
+    pub fn public_status(&self, now: time::OffsetDateTime) -> &'static str {
+        if matches!(self.admission(now), Err(LedgerError::Expired)) {
+            "expired"
+        } else {
+            self.status.as_str()
+        }
+    }
+
     /// Whole credits remaining, clamped to zero.
     /// Negative balances (from the over-run allowance) are not exposed to callers —
     /// the internal millicredit value is used for admit checks and debiting.
     pub fn credits(&self) -> i64 {
-        (self.balance_millicredits / 1000).max(0)
+        if self.admission(time::OffsetDateTime::now_utc()).is_err() {
+            return 0;
+        }
+        (millicredits_to_whole_credits(self.balance_millicredits)).max(0)
     }
 }
 
@@ -145,12 +199,21 @@ pub enum LedgerError {
     #[error("insufficient balance to reserve the estimated cost")]
     InsufficientBalance,
 
+    #[error("starter offer unavailable")]
+    OfferUnavailable,
+
+    #[error("wallet expired")]
+    Expired,
+
+    #[error("wallet inactive")]
+    Inactive,
+
     #[error("ledger error: {0}")]
     Internal(String),
 }
 
-/// The credit ledger. All mutations must be atomic — single-statement and
-/// conflict-checked, never read-modify-write across an await.
+/// The credit ledger. Mutations use atomic statements or transactions with row locks.
+/// Never read-modify-write across an await without holding the relevant lock.
 ///
 /// - `mint` is idempotent on `(origin, fingerprint)` -> `DuplicateFingerprint`.
 /// - `reserve` holds an estimated cost before serving, refusing on overdraft so
@@ -164,6 +227,17 @@ pub trait CreditLedger: Send + Sync {
     /// Create a new wallet. Returns `DuplicateFingerprint` if (origin, fingerprint)
     /// already exists.
     async fn mint(&self, new: NewWallet<'_>) -> Result<Wallet, LedgerError>;
+
+    /// Atomically restore or issue one starter wallet and charge its lifetime cap.
+    async fn claim_starter(
+        &self,
+        new: NewWallet<'_>,
+        issuance: super::starter::StarterIssuance<'_>,
+    ) -> Result<Wallet, LedgerError>;
+
+    /// Lifetime issuance so far for the verified bundle/environment; never replenished.
+    async fn starter_issued(&self, origin: &WalletOrigin, bundle: &str)
+    -> Result<i64, LedgerError>;
 
     /// Look up a wallet by (origin, fingerprint). Returns `None` if not found.
     async fn find_by_fingerprint(
@@ -211,6 +285,7 @@ mod tests {
             initial_millicredits: 0,
             balance_millicredits,
             status: WalletStatus::Active,
+            expires_at: None,
         }
     }
 

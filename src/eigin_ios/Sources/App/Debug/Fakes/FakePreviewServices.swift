@@ -1,3 +1,4 @@
+import EiginSDK
 import Foundation
 
 // Preview-service fakes, extracted from \`PreviewHelpers\` (issue #228:
@@ -87,6 +88,18 @@ struct PreviewCreditWalletManager: CreditWalletManager {
     }
 
     func add(_ wallet: CreditWallet) {}
+    func persist(_ wallet: CreditWallet) throws {}
+    func reconcile(
+        _ wallet: CreditWallet,
+        replacing expected: CreditWallet?
+    ) throws -> CreditWallet {
+        wallet
+    }
+
+    func walletRejected(
+        token: String,
+        reason: EiginSDK.Experimental.Inference.EiginRelayWalletRejection
+    ) {}
     func spendableWallet() -> CreditWallet? {
         wallets().first
     }
@@ -136,9 +149,9 @@ struct PreviewCreditsService: CreditsService {
         // Previews have no StoreKit queue to recover.
     }
 
-    func restorePurchases() async throws -> [CreditWallet] {
+    func restorePurchases() async throws -> CreditRestoration {
         // Previews have no purchase history to restore.
-        []
+        CreditRestoration(wallets: [])
     }
 }
 

@@ -68,7 +68,13 @@ struct CreditWalletManagerTests {
     @Test func refreshBalancesUpdatesKnownAndDropsUnknown() async {
         let relay = FakeRelayClient()
         relay.balanceHandler = { token in
-            if token == "known" { return BalanceResponse(credits: 7, status: .active) }
+            if token == "known" { return BalanceResponse(
+                credits: 7,
+                status: .active,
+                kind: nil,
+                expiresAt: nil,
+                serverTime: nil
+            ) }
             throw RelayClientError.authentication(nil)
         }
         let manager = makeManager(relay: relay)
@@ -100,7 +106,7 @@ struct CreditWalletManagerTests {
             do {
                 let token = try source.nextToken(excluded: ["first"])
                 selections.withLock { $0.append(token) }
-                try source.markExhausted(token: "first")
+                try source.walletRejected(token: "first", reason: .inactive)
             } catch {
                 failures.withLock { $0 += 1 }
             }
@@ -111,7 +117,7 @@ struct CreditWalletManagerTests {
             relayClient: FakeRelayClient(),
             keychain: keychain
         )
-        #expect(reloaded.wallets().map(\.token) == ["second"])
+        #expect(reloaded.wallets().filter(\.isSpendable).map(\.token) == ["second"])
         #expect(try source.nextToken(excluded: ["first", "second"]) == nil)
     }
 }

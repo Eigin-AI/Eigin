@@ -13,7 +13,9 @@ protocol RelayClient: Sendable {
     /// Available credit products and the credits each grants. Fetched before any wallet exists.
     func products() async throws -> [CreditProduct]
     /// Redeem an entitlement proof, minting or restoring a credit token.
-    func redeem(type: String, proof: String) async throws -> RedeemResponse
+    func redeem(type: SDKRelay.CreditProofType, proof: String) async throws -> RedeemResponse
+    /// Read-only starter entitlement check and recovery.
+    func checkStarter(proof: String) async throws -> SDKRelay.CreditCheck
     /// Current balance for a credit token.
     func balance(token: String) async throws -> BalanceResponse
     /// Manifest for a mirrored model asset: pinned version, file list with
@@ -69,12 +71,16 @@ struct DefaultRelayClient: RelayClient {
         try await client().products()
     }
 
-    func redeem(type: String, proof: String) async throws -> RedeemResponse {
+    func redeem(type: SDKRelay.CreditProofType, proof: String) async throws -> RedeemResponse {
         try await client().redeem(type: type, proof: proof)
     }
 
+    func checkStarter(proof: String) async throws -> SDKRelay.CreditCheck {
+        try await client(timeout: 10).checkCredits(type: .appleAppTransaction, proof: proof)
+    }
+
     func balance(token: String) async throws -> BalanceResponse {
-        try await client().balance(token: token)
+        try await client(timeout: 10).balance(token: token)
     }
 
     func asset(id: String) async throws -> AssetManifest {

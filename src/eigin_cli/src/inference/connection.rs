@@ -122,8 +122,14 @@ impl EiginRelayWalletSource for Wallets {
             .find(|t| !excluded.contains(t))
             .cloned())
     }
-    fn mark_exhausted(&self, token: String) -> Result<(), EiginRelayWalletError> {
-        self.0.lock().unwrap().retain(|t| t != &token);
+    fn wallet_rejected(
+        &self,
+        token: String,
+        reason: EiginRelayWalletRejection,
+    ) -> Result<(), EiginRelayWalletError> {
+        if reason != EiginRelayWalletRejection::InsufficientFunds {
+            self.0.lock().unwrap().retain(|t| t != &token);
+        }
         Ok(())
     }
 }

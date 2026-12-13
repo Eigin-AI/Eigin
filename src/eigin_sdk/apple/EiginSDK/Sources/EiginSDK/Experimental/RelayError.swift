@@ -14,6 +14,8 @@ public extension EiginSDK.Experimental.Relay {
         case rateLimit(String?)
         /// Issuing credits would exceed the shared sandbox budget (429).
         case sandboxBudgetExhausted
+        /// The lifetime starter budget cannot fund a new allowance.
+        case offerUnavailable
         /// Inference not configured upstream (503).
         case serviceUnavailable(String?)
         /// Upstream provider error (502).
@@ -33,8 +35,8 @@ public extension EiginSDK.Experimental.Relay {
             switch error {
             case let .Authentication(message): self = .authentication(message)
             case let .InvalidRequest(message): self = .invalidRequest(message)
-            case let .InsufficientCredits(message): self = .insufficientCredits(message)
-            case .SandboxBudgetExhausted: self = .sandboxBudgetExhausted
+            case .InsufficientCredits, .OfferUnavailable, .SandboxBudgetExhausted:
+                self = Self.creditFailure(error)
             case let .RateLimit(message): self = .rateLimit(message)
             case let .ServiceUnavailable(message): self = .serviceUnavailable(message)
             case let .Upstream(message): self = .upstream(message)
@@ -46,12 +48,22 @@ public extension EiginSDK.Experimental.Relay {
             }
         }
 
+        private static func creditFailure(_ error: RelayApiError) -> Self {
+            switch error {
+            case let .InsufficientCredits(message): .insufficientCredits(message)
+            case .OfferUnavailable: .offerUnavailable
+            case .SandboxBudgetExhausted: .sandboxBudgetExhausted
+            default: preconditionFailure("Expected a credit failure")
+            }
+        }
+
         public var errorDescription: String? {
             switch self {
             case let .authentication(m): m ?? "Authentication failed"
             case let .invalidRequest(m): m ?? "Invalid request"
             case let .insufficientCredits(m): m ?? "Insufficient credits"
             case .sandboxBudgetExhausted: "Sandbox credit budget exhausted"
+            case .offerUnavailable: "Starter offer unavailable"
             case let .rateLimit(m): m ?? "Rate limited"
             case let .serviceUnavailable(m): m ?? "Service unavailable"
             case let .upstream(m): m ?? "Upstream error"

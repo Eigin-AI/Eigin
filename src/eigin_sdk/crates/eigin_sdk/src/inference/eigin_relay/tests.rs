@@ -10,6 +10,7 @@ use std::{
 struct Wallets {
     tokens: Arc<Mutex<Vec<String>>>,
     exhausted: Arc<Mutex<Vec<String>>>,
+    reasons: Arc<Mutex<Vec<EiginRelayWalletRejection>>>,
     repeated: bool,
     unavailable: bool,
     reject_update: bool,
@@ -32,11 +33,16 @@ impl EiginRelayWalletSource for Wallets {
             .find(|t| self.repeated || !excluded.contains(t))
             .cloned())
     }
-    fn mark_exhausted(&self, token: String) -> Result<(), EiginRelayWalletError> {
+    fn wallet_rejected(
+        &self,
+        token: String,
+        reason: EiginRelayWalletRejection,
+    ) -> Result<(), EiginRelayWalletError> {
         if self.reject_update {
             return Err(EiginRelayWalletError::Unavailable);
         }
         self.exhausted.lock().unwrap().push(token);
+        self.reasons.lock().unwrap().push(reason);
         if let Some(rejected) = &self.rejected {
             rejected();
         }

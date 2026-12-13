@@ -23,6 +23,14 @@ apple_bundle_id               = "com.42futures.carrel,ai.eigin.finch"
 apple_app_apple_id            = ""
 sandbox_monthly_credit_budget = 25000
 
+# Terms apply to new claims; existing wallets keep their original terms.
+starter_credit_amount = 100
+starter_validity_days = 30
+
+# Lifetime starter issuance: half of the deployment budget per accepted bundle.
+starter_production_credit_cap = 100000
+starter_sandbox_credit_cap    = 5000
+
 # Relay: Inference config
 token_rate_limit_requests       = 100
 token_rate_limit_window_seconds = 60

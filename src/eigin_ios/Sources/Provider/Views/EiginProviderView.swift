@@ -148,10 +148,19 @@ struct EiginProviderView: View {
 
     private var facts: some View {
         let offered = RelayProfile.offered(by: relay)
+        let starterCredits = model.starterWallets.reduce(0) { $0 + $1.credits }
         return AppContentGroup {
+            if starterCredits > 0 {
+                AppRow(AppRowSpec(
+                    title: Localized.Provider.Relay.Facts.starterCredits,
+                    value: "\(starterCredits)",
+                    accessory: .none
+                ))
+                RowHairline()
+            }
             AppRow(AppRowSpec(
-                title: Localized.Provider.Relay.Facts.credits,
-                value: "\(model.totalCredits)",
+                title: Localized.Provider.Relay.Facts.purchasedCredits,
+                value: "\(model.purchasedCredits)",
                 accessory: .none
             ))
             RowHairline()

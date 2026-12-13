@@ -12,6 +12,7 @@ public extension EiginSDK.Experimental {
         public typealias EiginRelayConfiguration = EiginRelayProviderConfig
         public typealias EiginRelayWalletSource = EiginSDKBindings.EiginRelayWalletSource
         public typealias EiginRelayWalletFailure = EiginRelayWalletError
+        public typealias EiginRelayWalletRejection = EiginSDKBindings.EiginRelayWalletRejection
         public typealias Input = InferenceCompletionInput
         public typealias Message = InferenceMessage
         public typealias Image = InferenceImage

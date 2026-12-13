@@ -94,6 +94,26 @@ variable "token_encryption_secondary_key" {
   default     = ""
 }
 
+variable "starter_production_credit_cap" {
+  description = "Lifetime starter credits issued per verified bundle in production. Zero disables new issuance; restores remain available."
+  type        = number
+  default     = 0
+  validation {
+    condition     = var.starter_production_credit_cap >= 0 && floor(var.starter_production_credit_cap) == var.starter_production_credit_cap
+    error_message = "Starter cap must be a nonnegative whole-credit amount."
+  }
+}
+
+variable "starter_sandbox_credit_cap" {
+  description = "Independent lifetime starter cap for sandbox/TestFlight. Zero disables new issuance."
+  type        = number
+  default     = 0
+  validation {
+    condition     = var.starter_sandbox_credit_cap >= 0 && floor(var.starter_sandbox_credit_cap) == var.starter_sandbox_credit_cap
+    error_message = "Starter cap must be a nonnegative whole-credit amount."
+  }
+}
+
 variable "sandbox_monthly_credit_budget" {
   description = "Max credits issued to Sandbox (TestFlight/App Review) purchases per rolling window. Bounds free-credit abuse cost."
   type        = number
@@ -163,5 +183,25 @@ variable "model_health_interval_seconds" {
   validation {
     condition     = var.model_health_interval_seconds >= 60 && var.model_health_interval_seconds <= 3600 && floor(var.model_health_interval_seconds) == var.model_health_interval_seconds
     error_message = "Model health interval must be an integer from 60 through 3600."
+  }
+}
+
+variable "starter_credit_amount" {
+  description = "Whole credits per new starter claim. Existing wallets retain their original allowance."
+  type        = number
+  default     = 100
+  validation {
+    condition     = var.starter_credit_amount > 0 && floor(var.starter_credit_amount) == var.starter_credit_amount && var.starter_credit_amount <= 1000
+    error_message = "Starter amount must be 1–1000 whole credits."
+  }
+}
+
+variable "starter_validity_days" {
+  description = "Validity from new starter claim; existing expiry timestamps remain unchanged."
+  type        = number
+  default     = 30
+  validation {
+    condition     = var.starter_validity_days >= 1 && var.starter_validity_days <= 36500 && floor(var.starter_validity_days) == var.starter_validity_days
+    error_message = "Starter validity must be 1..36500 whole days."
   }
 }

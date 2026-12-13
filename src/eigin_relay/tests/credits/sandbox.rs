@@ -30,6 +30,7 @@ async fn make_sandbox_state(
         token_encryption_key: [0u8; 32],
         token_encryption_key_secondary: None,
         sandbox_budget_credits,
+        starter_credits: Default::default(),
         sandbox_budget_window: Duration::from_secs(30 * 24 * 60 * 60),
         provider_clients: HashMap::new(),
         provider_keys: HashMap::new(),

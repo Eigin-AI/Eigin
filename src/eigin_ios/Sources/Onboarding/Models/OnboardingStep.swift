@@ -17,7 +17,8 @@ enum OnboardingStep: String {
         guard self != .welcome, self != .name else { return self }
         guard !name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return .name }
         guard hasPriority else { return .priority }
-        if self == .relayProfile || self == .conversation, !canUseRelay { return .relaySetup }
+        if self == .relayProfile { return .relaySetup }
+        if self == .conversation, !canUseRelay { return .relaySetup }
         return self
     }
 

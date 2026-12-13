@@ -13,13 +13,16 @@ Generating a reply sends the conversation to whichever engine you choose:
 - **Your own provider**: any OpenAI-compatible provider. Eigin highlights sensible options, though data handling follows each provider's terms.
 - **A local model**: runs entirely on-device, so nothing leaves for inference.
 
-Before anything goes to a cloud provider, Eigin asks once: what is shared, who receives it, Allow or Not now. Until you allow it, nothing is sent to that provider.
+Before anything goes to a cloud provider, Eigin asks once: what is shared, who receives it, Allow or Not now. Until you allow it, no conversation data is sent to that provider.
 
 #### Integrations
 Services you connect, like Gmail, are called directly from your device, without passing through Eigin infrastructure.
 
 #### Connectivity services
 A few features, like web search, run through the Eigin Relay because they need a server-side key. The relay is only ever contacted when you use it, and is built to see only the request being made.
+
+#### Starter credit eligibility
+Relay setup sends Apple’s signed app transaction to check eligibility and recover an existing starter wallet. This happens before AI-sharing consent and contains no conversation data. The relay verifies the proof and stores a hash of the app/account entitlement, its wallet balance and expiry. It retains the entitlement after expiry or exhaustion to prevent duplicate allowances. Raw Apple identifiers and signed proofs are not stored or logged. See the [processing inventory](./compliance/gdpr.md#starter-credit-entitlements).
 
 ## Platform security
 

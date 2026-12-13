@@ -78,7 +78,7 @@ async function provider(
         nextToken(excluded) {
           return excluded.length ? undefined : "token";
         },
-        markExhausted() {
+        walletRejected() {
           throw new Error("Cancellation must not exhaust a wallet");
         },
       },

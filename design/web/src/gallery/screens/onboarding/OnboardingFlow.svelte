@@ -23,7 +23,6 @@
     "name",
     "priority",
     "relay-setup",
-    "relay-profile",
     "conversation",
     "reveal",
   ];
@@ -42,14 +41,25 @@
   /* Bumped to replay the flow from where this page starts it. */
   let run = $state(0);
 
+  let scenario = $state("Offer available");
+  let claimed = $state(false);
+  let paid = $state(false);
+  let consented = $state(false);
+  let downloadStage = $state<import("@gallery/screens/localModel").DownloadStage>("not installed");
+
   const line = $derived(speech(step, name.trim()));
 
-  const isRelayStep = $derived(step === "relay-setup" || step === "relay-profile");
+  const isRelayStep = $derived(step === "relay-setup");
   useStageControls(() => (isRelayStep ? undefined : controls));
 
   function replay() {
     step = start;
     name = startsPastName ? "Alex" : "";
+    scenario = "Offer available";
+    claimed = false;
+    paid = false;
+    consented = false;
+    downloadStage = "not installed";
     run += 1;
   }
 </script>
@@ -72,7 +82,11 @@
 {#key `${run}-${speed}-${introduction}`}
   {#if isRelayStep}
     <RelaySetupScreen
-      start={step === "relay-profile" ? "profiles" : "credits"}
+      bind:scenario
+      bind:claimed
+      bind:paid
+      bind:consented
+      bind:downloadStage
       onComplete={() => (step = "conversation")}
       onReplay={replay}
     />
@@ -128,7 +142,7 @@
       speed={speeds[speed]}
       introduction={introductions[introduction]}
       onFinish={() => (step = "reveal")}
-      onBack={() => (step = "relay-profile")}
+      onBack={() => (step = "relay-setup")}
     />
   {/if}
 {/key}
