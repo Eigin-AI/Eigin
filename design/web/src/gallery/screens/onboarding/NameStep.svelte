@@ -24,9 +24,8 @@
 <Sheet bind:open={showPrivacy} title="This is your space">
   {#snippet primary()}
     <p class="t-body privacy">
-      Everything you tell me is stored on your device, and nowhere else.<br /><br />If you’d rather
-      not share your real name, that’s also okay. Use a nickname, an initial, or just write
-      “Anonymous”. It’s up to you.
+      Your name is saved on this device so I know what to call you.<br /><br />A nickname, an
+      initial, or “Anonymous” is fine too. It’s up to you.
     </p>
   {/snippet}
 </Sheet>

@@ -3,6 +3,8 @@
 Step-by-step operational procedures. Read the page through before starting, and rehearse
 on staging first.
 
+- [Starter credits](./starter-credits.md) — fund lifetime issuance caps, validate Apple recovery,
+  monitor expiry, and stop new issuance without breaking existing wallets.
 - [Token key rotation](./token-key-rotation.md) — rotate the key that encrypts credit
   tokens at rest. Includes a re-encryption sweep.
 - [Relay key rotation](./relay-key-rotation.md) — rotate the `x-eigin-key` client gate.

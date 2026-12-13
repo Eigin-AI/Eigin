@@ -63,6 +63,43 @@ struct CreditWalletStore: Sendable {
         }
     }
 
+    /// Persist and verify the wallet before showing a successful acquisition.
+    func persist(_ wallet: CreditWallet) throws {
+        try Self.lock.withLock {
+            var wallets = read()
+            if let index = wallets.firstIndex(where: { $0.token == wallet.token }) {
+                wallets[index] = wallet
+            } else {
+                wallets.append(wallet)
+            }
+            write(wallets)
+            guard read().contains(wallet) else { throw CreditsError.persistenceFailed }
+        }
+    }
+
+    /// Apply a remote response only if its starting snapshot is still current.
+    func reconcile(
+        _ wallet: CreditWallet,
+        replacing expected: CreditWallet?
+    ) throws -> CreditWallet {
+        try Self.lock.withLock {
+            var wallets = read()
+            let current = wallets.first { $0.token == wallet.token }
+            guard current == expected else {
+                if let current { return current }
+                throw CreditsError.persistenceFailed
+            }
+            if let index = wallets.firstIndex(where: { $0.token == wallet.token }) {
+                wallets[index] = wallet
+            } else {
+                wallets.append(wallet)
+            }
+            write(wallets)
+            guard read().contains(wallet) else { throw CreditsError.persistenceFailed }
+            return wallet
+        }
+    }
+
     /// Remove the wallet with the given token, if present.
     func remove(token: String) {
         update { $0.removeAll { $0.token == token } }

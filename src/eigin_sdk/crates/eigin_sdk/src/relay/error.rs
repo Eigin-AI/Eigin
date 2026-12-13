@@ -28,6 +28,8 @@ pub enum RelayApiError {
         status: u16,
         message: Option<String>,
     },
+    #[error("starter offer unavailable")]
+    OfferUnavailable,
     #[error("sandbox credit budget exhausted")]
     SandboxBudgetExhausted,
 }
@@ -56,6 +58,7 @@ impl RelayApiError {
             }
             Some("invalid_request_error") => return Self::InvalidRequest { message },
             Some("insufficient_credits") => return Self::InsufficientCredits { message },
+            Some("offer_unavailable") if status == 409 => return Self::OfferUnavailable,
             Some("sandbox_budget_exhausted") => return Self::SandboxBudgetExhausted,
             Some("rate_limit_error") => return Self::RateLimit { message },
             Some("service_unavailable") => return Self::ServiceUnavailable { message },

@@ -137,7 +137,7 @@ struct OnboardingChat: View {
     /// opening greeting.
     private func generate(userText: String?) async {
         await ModelProfile.$turn
-            .withValue(ModelProfile.active) { await generateTurn(userText: userText) }
+            .withValue(OnboardingModelProfile.current) { await generateTurn(userText: userText) }
     }
 
     private func generateTurn(userText: String?) async {

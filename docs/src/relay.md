@@ -1,6 +1,6 @@
 # Eigin Relay
 
-Eigin Relay is a connectivity service for Eigin agents. It brokers the few capabilities an agent can't perform on device because they need a server-side key or a stable endpoint: today, web search and AI inference. The relay cares about valid credit, not who you are: show proof of purchase and you can use it, no account needed.
+Eigin Relay is a connectivity service for Eigin agents. It brokers the few capabilities an agent can't perform on device because they need a server-side key or a stable endpoint: today, web search and AI inference. Access uses credit wallets; no Eigin account is required. Apple-backed starter eligibility and recovery use a pseudonymous app/account entitlement.
 
 ## Search
 
@@ -12,10 +12,15 @@ The relay forwards inference to vetted upstream providers, so users can run capa
 
 Choose open-weight models hosted by European-owned providers, or Claude and GPT from US companies. Both options process chats in Europe with zero data retention.
 
-Inference is gated by credits, tied to a purchase or grant rather than an identity:
+Inference is gated by credit wallets:
 
-- Users buy non-expiring credit packs via IAP, or receive a direct grant. Either creates a wallet identified by a hash of the transaction, not the person.
-- A request is admitted when the wallet has balance. Credits are debited after completion, based on actual upstream token usage. One credit buys roughly €0.01 of inference. Routed models use fixed rates based on median published upstream prices, with cache reads billed separately. Credit packs are priced at their credit value, plus the store's platform fee and our margin.
+- Purchased credit packs and direct grants are non-expiring. Their wallets are identified by a hash of the transaction or grant.
+- Eligible Apple app/account entitlements can explicitly claim starter credits. The default offer is 100 credits valid for 30 days after claim; operators configure the terms for new claims. Opening setup checks eligibility and restores existing credits without starting that clock. Availability depends on a funded lifetime issuance cap.
+- Starter recovery uses a hash of the verified app/account entitlement, scoped by environment. The record remains after spending or expiry to prevent another allowance. See [privacy](./privacy.md) for proof processing and retention.
+- The app spends active starter credits first and shows their balance separately from purchased credits. Cloud-sharing consent is requested before chatting.
+- A request is admitted when an active, unexpired wallet can cover its reservation. Credits are debited after completion, based on actual upstream token usage. One credit buys roughly €0.01 of inference. Routed models use fixed rates based on median published upstream prices, with cache reads billed separately. Credit packs are priced at their credit value, plus the store's platform fee and our margin.
+
+`POST /v1/credits/check` verifies purchase, grant or app-entitlement proofs and returns an available offer, an existing wallet, or unavailable issuance. It reserves no budget and creates no credits. `POST /v1/credits/redeem` issues or restores the wallet. Both recovery paths return sensitive bearer tokens with `Cache-Control: no-store`.
 
 ## Model health
 

@@ -27,6 +27,10 @@ resource "scaleway_container" "relay" {
     APPLE_ENVIRONMENTS                = join(",", var.apple_environments)
     APPLE_APP_APPLE_ID                = var.apple_app_apple_id
     APPLE_BUNDLE_ID                   = var.apple_bundle_id
+    STARTER_CREDIT_AMOUNT             = tostring(var.starter_credit_amount)
+    STARTER_VALIDITY_DAYS             = tostring(var.starter_validity_days)
+    STARTER_PRODUCTION_CREDIT_CAP     = tostring(var.starter_production_credit_cap)
+    STARTER_SANDBOX_CREDIT_CAP        = tostring(var.starter_sandbox_credit_cap)
     SANDBOX_MONTHLY_CREDIT_BUDGET     = tostring(var.sandbox_monthly_credit_budget)
     GRANT_PUBLIC_KEY                  = tls_private_key.grant.public_key_pem
     GRANT_ISSUER                      = var.grant_issuer

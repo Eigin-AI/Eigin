@@ -19,8 +19,17 @@ final class FakeRelayClient: RelayClient, @unchecked Sendable {
         throw RelayClientError.notConfigured
     }
 
-    var redeemHandler: @Sendable (String, String) async throws -> RedeemResponse = { _, _ in
+    var redeemHandler: @Sendable (SDKRelay.CreditProofType, String) async throws
+        -> RedeemResponse = { _, _ in
+            throw RelayClientError.notConfigured
+        }
+
+    var checkStarterHandler: @Sendable (String) async throws -> SDKRelay.CreditCheck = { _ in
         throw RelayClientError.notConfigured
+    }
+
+    func checkStarter(proof: String) async throws -> SDKRelay.CreditCheck {
+        try await checkStarterHandler(proof)
     }
 
     var balanceHandler: @Sendable (String) async throws -> BalanceResponse = { _ in
@@ -39,7 +48,7 @@ final class FakeRelayClient: RelayClient, @unchecked Sendable {
         try await productsHandler()
     }
 
-    func redeem(type: String, proof: String) async throws -> RedeemResponse {
+    func redeem(type: SDKRelay.CreditProofType, proof: String) async throws -> RedeemResponse {
         try await redeemHandler(type, proof)
     }
 

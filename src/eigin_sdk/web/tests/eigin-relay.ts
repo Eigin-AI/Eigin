@@ -1,3 +1,6 @@
+import { initialize } from "../src";
+import { HttpOperation, RelayApiClient } from "../src/generated";
+import { FetchTransport } from "../src/http";
 import {
   EiginRelay,
   InferenceError,
@@ -30,6 +33,18 @@ const input: InferenceCompletionInput = {
 };
 
 export const relayTests = {
+  async walletDates() {
+    await initialize();
+    const client = new RelayApiClient("https://wallet.test/", "key");
+    const wallet = await client.balance(
+      new HttpOperation(new FetchTransport()),
+      "starter",
+    );
+    return {
+      expiry: wallet.expiresAt?.toISOString(),
+      serverTime: wallet.serverTime?.toISOString(),
+    };
+  },
   async invalidConfiguration() {
     try {
       await EiginRelay.create(
@@ -38,7 +53,7 @@ export const relayTests = {
           nextToken() {
             throw new Error("Construction must not select a wallet");
           },
-          markExhausted() {
+          walletRejected() {
             throw new Error("Construction must not exhaust a wallet");
           },
         },
@@ -59,7 +74,7 @@ export const relayTests = {
           selections++;
           return ["first", "second"].find((t) => !excluded.includes(t));
         },
-        markExhausted(token) {
+        walletRejected(token) {
           exhausted.push(token);
         },
       },

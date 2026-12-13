@@ -22,6 +22,8 @@ info:
     | `authentication_error` | 401 |
     | `invalid_request_error` | 400 |
     | `insufficient_credits` | 402 |
+    | `wallet_expired`, `wallet_inactive` | 402 |
+    | `offer_unavailable` | 409 |
     | `rate_limit_error` | 429 |
     | `sandbox_budget_exhausted` | 429 |
     | `service_unavailable` | 503 |
@@ -45,7 +47,7 @@ tags:
   - name: Search
     description: Anonymous search against a shared monthly quota pool.
   - name: Credits
-    description: Credit wallet management. Wallets are keyed by purchase, not user identity.
+    description: Credit wallet management. Wallets are keyed by verified entitlement fingerprints. Starter entitlements identify an app/account relationship.
   - name: Inference
     description: OpenAI-compatible proxy. Debits wallet after response based on token usage. Content is never logged.
   - name: Assets
@@ -93,17 +95,18 @@ components:
 
     WalletStatus:
       type: string
-      enum: [active, refunded, closed]
+      enum: [active, refunded, closed, expired]
       description: |
-        `active` - spendable. `refunded` - credits zeroed by store. `closed` - administratively closed.
+        `active` - spendable before expiry. `refunded` - credits zeroed by store. `closed` - administratively closed. `expired` - starter deadline reached; available credits are zero.
 
-    RedeemRequest:
+    CreditProof:
       type: object
+      additionalProperties: false
       required: [type, proof]
       properties:
         type:
           type: string
-          enum: [apple_iap, grant]
+          enum: [apple_iap, grant, apple_app_transaction]
           description: |
             Entitlement source. `apple_iap` = StoreKit 2; `grant` = a credit grant
             signed directly by a trusted issuer. Additional values may be added.
@@ -113,7 +116,9 @@ components:
           description: |
             Credential from the entitlement source. For `apple_iap`:
             `Transaction.jwsRepresentation`. For `grant`: an Ed25519-signed grant JWT.
+            For `apple_app_transaction`: the signed, locally verified AppTransaction JWS.
           example: "eyJhbGciOiJFUzI1NiIsIng1YyI6WyIuLi4iXX0.eyJvcmlnaW5hbFRyYW5..."
+          maxLength: 32768
 
     RedeemResponse:
       type: object
@@ -130,6 +135,17 @@ components:
           example: 500
         status:
           $ref: "#/components/schemas/WalletStatus"
+        kind:
+          type: string
+          enum: [starter, purchased, grant]
+        expires_at:
+          type: string
+          format: date-time
+          nullable: true
+          description: Null for purchased and legacy wallets; immutable for starter wallets.
+        server_time:
+          type: string
+          format: date-time
 
     BalanceResponse:
       type: object
@@ -137,10 +153,50 @@ components:
       properties:
         credits:
           type: integer
-          description: Current whole-credit balance. May be slightly negative after an overrun.
+          description: Spendable whole-credit balance, clamped to zero after expiry or an overrun.
           example: 342
         status:
           $ref: "#/components/schemas/WalletStatus"
+        kind:
+          type: string
+          enum: [starter, purchased, grant]
+        expires_at:
+          type: string
+          format: date-time
+          nullable: true
+        server_time:
+          type: string
+          format: date-time
+
+    CreditCheck:
+      oneOf:
+        - type: object
+          required: [state, available, server_time]
+          properties:
+            state: { type: string, enum: [available] }
+            server_time: { type: string, format: date-time }
+            available:
+              type: object
+              required: [credits, validity_seconds]
+              properties:
+                credits: { type: integer, example: 200 }
+                validity_seconds: { type: integer, nullable: true, example: 2592000, description: "Seconds from claim for starter wallets; null for non-expiring purchases and grants." }
+        - type: object
+          required: [state, wallet, server_time]
+          properties:
+            state: { type: string, enum: [wallet] }
+            server_time: { type: string, format: date-time }
+            wallet: { $ref: "#/components/schemas/RedeemResponse" }
+        - type: object
+          required: [state, unavailable, server_time]
+          properties:
+            state: { type: string, enum: [unavailable] }
+            server_time: { type: string, format: date-time }
+            unavailable:
+              type: object
+              required: [reason]
+              properties:
+                reason: { type: string, example: issuance_unavailable }
 
     ProductsResponse:
       type: object
@@ -381,12 +437,17 @@ paths:
             application/json:
               schema: { $ref: "#/components/schemas/Error" }
 
-  /v1/credits/redeem:
+  /v1/credits/check:
     post:
-      operationId: redeemCredits
-      summary: Redeem or restore a wallet
+      operationId: checkCredits
+      summary: Check eligibility or recover an existing wallet
       description: |
-        Verifies proof and returns a credit token. The same entitlement always returns the same token and the current balance.
+        Verifies apple_iap, grant, or apple_app_transaction proof without creating wallets,
+        consuming issuance budgets, or starting expiry. Existing wallets are returned even
+        when issuance budgets are exhausted. Available offers are advisory and reserve no
+        funds; redeem rechecks eligibility. Invalid proofs are errors, not unavailable offers.
+        Uses the same app-key gate, proof-size limit and rate limits as redeem.
+        Successful responses use Cache-Control no-store because recovery returns bearer tokens.
       tags: [Credits]
       security:
         - EiginKey: []
@@ -394,7 +455,36 @@ paths:
         required: true
         content:
           application/json:
-            schema: { $ref: "#/components/schemas/RedeemRequest" }
+            schema: { $ref: "#/components/schemas/CreditProof" }
+      responses:
+        "200":
+          description: Available offer, existing wallet, or unavailable issuance.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/CreditCheck" }
+        "400":
+          description: Unknown entitlement type/product or oversized proof.
+        "401":
+          description: Invalid app key.
+        "422":
+          description: Invalid proof or malformed request.
+        "429":
+          description: Request rate limit reached.
+
+  /v1/credits/redeem:
+    post:
+      operationId: redeemCredits
+      summary: Redeem or restore a wallet
+      description: |
+        Verifies proof and issues or restores a credit token. The same entitlement returns its current balance and original expiry even when new issuance is disabled or terms change. Starter terms are operator-configured, defaulting to 100 credits and 30 days from claim. Use /v1/credits/check for advisory eligibility. All successful responses use Cache-Control no-store.
+      tags: [Credits]
+      security:
+        - EiginKey: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/CreditProof" }
       responses:
         "200":
           description: Wallet resolved.
@@ -430,6 +520,11 @@ paths:
               schema: { $ref: "#/components/schemas/Error" }
         "401":
           description: "Invalid `x-eigin-key`."
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Error" }
+        "409":
+          description: Starter issuance unavailable (offer_unavailable). Existing entitlements remain recoverable.
           content:
             application/json:
               schema: { $ref: "#/components/schemas/Error" }

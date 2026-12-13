@@ -114,7 +114,7 @@ pub async fn handle(
 /// positive balance is admitted as long as it can cover the estimated cost.
 fn admit(state: &AppState, wallet: &Wallet) -> Result<(), AppError> {
     if wallet.status != WalletStatus::Active {
-        return Err(AppError::InsufficientCredits);
+        return Err(AppError::WalletInactive);
     }
     state.token_rate_limiter.check(wallet.id)?;
     Ok(())
@@ -143,6 +143,8 @@ async fn reserve(
             LedgerError::InsufficientBalance | LedgerError::NotFound => {
                 AppError::InsufficientCredits
             }
+            LedgerError::Expired => AppError::WalletExpired,
+            LedgerError::Inactive => AppError::WalletInactive,
             other => AppError::Internal(format!("ledger reserve: {other}")),
         })
 }

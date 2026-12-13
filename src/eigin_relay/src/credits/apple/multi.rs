@@ -25,6 +25,13 @@ impl MultiEnvironmentVerifier {
 }
 
 impl AppleVerifier for MultiEnvironmentVerifier {
+    fn verify_app_transaction(&self, jws: &str) -> Result<super::VerifiedAppTransaction, AppError> {
+        self.verifiers
+            .iter()
+            .find_map(|v| v.verify_app_transaction(jws).ok())
+            .ok_or_else(|| AppError::UnprocessableEntity("invalid app transaction proof".into()))
+    }
+
     fn verify_transaction(&self, jws: &str) -> Result<VerifiedTransaction, AppError> {
         let mut last_err = None;
         for verifier in &self.verifiers {

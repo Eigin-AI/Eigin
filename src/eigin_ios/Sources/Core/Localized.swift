@@ -3833,6 +3833,80 @@ enum Localized {
             }
         }
 
+        enum Starter {
+            static var agentBody: String {
+                Localized.get("onboarding.starter.agentBody")
+            }
+
+            static var agentTitle: String {
+                Localized.get("onboarding.starter.agentTitle")
+            }
+
+            static var checking: String {
+                Localized.get("onboarding.starter.checking")
+            }
+
+            static var claim: String {
+                Localized.get("onboarding.starter.claim")
+            }
+
+            static var claiming: String {
+                Localized.get("onboarding.starter.claiming")
+            }
+
+            static var detailsIntro: String {
+                Localized.get("onboarding.starter.detailsIntro")
+            }
+
+            static var detailsTitle: String {
+                Localized.get("onboarding.starter.detailsTitle")
+            }
+
+            static var download: String {
+                Localized.get("onboarding.starter.download")
+            }
+
+            static func expiryBody(_ p1: String) -> String {
+                String(format: Localized.get("onboarding.starter.expiryBody"), p1)
+            }
+
+            static var expiryGeneral: String {
+                Localized.get("onboarding.starter.expiryGeneral")
+            }
+
+            static var expiryTitle: String {
+                Localized.get("onboarding.starter.expiryTitle")
+            }
+
+            static var offerBody: String {
+                Localized.get("onboarding.starter.offerBody")
+            }
+
+            static func offerTitle(_ p1: String) -> String {
+                String(format: Localized.get("onboarding.starter.offerTitle"), p1)
+            }
+
+            static var privacyBody: String {
+                Localized.get("onboarding.starter.privacyBody")
+            }
+
+            static var privacyTitle: String {
+                Localized.get("onboarding.starter.privacyTitle")
+            }
+
+            static func readyBody(_ p1: String) -> String {
+                String(format: Localized.get("onboarding.starter.readyBody"), p1)
+            }
+
+            static func readyTitle(_ p1: String) -> String {
+                String(format: Localized.get("onboarding.starter.readyTitle"), p1)
+            }
+
+            static func remainingValidity(_ p1: String) -> String {
+                String(format: Localized.get("onboarding.starter.remainingValidity"), p1)
+            }
+        }
+
         enum Welcome {
             /// Button label to begin onboarding from the welcome screen.
             static var beginButton: String {
@@ -4979,6 +5053,16 @@ enum Localized {
                 static var howItWorks: String {
                     Localized.get("provider.relay.facts.howItWorks")
                 }
+
+                /// Non-expiring credit balance, shown separately from starter credits.
+                static var purchasedCredits: String {
+                    Localized.get("provider.relay.facts.purchasedCredits")
+                }
+
+                /// Spendable starter-credit balance, shown separately from purchased credits.
+                static var starterCredits: String {
+                    Localized.get("provider.relay.facts.starterCredits")
+                }
             }
 
             enum Notice {
@@ -5190,6 +5274,10 @@ enum Localized {
 
             static var pending: String {
                 Localized.get("relay.credits.pending")
+            }
+
+            static var persistenceFailed: String {
+                Localized.get("relay.credits.persistenceFailed")
             }
 
             static var ready: String {

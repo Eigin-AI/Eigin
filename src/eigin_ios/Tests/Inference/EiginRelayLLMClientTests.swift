@@ -68,8 +68,10 @@ struct EiginRelayLLMClientTests {
             events.append(event)
         }
 
-        // The exhausted first wallet was evicted; the second served the request.
-        #expect(manager.wallets().map(\.token) == ["b"])
+        // A rejected hold preserves the first balance; the second serves this request.
+        #expect(manager.wallets().map(\.token) == ["a", "b"])
+        #expect(FakeURLProtocol.lastRequest(for: url)?
+            .value(forHTTPHeaderField: "Authorization") == "Bearer b")
         #expect(events.contains(.contentDelta("hi")))
     }
 
@@ -104,8 +106,8 @@ struct EiginRelayLLMClientTests {
                 tools: nil
             )
         }
-        // The lone wallet was zeroed and evicted.
-        #expect(manager.wallets().isEmpty)
+        // A smaller future request may still fit this balance.
+        #expect(manager.wallets().first?.credits == 100)
     }
 
     @Test func discoveryUsesSDKWithoutWalletAuthorization() async throws {

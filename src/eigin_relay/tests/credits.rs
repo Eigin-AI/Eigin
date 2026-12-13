@@ -103,6 +103,7 @@ async fn make_state_with_ledger_and_upstream(
         token_encryption_key: [0u8; 32],
         token_encryption_key_secondary: None,
         sandbox_budget_credits: 25_000,
+        starter_credits: Default::default(),
         sandbox_budget_window: Duration::from_secs(30 * 24 * 60 * 60),
         provider_clients,
         provider_keys,
@@ -229,11 +230,17 @@ async fn make_state_with_ledger(
     .await
 }
 
+#[path = "credits/check.rs"]
+mod check;
+#[path = "credits/diagnostics.rs"]
+mod diagnostics;
 #[path = "credits/redemption.rs"]
 mod redemption;
 #[path = "credits/sandbox.rs"]
 mod sandbox;
 #[path = "credits/settlement.rs"]
 mod settlement;
+#[path = "credits/starter.rs"]
+mod starter;
 #[path = "credits/webhooks.rs"]
 mod webhooks;

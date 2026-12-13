@@ -28,14 +28,32 @@
   let showCredits = $state(untrack(() => creditsOpen));
   let showInfo = $state(untrack(() => infoOpen));
 
-  const kinds = ["in credit", "running low", "empty", "unavailable"] as const;
+  const kinds = [
+    "in credit",
+    "starter only",
+    "starter and purchased",
+    "running low",
+    "empty",
+    "unavailable",
+  ] as const;
   let kind = $state<(typeof kinds)[number]>("in credit");
 
   let catalog = $state("All three profiles");
   let selected = $state<Profile>("European");
   useStageControls(() => balance);
 
-  const totals = { "in credit": "480", "running low": "84", empty: "0", unavailable: "480" };
+  const totals = {
+    "in credit": "480",
+    "starter only": "0",
+    "starter and purchased": "500",
+    "running low": "84",
+    empty: "0",
+    unavailable: "480",
+  };
+
+  const starterCredits = $derived(
+    kind === "starter only" ? 196 : kind === "starter and purchased" ? 120 : 0,
+  );
 
   /* Empty is yours to fix and the button below fixes it; an outage is ours,
      and there is nothing on the screen you could press to end it. */
@@ -119,7 +137,10 @@
          other things worth knowing about the account, and reads the same way
          a model count does on any other provider. -->
     <ContentGroup>
-      <Row title="Chat credits" value={totals[kind]} accessory="none" />
+      {#if starterCredits > 0}
+        <Row title="Starter credits" value={String(starterCredits)} accessory="none" />
+      {/if}
+      <Row title="Purchased credits" value={totals[kind]} accessory="none" />
       <RelayProfileDisclosure {catalog} {selected} onSelect={(profile) => (selected = profile)} />
       <!-- Muted, like any row that defers to somewhere else: the card above
            already said what you needed, and this is the longer version. -->

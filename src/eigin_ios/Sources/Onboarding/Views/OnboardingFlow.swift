@@ -13,7 +13,6 @@ struct OnboardingFlow: View {
 
     @Injected(\.creditWalletManager) private var wallets
     @Injected(\.aiConsentStore) private var consent
-    @Injected(\.relayProfileStore) private var preference
     @Query(sort: \Provider.createdAt) private var providers: [Provider]
     @Query private var agents: [Agent]
 
@@ -60,11 +59,11 @@ struct OnboardingFlow: View {
                     name: userName,
                     priority: priority,
                     onComplete: { onboardingComplete = true },
-                    onBack: { advanceTo(.relayProfile) }
+                    onBack: { advanceTo(.relaySetup) }
                 )
             }
         }
-        .task { validateStep() }
+        .task { await validateStep() }
         .onReceive(NotificationCenter.default
             .publisher(for: UIResponder.keyboardWillShowNotification))
         { _ in
@@ -94,25 +93,8 @@ struct OnboardingFlow: View {
                 advanceTo(.relaySetup)
             }
 
-        case .relaySetup:
-            OnboardingRelaySetup { advanceTo(.relayProfile) }
-
-        case .relayProfile:
-            RelayProfileScreen(provider: ensureRelayProvider) { profile, provider in
-                guard wallets.spendableWallet() != nil,
-                      !consent.needsConsent(baseURL: provider.baseURL)
-                else { advanceTo(.relaySetup); return }
-                let eligible = ModelProfile(profile: profile).models(
-                    available: provider.availableModels,
-                    enabled: provider.enabledModels
-                )
-                guard let model = KnownModelCatalog.bestModel(from: eligible) ?? eligible.first
-                else { return }
-                preference.select(profile)
-                conversationProvider = provider
-                conversationModel = model
-                advanceTo(.conversation)
-            }
+        case .relaySetup, .relayProfile:
+            OnboardingRelaySetup { try await beginConversation() }
 
         case .conversation:
             EmptyView()
@@ -193,10 +175,26 @@ struct OnboardingFlow: View {
         return provider
     }
 
+    /// Resolve the temporary onboarding profile without changing the saved preference.
+    private func beginConversation() async throws {
+        let relay = ensureRelayProvider()
+        guard !consent.needsConsent(baseURL: relay.baseURL) else { throw AIConsentError.notAllowed }
+        try await Container.shared.providerModelRefresher().refresh(relay)
+        let eligible = OnboardingModelProfile.current.models(
+            available: relay.availableModels, enabled: relay.enabledModels
+        )
+        guard let model = KnownModelCatalog.bestModel(from: eligible) ?? eligible.first
+        else { throw NoEligibleRelayModel() }
+        try Task.checkCancellation()
+        conversationProvider = relay
+        conversationModel = model
+        advanceTo(.conversation)
+    }
+
     // MARK: - Resume
 
     /// On resume, fall back to an earlier step if required state is missing.
-    private func validateStep() {
+    private func validateStep() async {
         if let agent = agents.first, agent.bootstrapComplete {
             onboardingComplete = true
             return
@@ -210,15 +208,10 @@ struct OnboardingFlow: View {
         )
         guard step == resumed else { advanceTo(resumed); return }
         if step == .conversation {
-            let relay = ensureRelayProvider()
-            let eligible = ModelProfile.active.models(
-                available: relay.availableModels,
-                enabled: relay.enabledModels
-            )
-            guard let model = KnownModelCatalog.bestModel(from: eligible) ?? eligible.first
-            else { advanceTo(.relayProfile); return }
-            conversationProvider = relay
-            conversationModel = model
+            do {
+                try await OnboardingCreditsModel().prepareContinue()
+                try await beginConversation()
+            } catch { advanceTo(.relaySetup) }
         }
     }
 }

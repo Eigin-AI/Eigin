@@ -139,6 +139,7 @@ async fn webhook_rate_limited_after_limit() {
         token_encryption_key: [0u8; 32],
         token_encryption_key_secondary: None,
         sandbox_budget_credits: 25_000,
+        starter_credits: Default::default(),
         sandbox_budget_window: Duration::from_secs(30 * 24 * 60 * 60),
         provider_clients,
         provider_keys,

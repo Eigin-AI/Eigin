@@ -41,6 +41,7 @@ pub fn build_router(state: Arc<AppState>) -> Router {
     let key_gated = Router::new()
         .route("/v1/search", get(crate::search::handle))
         .route("/v1/credits/redeem", post(crate::credits::redeem::handle))
+        .route("/v1/credits/check", post(crate::credits::check::handle))
         .route(
             "/v1/credits/products",
             get(crate::credits::products::handle),

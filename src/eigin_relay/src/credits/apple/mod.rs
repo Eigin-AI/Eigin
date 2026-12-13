@@ -8,6 +8,6 @@ pub mod webhook;
 pub use multi::MultiEnvironmentVerifier;
 pub use single::AppStoreVerifier;
 pub use verifier::{
-    AppleEnvironment, AppleVerifier, NotificationType, VerifiedNotification, VerifiedTransaction,
-    load_root_certs,
+    AppleEnvironment, AppleVerifier, NotificationType, VerifiedAppTransaction,
+    VerifiedNotification, VerifiedTransaction, load_root_certs,
 };

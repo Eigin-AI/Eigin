@@ -52,7 +52,14 @@ struct CreditsServiceTests {
                 throw RelayClientError.network("")
             }
             redeemed.append(proof)
-            return RedeemResponse(token: "eict_\(proof)", credits: 500, status: .active)
+            return RedeemResponse(
+                token: "eict_\(proof)",
+                credits: 500,
+                status: .active,
+                kind: nil,
+                expiresAt: nil,
+                serverTime: nil
+            )
         }
     }
 
@@ -154,7 +161,14 @@ struct CreditsServiceTests {
         let events = ProofLog()
         relay.redeemHandler = { _, proof in
             events.append("redeem:\(proof)")
-            return RedeemResponse(token: "eict_\(proof)", credits: 500, status: .active)
+            return RedeemResponse(
+                token: "eict_\(proof)",
+                credits: 500,
+                status: .active,
+                kind: nil,
+                expiresAt: nil,
+                serverTime: nil
+            )
         }
         store.onFinished = { events.append("finish:\($0)") }
 
@@ -267,7 +281,7 @@ struct CreditsServiceTests {
         store.historical = ["proof-a", "proof-b"]
         let (service, manager) = makeService(relay: relay, store: store)
 
-        let wallets = try await service.restorePurchases()
+        let wallets = try await service.restorePurchases().wallets
 
         #expect(redeemed.all == ["proof-a", "proof-b"])
         #expect(
@@ -289,7 +303,7 @@ struct CreditsServiceTests {
         let (service, manager) = makeService(relay: relay, store: store)
 
         // One bad proof (e.g. a product the relay no longer knows) must not block the rest.
-        let wallets = try await service.restorePurchases()
+        let wallets = try await service.restorePurchases().wallets
 
         #expect(redeemed.all == ["proof-b"])
         #expect(manager.wallets().map(\.token) == ["eict_proof-b"])
@@ -315,7 +329,7 @@ struct CreditsServiceTests {
             store: FakeStoreKitPurchaseService()
         )
 
-        let wallets = try await service.restorePurchases()
+        let wallets = try await service.restorePurchases().wallets
 
         #expect(wallets.isEmpty)
         #expect(manager.wallets().isEmpty)
@@ -334,7 +348,7 @@ struct CreditsServiceTests {
         // on device the same proof redeems to the same token (relay idempotency). Here both
         // the purchase and the restore run against one store to show the upsert dedupes.
         _ = try await service.purchaseCredits(productID: "eigin.credits.v1.apple.500")
-        let restored = try await service.restorePurchases()
+        let restored = try await service.restorePurchases().wallets
 
         let wallets = manager.wallets()
         #expect(wallets.count == 1)

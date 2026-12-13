@@ -77,6 +77,9 @@ impl EiginRelayStream {
         }
         loop {
             self.check_cancelled()?;
+            if state.attempted.len() >= 32 {
+                return Err(InferenceError::NoCredits);
+            }
             let token = self
                 .wallets
                 .next_token(state.attempted.clone())
@@ -101,10 +104,13 @@ impl EiginRelayStream {
                     state.opened = true;
                     return Ok(());
                 }
-                Err(InferenceError::Http { status: 402, .. }) => {
+                Err(InferenceError::Http { status: 402, body }) => {
                     stream.cancel();
                     self.wallets
-                        .mark_exhausted(token)
+                        .wallet_rejected(
+                            token,
+                            super::EiginRelayWalletRejection::from_body(body.as_deref()),
+                        )
                         .map_err(|_| InferenceError::WalletUnavailable)?;
                 }
                 Err(error) => return Err(error),

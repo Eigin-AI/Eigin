@@ -60,7 +60,7 @@ When working on a task, issues typically provide the problem context and expecte
 
 **Code structure** — prefer small files, a few hundred lines on average. If a file is growing long, split it up. Group related concepts together using folders and modules. Separate methods and top-level items with blank lines.
 
-**Code Health** — when the CodeScene MCP is available, check changed, supported source files while coding. Aim for 10/10; the target range is 9.5–10. Compare existing files with their baseline and fix regressions introduced by the change. Keep unrelated cleanup out of scope.
+**Code Health** — when the CodeScene MCP is available, check changed, supported source files while coding. Aim for 10/10; the target range is 9.5–10. Compare existing files with their baseline and fix regressions introduced by the change. Keep unrelated cleanup out of scope. Follow the discovery checks in [the review guide](.pi/guidance/review-guide.md) before reporting CodeScene unavailable.
 
 **Testing** — test behavior, not structure. Prefer outside-in tests with real dependencies. When dependencies are slow, unreliable, or unavailable, fake at the boundary. Don't test data models, fakes, or views.
 

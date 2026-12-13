@@ -9,6 +9,13 @@ struct PurchasableCredit: Identifiable, Sendable {
     let displayPrice: String
 }
 
+/// Wallet recovery and advisory starter eligibility; restoration never claims an offer.
+struct CreditRestoration: Sendable {
+    var wallets: [CreditWallet]
+    var starter: StarterCreditAvailability?
+    var failure: (any Error)?
+}
+
 /// Coordinates acquiring credits: purchase via StoreKit, redeem with the relay, and persist the
 /// resulting wallet. Spending and selection live in ``CreditWalletManager``.
 protocol CreditsService: Sendable {
@@ -22,14 +29,15 @@ protocol CreditsService: Sendable {
     func startOutstandingRedemption() async
     /// Restore current wallet balances from purchase history without granting credits again.
     /// Successful wallets stay persisted. Throws if any proof hits the sandbox credit limit
-    /// or if all proofs fail; otherwise returns the restored wallets.
-    func restorePurchases() async throws -> [CreditWallet]
+    /// or if all proofs fail; otherwise returns restored wallets and advisory starter eligibility.
+    func restorePurchases() async throws -> CreditRestoration
 }
 
 struct DefaultCreditsService: CreditsService {
     private let relayClient: any RelayClient
     private let purchaseService: any StoreKitPurchaseService
     private let walletManager: any CreditWalletManager
+    private let starterService: (any StarterCreditsService)?
 
     /// Guards the launch redemption: one listener for the process lifetime, and no two paths
     /// redeeming the same outstanding proof concurrently (the launch scan and the StoreKit
@@ -39,11 +47,13 @@ struct DefaultCreditsService: CreditsService {
     init(
         relayClient: any RelayClient,
         purchaseService: any StoreKitPurchaseService,
-        walletManager: any CreditWalletManager
+        walletManager: any CreditWalletManager,
+        starterService: (any StarterCreditsService)? = nil
     ) {
         self.relayClient = relayClient
         self.purchaseService = purchaseService
         self.walletManager = walletManager
+        self.starterService = starterService
     }
 
     func availableProducts() async throws -> [PurchasableCredit] {
@@ -110,49 +120,70 @@ struct DefaultCreditsService: CreditsService {
         }
     }
 
-    func restorePurchases() async throws -> [CreditWallet] {
+    func restorePurchases() async throws -> CreditRestoration {
         let proofs = await purchaseService.historicalProofs()
-        var wallets: [CreditWallet] = []
-        var sandboxLimitReached = false
-        var lastError: Error?
-
+        let starter = await restoreStarter()
+        var purchases: [CreditWallet] = []
+        var failures: [any Error] = []
         for proof in proofs {
-            do {
-                // Historical transactions are already finished — redeem and store only.
-                try await wallets.append(redeem(proof: proof))
-            } catch {
-                AppLogger.warning(
-                    "Restore skipped a historical purchase: \(public: String(describing: error))",
-                    category: .general
-                )
-                if error as? RelayClientError ==
-                    .sandboxBudgetExhausted { sandboxLimitReached = true }
-                lastError = error
+            switch await restorePurchase(proof: proof) {
+            case .success(let wallet): purchases.append(wallet)
+            case .failure(let error): failures.append(error)
             }
         }
+        return try restoredCredits(starter: starter, purchases: purchases, failures: failures)
+    }
 
-        if sandboxLimitReached { throw RelayClientError.sandboxBudgetExhausted }
-
-        // Surface a total failure (e.g. offline) to the caller; partial success is fine — the
-        // remaining wallets are good and the user can restore again for the rest.
-        if wallets.isEmpty, let lastError {
-            throw lastError
+    private func restoreStarter() async -> CreditRestoration {
+        guard let starterService else { return CreditRestoration(wallets: []) }
+        do {
+            let availability = try await starterService.inspect()
+            if case .wallet(let wallet) = availability {
+                return CreditRestoration(wallets: [wallet], starter: availability)
+            }
+            return CreditRestoration(wallets: [], starter: availability)
+        } catch {
+            return CreditRestoration(wallets: [], failure: error)
         }
-        return wallets
+    }
+
+    private func restorePurchase(proof: String) async -> Result<CreditWallet, any Error> {
+        do {
+            return try await .success(redeem(proof: proof))
+        } catch {
+            AppLogger.warning(
+                "Restore skipped a historical purchase: \(public: String(describing: error))",
+                category: .general
+            )
+            return .failure(error)
+        }
+    }
+
+    private func restoredCredits(
+        starter: CreditRestoration,
+        purchases: [CreditWallet],
+        failures: [any Error]
+    ) throws -> CreditRestoration {
+        let wallets = starter.wallets + purchases
+        let sandboxLimitReached = failures
+            .contains { $0 as? RelayClientError == .sandboxBudgetExhausted }
+        let lastError = failures.last ?? starter.failure
+        let failure: (any Error)? = sandboxLimitReached ? RelayClientError
+            .sandboxBudgetExhausted : lastError
+        if let availability = starter.starter, case .available = availability {
+            return CreditRestoration(wallets: wallets, starter: availability, failure: failure)
+        }
+        if sandboxLimitReached { throw RelayClientError.sandboxBudgetExhausted }
+        if wallets.isEmpty, let lastError { throw lastError }
+        return CreditRestoration(wallets: wallets, starter: starter.starter)
     }
 
     /// Redeem a proof and persist the wallet it returns. The relay deduplicates on the
     /// transaction: repeat redeems return the same wallet with its current balance.
     private func redeem(proof: String, productID: String? = nil) async throws -> CreditWallet {
-        let response = try await relayClient.redeem(type: "apple_iap", proof: proof)
-        let wallet = CreditWallet(
-            token: response.token,
-            credits: Int(response.credits),
-            status: WalletStatus(response.status),
-            productID: productID,
-            updatedAt: Date()
-        )
-        walletManager.add(wallet)
+        let response = try await relayClient.redeem(type: .appleIap, proof: proof)
+        let wallet = CreditWallet(response: response, productID: productID)
+        try walletManager.persist(wallet)
         return wallet
     }
 

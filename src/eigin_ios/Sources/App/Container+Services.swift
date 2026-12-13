@@ -295,12 +295,20 @@ extension Container {
         }.singleton
     }
 
+    var starterCreditsService: Factory<any StarterCreditsService> {
+        self { DefaultStarterCreditsService(
+            relay: self.relayClient(),
+            wallets: self.creditWalletManager()
+        ) }.singleton
+    }
+
     var creditsService: Factory<any CreditsService> {
         self {
             DefaultCreditsService(
                 relayClient: self.relayClient(),
                 purchaseService: self.storeKitPurchaseService(),
-                walletManager: self.creditWalletManager()
+                walletManager: self.creditWalletManager(),
+                starterService: self.starterCreditsService()
             )
         }.singleton
     }

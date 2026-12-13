@@ -192,3 +192,26 @@ for (const status of [403, 402]) {
     expect(attempts).toBe(status === 402 ? 2 : 1);
   });
 }
+
+test("wallet timestamps cross browser bindings as dates", async ({ page }) => {
+  await page.route("https://wallet.test/v1/credits/balance", async (route) => {
+    await route.fulfill({
+      headers: {
+        "Access-Control-Allow-Origin": "*",
+        "Access-Control-Allow-Headers": "authorization,x-eigin-key",
+        "Access-Control-Allow-Methods": "GET,OPTIONS",
+      },
+      json: {
+        credits: 75,
+        status: "active",
+        kind: "starter",
+        expires_at: "2027-01-08T12:00:00.123456+02:00",
+        server_time: "2027-01-01T10:00:00Z",
+      },
+    });
+  });
+  expect(await page.evaluate(() => window.relayTests.walletDates())).toEqual({
+    expiry: "2027-01-08T10:00:00.123Z",
+    serverTime: "2027-01-01T10:00:00.000Z",
+  });
+});

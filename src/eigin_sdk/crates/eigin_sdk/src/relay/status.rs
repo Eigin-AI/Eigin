@@ -1,3 +1,4 @@
+use super::timestamps::{deserialize as deserialize_time, parse as parse_time};
 use serde::Deserialize;
 use std::time::SystemTime;
 
@@ -84,18 +85,8 @@ fn deserialize_models<'de, D: serde::Deserializer<'de>>(
         .collect())
 }
 
-fn parse_time(value: &str) -> Result<SystemTime, String> {
-    let parsed = chrono::DateTime::parse_from_rfc3339(value).map_err(|e| e.to_string())?;
-    Ok(parsed.into())
-}
-
 fn tolerate<'de, D: serde::Deserializer<'de>, T: serde::de::DeserializeOwned>(
     d: D,
 ) -> Result<Option<T>, D::Error> {
     Ok(serde_json::from_value(serde_json::Value::deserialize(d)?).ok())
-}
-
-fn deserialize_time<'de, D: serde::Deserializer<'de>>(d: D) -> Result<SystemTime, D::Error> {
-    let s = String::deserialize(d)?;
-    parse_time(&s).map_err(serde::de::Error::custom)
 }

@@ -16,6 +16,8 @@ public extension EiginSDK.Experimental.Relay {
     typealias CreditProduct = RelayCreditProduct
     typealias BalanceResponse = RelayBalanceResponse
     typealias RedeemResponse = RelayRedeemResponse
+    typealias CreditCheck = RelayCreditCheck
+    typealias CreditProofType = RelayCreditProofType
 
     /// Client for Relay search, health, wallet, and asset operations.
     final class Client: Sendable {
@@ -53,8 +55,13 @@ public extension EiginSDK.Experimental.Relay {
         }
 
         /// Exchange an entitlement proof for a wallet.
-        public func redeem(type: String, proof: String) async throws -> RedeemResponse {
+        public func redeem(type: CreditProofType, proof: String) async throws -> RedeemResponse {
             try await perform { try await client.redeem(operation: $0, kind: type, proof: proof) }
+        }
+
+        /// Check an entitlement or recover its existing wallet without issuing credits.
+        public func checkCredits(type: CreditProofType, proof: String) async throws -> CreditCheck {
+            try await perform { try await client.checkCredits(operation: $0, kind: type, proof: proof) }
         }
 
         /// Read the balance of a single wallet.

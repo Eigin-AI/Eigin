@@ -238,3 +238,26 @@ fn relay_claude_marks_system_prefix_and_latest_user_block() {
     assert!(body.get("cache_control").is_none());
     assert!(body.get("prompt_cache_key").is_none());
 }
+
+#[test]
+fn admission_reasons_are_typed_and_do_not_erase_host_balances() {
+    let _diagnostics = crate::diagnostics::delivery::tests::RECEIVER_TEST_LOCK
+        .lock()
+        .unwrap();
+    for (code, expected) in [
+        ("wallet_expired", EiginRelayWalletRejection::Expired),
+        ("wallet_inactive", EiginRelayWalletRejection::Inactive),
+        (
+            "insufficient_credits",
+            EiginRelayWalletRejection::InsufficientFunds,
+        ),
+    ] {
+        let (provider, wallets, transport) = setup(&[402, 200]);
+        transport.replies.lock().unwrap()[0].1 = serde_json::json!({"error":{"type":code}})
+            .to_string()
+            .into_bytes();
+        block_on(provider.stream(input()).unwrap().open()).unwrap();
+        assert_eq!(*wallets.reasons.lock().unwrap(), [expected]);
+        assert_eq!(*wallets.tokens.lock().unwrap(), ["first", "second"]);
+    }
+}

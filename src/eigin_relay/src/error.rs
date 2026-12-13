@@ -70,6 +70,12 @@ pub enum AppError {
     UnprocessableEntity(String),
     /// Insufficient credits to process the request (402).
     InsufficientCredits,
+    /// Starter issuance disabled or lifetime cap reached (409).
+    OfferUnavailable,
+    /// Wallet admission deadline passed (402).
+    WalletExpired,
+    /// Wallet closed or refunded (402).
+    WalletInactive,
     /// Rate limit exceeded for client IP or token (429).
     RateLimited,
     /// Monthly search quota exhausted (429).
@@ -95,6 +101,9 @@ impl std::fmt::Display for AppError {
             Self::BadRequest(msg) => write!(f, "bad request: {msg}"),
             Self::UnprocessableEntity(msg) => write!(f, "unprocessable entity: {msg}"),
             Self::InsufficientCredits => write!(f, "insufficient credits"),
+            Self::OfferUnavailable => write!(f, "starter offer unavailable"),
+            Self::WalletExpired => write!(f, "wallet expired"),
+            Self::WalletInactive => write!(f, "wallet inactive"),
             Self::RateLimited => write!(f, "rate limited"),
             Self::PoolExhausted => write!(f, "pool exhausted"),
             Self::AssetNotFound => write!(f, "asset not found"),
@@ -134,13 +143,10 @@ impl AppError {
                 detail,
                 Severity::Warn,
             ),
-            Self::InsufficientCredits => public_error(
-                StatusCode::PAYMENT_REQUIRED,
-                "insufficient credits",
-                "insufficient_credits",
-                "insufficient credits",
-                Severity::Debug,
-            ),
+            Self::InsufficientCredits => CreditFailure::InsufficientCredits.response_parts(),
+            Self::OfferUnavailable => CreditFailure::OfferUnavailable.response_parts(),
+            Self::WalletExpired => CreditFailure::WalletExpired.response_parts(),
+            Self::WalletInactive => CreditFailure::WalletInactive.response_parts(),
             Self::RateLimited => public_error(
                 StatusCode::TOO_MANY_REQUESTS,
                 "rate limited — try again shortly",
@@ -162,13 +168,7 @@ impl AppError {
                 "asset not configured",
                 Severity::Debug,
             ),
-            Self::SandboxBudgetExhausted => public_error(
-                StatusCode::TOO_MANY_REQUESTS,
-                "sandbox credit budget exhausted, try again later",
-                "sandbox_budget_exhausted",
-                "sandbox budget exhausted",
-                Severity::Warn,
-            ),
+            Self::SandboxBudgetExhausted => CreditFailure::SandboxBudgetExhausted.response_parts(),
             Self::ServiceUnavailable(detail) => public_error(
                 StatusCode::SERVICE_UNAVAILABLE,
                 "service temporarily unavailable",
@@ -184,6 +184,56 @@ impl AppError {
                 "internal_error",
                 detail,
                 Severity::Error,
+            ),
+        }
+    }
+}
+
+enum CreditFailure {
+    SandboxBudgetExhausted,
+    InsufficientCredits,
+    OfferUnavailable,
+    WalletExpired,
+    WalletInactive,
+}
+
+impl CreditFailure {
+    fn response_parts(self) -> (StatusCode, String, ErrorLog) {
+        match self {
+            CreditFailure::SandboxBudgetExhausted => public_error(
+                StatusCode::TOO_MANY_REQUESTS,
+                "sandbox credit budget exhausted, try again later",
+                "sandbox_budget_exhausted",
+                "sandbox budget exhausted",
+                Severity::Warn,
+            ),
+            CreditFailure::InsufficientCredits => public_error(
+                StatusCode::PAYMENT_REQUIRED,
+                "insufficient credits",
+                "insufficient_credits",
+                "insufficient credits",
+                Severity::Debug,
+            ),
+            CreditFailure::OfferUnavailable => public_error(
+                StatusCode::CONFLICT,
+                "starter offer unavailable",
+                "offer_unavailable",
+                "starter issuance unavailable",
+                Severity::Info,
+            ),
+            CreditFailure::WalletExpired => public_error(
+                StatusCode::PAYMENT_REQUIRED,
+                "wallet expired",
+                "wallet_expired",
+                "wallet expired",
+                Severity::Info,
+            ),
+            CreditFailure::WalletInactive => public_error(
+                StatusCode::PAYMENT_REQUIRED,
+                "wallet inactive",
+                "wallet_inactive",
+                "wallet inactive",
+                Severity::Debug,
             ),
         }
     }

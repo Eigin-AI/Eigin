@@ -20,8 +20,8 @@ impl RelaySearchQuery {
 }
 
 #[derive(serde::Serialize)]
-pub(super) struct RedeemRequest {
+pub(super) struct CreditProof {
     #[serde(rename = "type")]
-    pub kind: String,
+    pub kind: super::RelayCreditProofType,
     pub proof: String,
 }

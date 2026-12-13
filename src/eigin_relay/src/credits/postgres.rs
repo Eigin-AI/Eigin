@@ -14,7 +14,7 @@ use uuid::Uuid;
 use super::ledger::{CreditLedger, LedgerError, NewWallet, Wallet, WalletOrigin, WalletStatus};
 
 pub struct PostgresLedger {
-    pool: PgPool,
+    pub(super) pool: PgPool,
 }
 
 /// Connect to the database and run any pending migrations, returning the pool.
@@ -80,6 +80,7 @@ impl TryFrom<&PgRow> for Wallet {
             initial_millicredits: row.try_get("initial_millicredits")?,
             balance_millicredits: row.try_get("balance_millicredits")?,
             status,
+            expires_at: row.try_get("expires_at")?,
         })
     }
 }
@@ -95,7 +96,7 @@ impl CreditLedger for PostgresLedger {
             VALUES ($1, $2, $3, $4, $5, $6, $7, $8, 'active')
             RETURNING
                 id, token_hash, token_ciphertext, key_fp, origin, fingerprint, product_id,
-                initial_millicredits, balance_millicredits, status
+                initial_millicredits, balance_millicredits, status, expires_at
             "#,
         )
         .bind(new.token_hash)
@@ -121,6 +122,29 @@ impl CreditLedger for PostgresLedger {
         Wallet::try_from(&row)
     }
 
+    async fn claim_starter(
+        &self,
+        new: NewWallet<'_>,
+        issuance: super::starter::StarterIssuance<'_>,
+    ) -> Result<Wallet, LedgerError> {
+        self.issue_starter(new, issuance).await
+    }
+
+    async fn starter_issued(
+        &self,
+        origin: &WalletOrigin,
+        bundle: &str,
+    ) -> Result<i64, LedgerError> {
+        Ok(sqlx::query_scalar(
+            "SELECT issued_millicredits FROM starter_issuance WHERE origin = $1 AND bundle_id = $2",
+        )
+        .bind(origin.as_str())
+        .bind(bundle)
+        .fetch_optional(&self.pool)
+        .await?
+        .unwrap_or(0))
+    }
+
     async fn find_by_fingerprint(
         &self,
         origin: &WalletOrigin,
@@ -129,7 +153,7 @@ impl CreditLedger for PostgresLedger {
         let row = sqlx::query(
             r#"
             SELECT id, token_hash, token_ciphertext, key_fp, origin, fingerprint, product_id,
-                   initial_millicredits, balance_millicredits, status
+                   initial_millicredits, balance_millicredits, status, expires_at
             FROM wallets
             WHERE origin = $1 AND fingerprint = $2
             "#,
@@ -146,7 +170,7 @@ impl CreditLedger for PostgresLedger {
         let row = sqlx::query(
             r#"
             SELECT id, token_hash, token_ciphertext, key_fp, origin, fingerprint, product_id,
-                   initial_millicredits, balance_millicredits, status
+                   initial_millicredits, balance_millicredits, status, expires_at
             FROM wallets
             WHERE token_hash = $1
             "#,
@@ -179,28 +203,43 @@ impl CreditLedger for PostgresLedger {
     }
 
     async fn reserve(&self, wallet_id: Uuid, millicredits: i64) -> Result<(), LedgerError> {
-        // One conditional UPDATE: Postgres applies it atomically, so two
-        // concurrent holds can't both read a qualifying balance — the second finds
-        // the row already debited and its WHERE clause fails. ACID is enough here;
-        // no explicit transaction or SELECT ... FOR UPDATE needed.
+        if millicredits < 0 {
+            return Err(LedgerError::Internal("negative reservation".into()));
+        }
+        // Acquire the row before evaluating time, including after a long lock wait.
+        let mut tx = self.pool.begin().await?;
+        sqlx::query("SELECT id FROM wallets WHERE id = $1 FOR UPDATE")
+            .bind(wallet_id)
+            .fetch_optional(&mut *tx)
+            .await?
+            .ok_or(LedgerError::NotFound)?;
         let result = sqlx::query(
             r#"
             UPDATE wallets
             SET balance_millicredits = balance_millicredits - $1,
                 updated_at = now()
-            WHERE id = $2 AND balance_millicredits - $1 >= 0
+            WHERE id = $2 AND balance_millicredits >= $1
+              AND status = 'active'
+              AND (expires_at IS NULL OR expires_at > clock_timestamp())
             "#,
         )
         .bind(millicredits)
         .bind(wallet_id)
-        .execute(&self.pool)
+        .execute(&mut *tx)
         .await?;
 
-        // Zero rows affected means the WHERE clause failed (the wallet exists from
-        // the bearer lookup) — report insufficient balance, not not found.
         if result.rows_affected() == 0 {
+            let row = sqlx::query("SELECT status, expires_at <= clock_timestamp() AS expired FROM wallets WHERE id = $1")
+                .bind(wallet_id).fetch_optional(&mut *tx).await?.ok_or(LedgerError::NotFound)?;
+            if row.try_get::<&str, _>("status")? != "active" {
+                return Err(LedgerError::Inactive);
+            }
+            if row.try_get::<Option<bool>, _>("expired")?.unwrap_or(false) {
+                return Err(LedgerError::Expired);
+            }
             return Err(LedgerError::InsufficientBalance);
         }
+        tx.commit().await?;
         Ok(())
     }
 
