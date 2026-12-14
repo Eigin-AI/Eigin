@@ -12,7 +12,7 @@ database credential.
 
 ```sh
 export ENV=staging
-eval "$(cargo run -q --manifest-path tools/Cargo.toml -- config export tf-vars $ENV)"
+vars="$(just config export tf-vars --env "$ENV")" && eval "$vars"
 cd infra/scaleway && terraform workspace select $ENV
 ```
 

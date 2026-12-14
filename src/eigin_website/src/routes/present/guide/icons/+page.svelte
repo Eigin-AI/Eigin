@@ -47,7 +47,7 @@
         To add an icon, choose it from <a href="https://icon-sets.iconify.design/mingcute/"
           >MingCute on Iconify</a
         >, add its SVG to <code>design/assets/icons/functional/</code>, and run
-        <code>just generate web</code> in the Eigin repository. Keep the MingCute licence attribution.
+        <code>just generate website</code> in the Eigin repository. Keep the MingCute licence attribution.
         Review and deploy the website: the icon then appears here and becomes available to both website
         components and slides. A deck-only agent should request this addition from a website contributor.
       </p>

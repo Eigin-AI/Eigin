@@ -1,7 +1,7 @@
 import { anchors, headlineSizes, type Layout, type Shot } from "./shots";
 
 /* A shot travels as a hash query, so a gallery URL is enough to render it
-   again — in the browser, from the export button, or from `just showcase`. */
+   again — in the browser, from the export button, or from `just generate gallery showcase`. */
 
 /** The query for whatever differs from `base`. */
 export function encodeShot(shot: Shot, base: Shot): URLSearchParams {

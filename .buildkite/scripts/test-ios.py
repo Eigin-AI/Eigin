@@ -10,7 +10,7 @@ import tarfile
 import tempfile
 import zipfile
 
-from ci_tools import download, extract, run
+from ci_tools import check_just, download, extract, run
 from ios_workspace import prepare
 
 from ios_xcode import RESOLUTION, RUNTIME, select_xcode, validate_runtimes
@@ -48,8 +48,7 @@ def install_tools(cache, destination, local):
         bundle.extractall(destination)
     (destination / "xcodegen/bin/xcodegen").chmod(0o755)
     os.environ["PATH"] = f"{destination}:{destination}/xcodegen/bin:{os.environ['PATH']}"
-    if output("just", "--version") != "just 1.59.0":
-        raise RuntimeError("Expected just 1.59.0")
+    check_just()
     if output("xcodegen", "--version") != "Version: 2.46.0":
         raise RuntimeError("Expected XcodeGen 2.46.0")
     check_swiftformat(local)
@@ -93,6 +92,8 @@ def main(local_xcode=False):
             select_xcode(local=local_xcode)
             install_tools(cache, workspace / "tools", local=local_xcode)
             checkout = prepare(Path.cwd(), cache)
+            # Apple bindings include notices from the locked browser runtime packages.
+            run("npm", "ci", "--ignore-scripts", "--no-audit", "--no-fund", cwd=checkout)
             os.environ.pop("CARGO_TARGET_DIR", None)
             runtime_data = json.loads(output("xcrun", "simctl", "list", "runtimes", "--json"))
             validate_runtimes(runtime_data)

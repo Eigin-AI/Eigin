@@ -131,11 +131,11 @@
     return { destroy: () => node.removeEventListener("wheel", onWheel) };
   }
 
-  /* Tweaks live in the URL until they are copied into shots.ts. */
+  /* Tweaks live in the URL until they are copied into entries.ts. */
   async function copySpec() {
     const { id, title, platform } = entry;
     await navigator.clipboard.writeText(JSON.stringify({ id, title, platform, ...shot }, null, 2));
-    status = "Copied. Paste it into shots.ts to keep it.";
+    status = "Copied. Paste it into entries.ts to keep it.";
   }
 </script>
 

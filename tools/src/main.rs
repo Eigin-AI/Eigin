@@ -9,15 +9,14 @@ mod contributor;
 mod design;
 mod dev;
 mod exec;
-mod format;
 mod generate;
 mod grant;
 mod hooks;
 mod ios;
 mod knowledge;
-mod lint;
 mod localize;
 mod prompts;
+mod quality;
 mod sdk;
 mod sdk_fixtures;
 mod security;
@@ -38,6 +37,8 @@ enum Command {
     Version(version::Args),
     /// Run all code generation tasks for the project.
     Generate(generate::GenerateArgs),
+    /// Check host prerequisites before starting a multi-step workflow.
+    CheckPrerequisites { workflow: generate::Prerequisites },
     /// Generate shared SDK runtime notices, or check committed output.
     SdkNotices {
         #[arg(long)]
@@ -49,13 +50,13 @@ enum Command {
         check: bool,
     },
     /// Build native and browser SDK runtimes.
-    BuildSdk,
+    BuildSdk { runtime: Option<sdk::Runtime> },
     /// Check test-only SDK bindings for web or Apple.
     CheckSdkBindings(sdk_fixtures::Args),
     /// Manage and upload self-hosted model assets.
     Assets(assets::AssetsArgs),
     /// Format all code in the repo.
-    Format(format::FormatArgs),
+    Format(quality::Args),
     /// Generate and sign credit grant tokens.
     Grant(grant::GrantArgs),
     /// Read, resolve and render project configuration.
@@ -63,7 +64,7 @@ enum Command {
     /// Manage and run git hooks.
     Hooks(hooks::Args),
     /// Lint all code in the repo without modifying files.
-    Lint(lint::LintArgs),
+    Lint(quality::Args),
     /// Localization codegen and validation.
     Localize(localize::Args),
     /// Start a target: the relay, or the iOS app on a simulator or a device.
@@ -82,7 +83,7 @@ enum Command {
     Watermark(watermark::WatermarkArgs),
     /// Manage website branding assets, publishing and verification.
     Website(website::Args),
-    /// Publish or roll back the production contributor portal.
+    /// Publish the production contributor portal.
     Contributor(contributor::Args),
 }
 
@@ -93,14 +94,17 @@ fn main() -> Result<()> {
         Command::SdkNotices { check } => sdk::notices::generate(&config::repo_root()?, check),
         Command::Version(args) => version::run(args),
         Command::Generate(args) => generate::run(args),
-        Command::BuildSdk => sdk::build(&config::repo_root()?),
+        Command::CheckPrerequisites { workflow } => {
+            generate::check(&config::repo_root()?, workflow)
+        }
+        Command::BuildSdk { runtime } => sdk::build(&config::repo_root()?, runtime),
         Command::CheckSdkBindings(args) => sdk_fixtures::run_check(args),
         Command::Assets(args) => assets::run(args),
-        Command::Format(args) => format::run(args),
+        Command::Format(args) => quality::run(args, quality::Mode::Write),
         Command::Grant(args) => grant::run(args),
         Command::Config(args) => config::run(args),
         Command::Hooks(args) => hooks::run(args),
-        Command::Lint(args) => lint::run(args),
+        Command::Lint(args) => quality::run(args, quality::Mode::Check),
         Command::Localize(args) => localize::run(args),
         Command::Run(args) => dev::run(args),
         Command::Stop(args) => dev::stop(args),

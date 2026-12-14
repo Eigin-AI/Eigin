@@ -198,6 +198,10 @@ fn cli(root: &Path, args: &[&str]) -> Result<String> {
                 root.join("node_modules/.bin/llvm-ar"),
             )
             .current_dir(root)
+            .env(
+                "PATH",
+                format!("{}:{}", root.display(), std::env::var("PATH").unwrap()),
+            )
             .args(args)
             .env("GIT_DIR", String::from_utf8(git_dir.stdout).unwrap().trim())
             .env("GIT_WORK_TREE", root)
@@ -314,11 +318,17 @@ printf generated > ../target/web-bindings/test.ts
 #[test]
 fn generation_validates_versions_before_app_or_sdk_work() {
     let dir = fixture();
+    let bin = dir.path().join("node_modules/.bin");
+    wasm_toolchain::install(&bin);
+    for tool in ["ubrn", "vite"] {
+        wasm_toolchain::executable(&bin.join(tool), "#!/bin/sh\nexit 0\n");
+    }
     put(dir.path(), "config/app.toml", "invalid!!!");
     for args in [
-        vec!["generate"],
-        vec!["generate", "ios"],
-        vec!["generate", "web"],
+        vec!["generate", "webapp"],
+        vec!["generate", "website"],
+        vec!["generate", "gallery"],
+        vec!["generate", "contributor"],
         vec!["generate", "sdk", "web"],
     ] {
         let error = cli(dir.path(), &args).unwrap_err().to_string();
@@ -330,4 +340,28 @@ fn generation_validates_versions_before_app_or_sdk_work() {
         .to_string();
     assert!(!error.contains("config/app.toml"), "{error}");
     assert_eq!(before, snapshots(dir.path()));
+}
+
+#[test]
+fn missing_host_or_tooling_never_syncs_versions() {
+    let dir = fixture();
+    let root = dir.path();
+    set_versions(root, "2.0.0", "0.2.0");
+    wasm_toolchain::executable(&root.join("xcodegen"), "#!/bin/sh\nexit 0\n");
+    wasm_toolchain::executable(&root.join("xcodebuild"), "#!/bin/sh\nexit 1\n");
+    let before = snapshots(root);
+    for args in [
+        vec!["generate"],
+        vec!["generate", "ios"],
+        vec!["generate", "sdk", "apple"],
+        vec!["generate", "webapp"],
+        vec!["generate", "sdk", "web"],
+    ] {
+        let error = cli(root, &args).unwrap_err().to_string();
+        assert!(
+            error.contains("Xcode") || error.contains("npm ci"),
+            "{error}"
+        );
+        assert_eq!(before, snapshots(root), "{args:?}");
+    }
 }

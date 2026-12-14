@@ -29,7 +29,7 @@ key file itself goes in `fastlane/AuthKey/` (gitignored) — see its README.
 ## Lanes
 
 All lanes take `env:staging` or `env:production` (default `staging`), matching
-`just build ios <env>`. Run via `bundle exec fastlane ios <lane> env:<env>`.
+`just build ios --env <env>`. Run via `bundle exec fastlane ios <lane> env:<env>`.
 
 | Lane | What it does |
 |---|---|

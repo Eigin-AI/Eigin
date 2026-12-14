@@ -1,7 +1,7 @@
 # Releasing
 
 iOS releases are managed with [Fastlane](https://fastlane.tools), driven
-through `just release`.
+through `just release ios <action> --env <env>`. Both arguments are required.
 
 ## Prerequisites
 
@@ -18,8 +18,7 @@ through `just release`.
 
 ## Profiles: staging vs production
 
-Releases are separated by the same `staging`/`production` selector as `just
-build ios`. Scheme and bundle ID are derived from it:
+Use `--env staging` or `--env production` to select the scheme and bundle ID:
 
 | | `staging` | `production` |
 |---|---|---|
@@ -32,11 +31,11 @@ A future internal, white-label, or private release is just a different
 ## Commands
 
 ```
-just release                          # staging -> TestFlight, defaulting to least public
-just release ios staging beta         # same, explicit
-just release ios production beta      # production -> TestFlight
-just release ios production metadata  # push App Store listing copy only
-just release ios staging iap          # push in-app purchase definitions
+just release ios testflight --env staging
+just release ios testflight --env production
+just release ios metadata --env production     # push App Store listing copy only
+just release ios iap --env staging             # push in-app purchase definitions
+just release ios screenshots --env production  # upload existing captures only
 ```
 
 ## Signing with match
@@ -69,7 +68,8 @@ With maintainer write access to the signing repository:
 
    ```sh
    # Repository root; keep shell tracing off.
-   eval "$(cargo run --quiet --manifest-path tools/Cargo.toml -- config export ios)"
+   vars="$(just config export ios)" || exit 1
+   eval "$vars"
    cd src/eigin_ios
    bundle exec fastlane match import --type appstore --readonly false
    ```
@@ -102,7 +102,7 @@ fail on expired or missing assets. Offline checks cannot detect revocation.
 - Use a trusted macOS runner with Xcode, XcodeGen, Ruby 3.3.0, and Bundler.
 - Give CI a dedicated **read-only SSH deploy key** (`0600`, outside checkout),
   verified GitLab host keys in `known_hosts`, and protected signing/ASC secrets.
-  Set `DEVELOPMENT_TEAM` in the runner's `.env` when using `just release`.
+  Set `DEVELOPMENT_TEAM` in the runner's `.env` for iOS releases.
 - Set `CI=true` for temporary keychains in check-only runs too. Archive builds
   retrieve assets before restricting signing to a temporary default keychain and
   exclusive user search list, restoring both on exit.
@@ -122,9 +122,9 @@ There's no dedicated "submit" lane — submitting is a manual process for now.
 We may automate more of it later, once we have more experience with the
 release flow.
 
-1. `just release ios production beta` — get a build to TestFlight.
+1. `just release ios testflight --env production` — get a build to TestFlight.
 2. Attach that build to an App Store version in App Store Connect.
-3. `just release ios production metadata` — push listing copy, if changed.
+3. `just release ios metadata --env production` — push listing copy, if changed.
 4. Submit for review by hand.
 
 ## Version numbers

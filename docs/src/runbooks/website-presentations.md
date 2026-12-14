@@ -106,6 +106,7 @@ inside the renderer to avoid cross-origin mask restrictions.
 
 ```sh
 just test website
+just test website e2e
 # Optional: local compatibility checks without committing private decks.
 PRESENTATIONS_DIR=/path/to/presentations WEBSITE_TEST_PORT=18359 \
   npm run test:e2e --workspace @eigin/website -- tests/present --project chromium --project webkit
@@ -135,7 +136,7 @@ The website prerenders the canonical SVG endpoints on each build.
 
 For new icons, choose MingCute SVGs from https://icon-sets.iconify.design/mingcute/,
 add approved assets under `design/assets/icons/functional/`, retain the licence
-attribution, and run `just generate web` before building and deploying the website.
+attribution, and run `just generate website` before building and deploying the website.
 Generated assets are monochrome: masks inherit slide text colour; standalone
 SVG images normally render black. Deck-only agents request shared additions from
 a website contributor.

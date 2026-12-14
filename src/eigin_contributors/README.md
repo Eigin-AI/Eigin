@@ -3,9 +3,9 @@
 ## Run locally
 
 1. Start Docker and run `npm ci`.
-2. Run `just run web contributor`. It starts PostgreSQL 16 for this checkout, applies migrations, and serves `http://localhost:5176`.
+2. Run `just run contributor`. It starts PostgreSQL 16 for this checkout, applies migrations, and serves `http://localhost:5176`.
 
-The database container is reused across runs and binds to a Docker-assigned loopback port. `just stop web contributor` stops the website; its database stays available. Removing the Docker container and its volume deletes the local data. Existing databases from earlier setups are left untouched and are not imported automatically.
+The database container is reused across runs and binds to a Docker-assigned loopback port. `just stop contributor` stops the website; its database stays available. Removing the Docker container and its volume deletes the local data. Existing databases from earlier setups are left untouched and are not imported automatically.
 
 For sign-in, set `CONTRIBUTORS_GITLAB_CLIENT_ID` and `CONTRIBUTORS_GITLAB_CLIENT_SECRET` in the root `.env`. Register `http://localhost:5176/auth/callback` with the GitLab OAuth app (`read_user`). Set `CONTRIBUTORS_REVIEWER_GITLAB_IDS` to a comma-separated list of numeric IDs from `/account`, then restart.
 

@@ -54,7 +54,7 @@ pub fn run(args: Args) -> Result<()> {
     terraform(&["init", "-input=false"], false)?;
     let output = |key| {
         terraform(&["output", "-raw", key], true)
-        .with_context(|| "Website hosting is not ready. Run just infra init production and just infra deploy production as an authorized operator first.")
+        .with_context(|| "Website hosting is not ready. Run just infra init --env production and just infra deploy --env production as an authorized operator first.")
     };
     let target = publish::Target::new(
         output("website_bucket_name")?,
@@ -137,7 +137,7 @@ fn execute(command: &mut Command, capture: bool) -> Result<String> {
 }
 
 fn build_site(root: &Path, build: &Path, infra: &Path) -> Result<PathBuf> {
-    command(root, "just", &["generate", "web"], false)?;
+    command(root, "just", &["generate", "website"], false)?;
     command(
         root,
         "npm",

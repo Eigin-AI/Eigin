@@ -13,6 +13,16 @@ def run(*args, **kwargs):
     return subprocess.run(args, check=True, **kwargs)
 
 
+def check_just():
+    """Verify the executable used by recipe tests matches the CI pin."""
+    try:
+        version = subprocess.check_output(["just", "--version"], text=True).strip()
+    except FileNotFoundError as error:
+        raise RuntimeError("Install just 1.59.0 before running CI tests") from error
+    if version != "just 1.59.0":
+        raise RuntimeError(f"Expected just 1.59.0; found {version}")
+
+
 def download(url, path, checksum=None):
     """Download over HTTPS and optionally verify the archive before use."""
     path = Path(path)

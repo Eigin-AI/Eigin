@@ -27,7 +27,7 @@ enum ConfigCommand {
     /// Print shell exports for a consumer.
     ///
     /// Capture before eval so a missing secret fails the recipe:
-    ///   vars="$(eigin-tools config export tf-vars staging)"; eval "$vars"
+    ///   vars="$(eigin-tools config export tf-vars --env staging)" && eval "$vars"
     Export(ExportArgs),
     /// Print a single resolved secret, empty when unset.
     Secret(SecretArgs),
@@ -40,6 +40,7 @@ pub struct ExportArgs {
     /// Which consumer to render for.
     target: Target,
     /// Environment. Required for relay and tf-vars; ios renders both.
+    #[arg(long)]
     env: Option<Env>,
 }
 
@@ -66,6 +67,7 @@ pub struct InitArgs {
 pub struct SecretArgs {
     /// Unsuffixed secret name, e.g. TOKEN_ENCRYPTION_SECONDARY_KEY.
     name: String,
+    #[arg(long)]
     env: Env,
 }
 
@@ -77,6 +79,13 @@ pub fn run(args: Args) -> Result<()> {
         return init(&root, args.force);
     }
 
+    if let ConfigCommand::Export(export) = &args.command {
+        let scoped = matches!(export.target, Target::Relay | Target::TfVars);
+        anyhow::ensure!(
+            scoped == export.env.is_some(),
+            "Only relay and tf-vars require --env staging|production; ios and contributors take no environment"
+        );
+    }
     let resolved = resolve::resolve(&root)?;
 
     match args.command {
@@ -126,7 +135,7 @@ pub fn init(repo_root: &str, force: bool) -> Result<()> {
     println!(
         "Placeholders count as unset, so you can build now and fill values in as you need them."
     );
-    println!("Run `just config` to see what's ready.");
+    println!("Run `just config check` to see what's ready.");
     Ok(())
 }
 
@@ -138,7 +147,7 @@ fn check(resolved: &resolve::Resolved, repo_root: &str) -> Result<()> {
     // Infallible by construction: an iOS build is never blocked by configuration.
     let ios = render::ios::render(resolved);
     if ios.warnings.is_empty() {
-        println!("iOS app      ready — build with `just build ios staging`");
+        println!("iOS app      ready — build with `just build ios --env staging`");
     } else {
         println!("iOS app      builds, with limits:");
         for warning in &ios.warnings {

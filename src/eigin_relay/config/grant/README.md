@@ -11,7 +11,7 @@ Keys are managed differently for local dev and deployed environments.
 
 `just grant keygen` writes a throwaway keypair here (`grant_private.pem`,
 `grant_public.pem`, both gitignored). `just run relay` loads `grant_public.pem` into
-`GRANT_PUBLIC_KEY`, and `just grant sign` signs against the local private key. This key
+`GRANT_PUBLIC_KEY`, and `just grant sign --local` signs against the local private key. This key
 is for local testing only and never goes anywhere.
 
 ```
@@ -19,10 +19,10 @@ is for local testing only and never goes anywhere.
 just grant keygen
 
 # sign a grant for default product
-just grant sign
+just grant sign --local
 
 # sign a specific product
-just grant sign eigin.credits.v1.grant.500
+just grant sign --local eigin.credits.v1.grant.500
 ```
 
 The product tier must exist in `config/products.toml` (`eigin.credits.v1.grant.<tier>`).
@@ -37,8 +37,8 @@ staging and production never share a key. The public key is wired into the conta
 To sign a grant for a deployed environment, pull its private key from state:
 
 ```
-just grant sign-remote staging                            # default product tier
-just grant sign-remote staging eigin.credits.v1.grant.500
+just grant sign --env staging                            # default product tier
+just grant sign --env staging eigin.credits.v1.grant.500
 ```
 
 To rotate an environment's key, replace the resource:

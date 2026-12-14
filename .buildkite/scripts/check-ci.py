@@ -5,11 +5,10 @@ import importlib.util
 import os
 from pathlib import Path
 import platform
-import shutil
 import sys
 import tempfile
 
-from ci_tools import download, extract, run
+from ci_tools import check_just, download, extract, run
 
 YAML_URL = "https://files.pythonhosted.org/packages/05/8e/961c0007c59b8dd7729d542c61a4d537767a59645b82a0b521206e1e25c2/pyyaml-6.0.3.tar.gz"
 YAML_SHA = "d76623373421df22fb4cf8817020cbb7ef15c725b9d5e45f17e189bfc384190f"
@@ -29,8 +28,8 @@ def main():
             versions = importlib.util.module_from_spec(spec)
             spec.loader.exec_module(versions)
             versions.install_just(root / "just")
-        elif not shutil.which("just"):
-            raise RuntimeError("Install just 1.59.0 before running CI tests on this platform")
+        else:
+            check_just()
         run(sys.executable, "-m", "unittest", "discover", "-s", ".buildkite/tests")
 
 

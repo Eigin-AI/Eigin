@@ -18,9 +18,6 @@ pub struct Args {
 enum Action {
     /// Finish an operator-confirmed production infrastructure deployment.
     AfterApply,
-    Rollback {
-        digest: String,
-    },
 }
 
 #[derive(Deserialize)]
@@ -73,6 +70,22 @@ impl Hosting {
             &format!("image-uri={image}"),
         ])?;
         Ok(())
+    }
+}
+
+trait Deployment {
+    fn switch(&self, image: &str, privacy: &str) -> Result<()>;
+    fn verify(&self, brief: &str) -> Result<()>;
+    fn update_cleanup(&self, image: &str) -> Result<()>;
+}
+
+impl Deployment for Hosting {
+    fn verify(&self, brief: &str) -> Result<()> {
+        verify(brief)
+    }
+
+    fn update_cleanup(&self, image: &str) -> Result<()> {
+        self.update_job(&self.prune, image)
     }
 
     fn switch(&self, image: &str, privacy: &str) -> Result<()> {
@@ -144,42 +157,19 @@ fn verify(brief: &str) -> Result<()> {
 
 /// Confirm the production target before promoting the prepared image.
 pub fn run(args: Args) -> Result<()> {
-    if matches!(args.action, Action::AfterApply) {
-        ensure!(
-            std::env::var("EIGIN_DEPLOY_HANDOFF").as_deref() == Ok("production"),
-            "after-apply requires the production infra deploy workflow"
-        );
-    }
+    let Action::AfterApply = args.action;
+    ensure!(
+        std::env::var("EIGIN_DEPLOY_HANDOFF").as_deref() == Ok("production"),
+        "after-apply requires the production infra deploy workflow"
+    );
     std::env::set_current_dir(crate::config::repo_root()?)?;
     let host = production_host()?;
-    if let Action::Rollback { digest } = &args.action {
-        ensure!(
-            valid_digest(digest) && !host.service.is_empty(),
-            "rollback requires a provisioned service and a SHA-256 digest"
-        );
-    }
-    let digest = match &args.action {
-        Action::AfterApply => &host.digest,
-        Action::Rollback { digest } => digest,
-    };
+    let digest = &host.digest;
     ensure!(valid_digest(digest), "invalid candidate digest");
     let image = format!("{}@{}", host.repo, digest);
-    if !matches!(args.action, Action::AfterApply) {
-        crate::confirm::confirm(&format!(
-            "Deploy {image} to contribute.eigin.ai in production project {}?",
-            host.project
-        ))?;
-    }
     let stamp = SystemTime::now().duration_since(UNIX_EPOCH)?.as_millis();
     let previous = serving_revision(&host)?;
-    let ServedRevision {
-        image: old,
-        privacy,
-        ..
-    } = &previous;
-    let old = old.as_str();
-    let privacy = privacy.as_str();
-    if matches!(args.action, Action::AfterApply) && previous.serves(&image) {
+    if previous.serves(&image) {
         println!("Contributor portal already serves {image}.");
         return Ok(());
     }
@@ -188,41 +178,24 @@ pub fn run(args: Args) -> Result<()> {
         "--silent", "--head", "--max-time", "15", "--output", "/dev/null",
         "https://contribute.eigin.ai/healthz",
     ])).context("Cannot reach https://contribute.eigin.ai. Check the CNAME and Scaleway custom-domain TLS binding; no deployment changes made")?;
-    if matches!(args.action, Action::Rollback { .. }) {
-        ensure!(privacy == "public", "first deployment must run migrations");
-    }
-    let old_brief = if privacy == "public" {
-        Some(brief_status(old)?)
+    let old_brief = if previous.privacy == "public" {
+        Some(brief_status(&previous.image)?)
     } else {
         None
     };
-    let target_brief = match args.action {
-        Action::AfterApply => "200".to_owned(),
-        Action::Rollback { .. } => brief_status(&image)?,
-    };
-    prepare_jobs(&host, &image, matches!(args.action, Action::AfterApply))?;
-    switch_verified(
-        &host,
-        &image,
-        &target_brief,
-        &previous,
-        old_brief.as_deref(),
-    )?;
-    record_release(digest, stamp, &image, old, target_brief)?;
+    prepare_jobs(&host, &image)?;
+    switch_verified(&host, &image, &previous, old_brief.as_deref())?;
+    record_release(digest, stamp, &image, &previous.image)?;
     println!("Verified {image} at https://contribute.eigin.ai");
     Ok(())
 }
 
-fn record_release(
-    digest: &str,
-    stamp: u128,
-    image: &str,
-    old: &str,
-    target_brief: String,
-) -> Result<()> {
+const TARGET_BRIEF: &str = "200";
+
+fn record_release(digest: &str, stamp: u128, image: &str, old: &str) -> Result<()> {
     let dir = RECEIPTS;
     fs::create_dir_all(dir)?;
-    fs::write(format!("{dir}/{}.brief", &digest[7..]), target_brief)?;
+    fs::write(format!("{dir}/{}.brief", &digest[7..]), TARGET_BRIEF)?;
     fs::write(
         format!("{dir}/{stamp}.json"),
         serde_json::to_vec_pretty(
@@ -287,41 +260,43 @@ fn serving_revision(host: &Hosting) -> Result<ServedRevision> {
     })
 }
 
-fn prepare_jobs(host: &Hosting, image: &str, migrate: bool) -> Result<()> {
+fn prepare_jobs(host: &Hosting, image: &str) -> Result<()> {
     for id in [&host.migrate, &host.prune] {
         let job = host.scw(&["jobs", "definition", "get", id])?;
         ensure!(job["project_id"] == host.project, "unexpected job project");
     }
-    if migrate {
-        host.update_job(&host.migrate, image)?;
-        let run = host.scw(&["jobs", "definition", "start", &host.migrate, "--wait"])?;
-        ensure!(
-            run["state"] == "succeeded",
-            "migration failed; serving revision unchanged"
-        );
-    }
+    host.update_job(&host.migrate, image)?;
+    let run = host.scw(&["jobs", "definition", "start", &host.migrate, "--wait"])?;
+    ensure!(
+        run["state"] == "succeeded",
+        "migration failed; serving revision unchanged"
+    );
     Ok(())
 }
 
 fn switch_verified(
-    host: &Hosting,
+    host: &impl Deployment,
     image: &str,
-    target_brief: &str,
     previous: &ServedRevision,
     old_brief: Option<&str>,
 ) -> Result<()> {
     if let Err(err) = host
         .switch(image, "public")
-        .and_then(|_| verify(target_brief))
-        .and_then(|_| host.update_job(&host.prune, image))
+        .and_then(|_| host.verify(TARGET_BRIEF))
+        .and_then(|_| host.update_cleanup(image))
     {
         host.switch(&previous.image, &previous.privacy)
             .context("restore previous service manually; automatic rollback failed")?;
-        host.update_job(&host.prune, &previous.image)?;
+        host.update_cleanup(&previous.image)
+            .context("failed to restore cleanup job")?;
         if let Some(status) = old_brief {
-            verify(status).context("check restored service manually")?;
+            host.verify(status)
+                .context("check restored service manually")?;
         }
         bail!("release failed; previous service restored: {err}");
     }
     Ok(())
 }
+
+#[cfg(test)]
+mod tests;

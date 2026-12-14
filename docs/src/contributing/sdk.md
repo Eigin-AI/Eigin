@@ -22,7 +22,7 @@
 | Bindings | Payloads, callbacks, and async work |
 | Packages | Artifact loading and initialization |
 
-Apple tests require macOS and Xcode. They are skipped elsewhere.
+Apple tests require macOS and Xcode. On Linux, run `just test sdk rust` and `just test sdk web` separately.
 Browser tests run in Chromium, Firefox, and WebKit.
 
 For focused checks, use these commands from the repository root.

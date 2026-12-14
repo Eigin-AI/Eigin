@@ -3,7 +3,6 @@
 set -euo pipefail
 cd "$(git rev-parse --show-toplevel)"
 npm ci
-just generate web
 # Derive the client update marker from emitted assets, independent of checkout history.
 PORTAL_BUILD_VERSION=content just test contributor
 version=$(cd src/eigin_contributors/build/client && find . -type f | LC_ALL=C sort | while IFS= read -r asset; do shasum -a 256 "$asset"; done | shasum -a 256 | cut -d' ' -f1)

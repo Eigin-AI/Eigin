@@ -1,4 +1,4 @@
-//! The web surfaces: Vite dev server run detached, like the relay.
+//! Detached Vite and mdBook servers.
 
 use anyhow::{Context, Result, bail};
 use std::fs;
@@ -16,12 +16,15 @@ use super::{
 };
 
 /// Independently runnable web surfaces.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, clap::ValueEnum)]
 pub enum WebTarget {
     Gallery,
+    #[value(name = "website")]
     Site,
+    #[value(name = "webapp")]
     App,
     Contributor,
+    Docs,
 }
 
 impl WebTarget {
@@ -31,6 +34,7 @@ impl WebTarget {
             Self::Site => 5174,
             Self::App => 5175,
             Self::Contributor => 5176,
+            Self::Docs => 3000,
         }
     }
     fn local_url(self) -> String {
@@ -42,6 +46,7 @@ impl WebTarget {
             Self::Site => "src/eigin_website",
             Self::App => "src/eigin_web",
             Self::Contributor => "src/eigin_contributors",
+            Self::Docs => "docs",
         }
     }
     fn workspace(self) -> &'static str {
@@ -50,6 +55,7 @@ impl WebTarget {
             Self::Site => "@eigin/website",
             Self::App => "@eigin/app",
             Self::Contributor => "@eigin/contributors",
+            Self::Docs => unreachable!("mdBook has no npm workspace"),
         }
     }
     fn identity(self) -> &'static str {
@@ -58,22 +64,18 @@ impl WebTarget {
             Self::Site => "website",
             Self::App => "app",
             Self::Contributor => "contributors",
+            Self::Docs => "docs",
         }
     }
 }
 
-/// Parse an optional web surface selector; empty means gallery.
-pub fn parse(args: &[String]) -> Result<WebTarget> {
-    let args: Vec<_> = args.iter().filter(|a| !a.is_empty()).collect();
-    match args.as_slice() {
-        [] => Ok(WebTarget::Gallery),
-        [value] if value.as_str() == "gallery" => Ok(WebTarget::Gallery),
-        [value] if value.as_str() == "site" => Ok(WebTarget::Site),
-        [value] if value.as_str() == "app" => Ok(WebTarget::App),
-        [value] if value.as_str() == "contributor" => Ok(WebTarget::Contributor),
-        _ => bail!("Expected web [gallery | site | app | contributor]"),
+impl std::fmt::Display for WebTarget {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        use clap::ValueEnum;
+        f.write_str(self.to_possible_value().unwrap().get_name())
     }
 }
+
 const READY_TIMEOUT: Duration = Duration::from_secs(60);
 
 fn log_file(root: &str, target: WebTarget) -> PathBuf {
@@ -96,6 +98,12 @@ pub fn start(root: &str, target: WebTarget) -> Result<()> {
             target.directory()
         );
     }
+    fs::create_dir_all(PathBuf::from(root).join("logs")).context("creating the logs directory")?;
+    if target == WebTarget::Docs {
+        let _lock = docs_lock(root)?;
+        crate::design::web::generate_docs(root)?;
+        return serve_docs(root, Command::new("mdbook"), target.port());
+    }
     let contributor_config = (target == WebTarget::Contributor)
         .then(|| crate::config::resolve::resolve(root))
         .transpose()?;
@@ -103,13 +111,13 @@ pub fn start(root: &str, target: WebTarget) -> Result<()> {
         .as_ref()
         .map(crate::config::render::contributors::environment)
         .unwrap_or_default();
-    fs::create_dir_all(PathBuf::from(root).join("logs")).context("creating the logs directory")?;
+    if !PathBuf::from(root).join("node_modules/.bin/vite").is_file() {
+        bail!("Missing Vite. Run `npm ci` at the repository root.");
+    }
 
-    crate::sdk::ensure_web_dependencies(root)?;
-
-    // Fresh tokens before the server starts. The web target is in-process —
-    // running full codegen (localize, xcodegen, build server) would be
-    // far too slow for a dev-server start.
+    if target == WebTarget::App {
+        crate::sdk::preflight(root, crate::sdk::SdkTarget::Web)?;
+    }
     crate::design::web::generate_assets(root)?;
     if target == WebTarget::App {
         crate::sdk::generate(root, crate::sdk::SdkTarget::Web)?;
@@ -131,16 +139,9 @@ pub fn start(root: &str, target: WebTarget) -> Result<()> {
         None
     };
 
-    stop_running(root, target)?;
+    stop_running(root, target, target.port())?;
     reclaim_port(target.port(), root, target)?;
 
-    let log = fs::OpenOptions::new()
-        .create(true)
-        .append(true)
-        .open(log_file(root, target))
-        .context("opening the web log")?;
-
-    // Its own process group, so the server outlives whatever started it.
     let mut command = Command::new("npm");
     command
         .envs(contributor_env)
@@ -154,45 +155,91 @@ pub fn start(root: &str, target: WebTarget) -> Result<()> {
             &target.port().to_string(),
             "--strictPort",
         ])
-        .current_dir(root)
-        .stdout(log.try_clone()?)
-        .stderr(log)
-        .stdin(std::process::Stdio::null());
+        .current_dir(root);
     if let Some(url) = database_url {
         command
             .env("ORIGIN", target.local_url())
             .env("DATABASE_URL", url);
     }
+    launch(command, root, target, target.port())
+}
+
+fn serve_docs(root: &str, mut command: Command, port: u16) -> Result<()> {
+    let target = WebTarget::Docs;
+    stop_running(root, target, port)?;
+    std::net::TcpListener::bind(SocketAddr::from(([127, 0, 0, 1], port)))
+        .with_context(|| format!("cannot serve docs on port {port}"))?;
+    command.current_dir(web_dir(root, target)).args([
+        "serve",
+        "--hostname",
+        "127.0.0.1",
+        "--port",
+        &port.to_string(),
+    ]);
+    launch(command, root, target, port)
+}
+
+fn docs_lock(root: &str) -> Result<fs::File> {
+    let lock = fs::File::options()
+        .create(true)
+        .append(true)
+        .open(PathBuf::from(root).join("logs/docs.lock"))?;
+    lock.try_lock()
+        .context("another docs start or stop is in progress")?;
+    Ok(lock)
+}
+
+fn launch(mut command: Command, root: &str, target: WebTarget, port: u16) -> Result<()> {
+    let log = fs::OpenOptions::new()
+        .create(true)
+        .append(true)
+        .open(log_file(root, target))
+        .context("opening the web log")?;
+    command
+        .stdout(log.try_clone()?)
+        .stderr(log)
+        .stdin(std::process::Stdio::null());
     #[cfg(unix)]
     command.process_group(0);
-    let child = command.spawn().context("starting the web dev server")?;
-
-    fs::write(pid_file(root, target), format!("{}\n", child.id()))
-        .context("writing the pid file")?;
-
-    if wait_until_serving(target.port()) {
-        let _ = std::io::stdout().flush();
-        println!("Web {target:?} running at {}", target.local_url());
+    let mut child = command.spawn().with_context(|| {
+        if target == WebTarget::Docs {
+            return "Install mdBook with `cargo install mdbook mdbook-mermaid`".to_string();
+        }
+        format!(
+            "starting {target} with {}",
+            command.get_program().to_string_lossy()
+        )
+    })?;
+    let started = fs::write(pid_file(root, target), format!("{}\n", child.id()))
+        .context("writing the pid file")
+        .and_then(|_| wait_until_serving(&mut child, target, port));
+    if started.is_ok() {
+        println!("{target} running at {}", target.local_url());
         let _ = std::io::stdout().flush();
         return Ok(());
     }
 
     let _ = fs::remove_file(pid_file(root, target));
     let _ = Command::new("kill")
-        .args(["-TERM", "--", &format!("-{}", child.id())])
+        .args(["-KILL", "--", &format!("-{}", child.id())])
+        .stderr(std::process::Stdio::null())
         .status();
+    let _ = child.kill();
+    let _ = child.wait();
     let log = fs::read_to_string(log_file(root, target)).unwrap_or_default();
     eprintln!("{}", logs::tail(&log, 20));
-    bail!(
-        "the web dev server did not come up on port {}",
-        target.port()
-    );
+    started.with_context(|| format!("{target} did not come up on port {port}"))
 }
 
 /// Stop the tracked web surface, if it is still running.
 pub fn stop(root: &str, target: WebTarget) -> Result<()> {
-    stop_running(root, target)?;
-    println!("Web {:?} stopped.", target);
+    let _lock = if target == WebTarget::Docs && PathBuf::from(root).join("logs").exists() {
+        Some(docs_lock(root)?)
+    } else {
+        None
+    };
+    stop_running(root, target, target.port())?;
+    println!("{target} stopped.");
     Ok(())
 }
 
@@ -205,12 +252,12 @@ pub fn show_logs(since: Option<Since>, follow: bool, root: &str, target: WebTarg
             .status()
             .context("running tail")?;
         if !status.success() {
-            bail!("no web log yet — run `just run web`");
+            bail!("no {target} log yet — run `just run {target}`");
         }
         return Ok(());
     }
 
-    let text = logs::read(&path, "run `just run web`")?;
+    let text = logs::read(&path, &format!("run `just run {target}`"))?;
     match since {
         Some(since) => print!(
             "{}",
@@ -230,7 +277,7 @@ fn reclaim_port(port: u16, root: &str, target: WebTarget) -> Result<()> {
         }
         println!("→ Reclaiming port {port} from a stale web server (pid {pid})…");
         if kill(pid, "TERM") {
-            wait_for_exit(pid);
+            wait_for_exit(pid)?;
         }
     }
     Ok(())
@@ -272,35 +319,54 @@ fn process_command(pid: u32) -> String {
         .unwrap_or_else(|| "unknown".to_string())
 }
 
-fn stop_running(root: &str, target: WebTarget) -> Result<()> {
+fn stop_running(root: &str, target: WebTarget, port: u16) -> Result<()> {
     if let Some(pid) = read_pid(root, target) {
         let command = process_command(pid);
         if command != "unknown" {
-            let cwd = Command::new("lsof")
-                .args(["-a", "-p", &pid.to_string(), "-d", "cwd", "-Fn"])
-                .output()
-                .context("checking web process directory")?;
-            let owned = String::from_utf8_lossy(&cwd.stdout)
-                .lines()
-                .any(|line| line == format!("n{root}"));
-            if !owned
-                || !command.starts_with("npm run dev ")
-                || !command.contains(&format!("--port {} --strictPort", target.port()))
-            {
+            let (directory, matches_command) = if target == WebTarget::Docs {
+                (web_dir(root, target), is_mdbook(&command, port))
+            } else {
+                (
+                    PathBuf::from(root),
+                    command.starts_with("npm run dev ")
+                        && command.contains(&format!("--port {} --strictPort", target.port())),
+                )
+            };
+            if !matches_command || !owns_directory(pid, &directory)? {
                 bail!("pid {pid} no longer belongs to this web target — refusing to stop it");
             }
-            // The detached npm process owns the whole server process group.
+            // The detached process owns the whole server process group.
             let status = Command::new("kill")
                 .args(["-TERM", "--", &format!("-{pid}")])
                 .status()?;
             if !status.success() {
                 bail!("could not stop web process group {pid}");
             }
-            wait_for_exit(pid);
+            wait_for_exit(pid)?;
         }
     }
     let _ = fs::remove_file(pid_file(root, target));
     Ok(())
+}
+
+fn owns_directory(pid: u32, directory: &std::path::Path) -> Result<bool> {
+    let directory = directory.canonicalize()?;
+    if let Ok(cwd) = fs::read_link(format!("/proc/{pid}/cwd")) {
+        return Ok(cwd == directory);
+    }
+    let cwd = Command::new("lsof")
+        .args(["-a", "-p", &pid.to_string(), "-d", "cwd", "-Fn"])
+        .output()
+        .context("checking web process directory")?;
+    Ok(String::from_utf8_lossy(&cwd.stdout)
+        .lines()
+        .any(|line| line == format!("n{}", directory.display())))
+}
+
+fn is_mdbook(command: &str, port: u16) -> bool {
+    command
+        .strip_suffix(&format!(" serve --hostname 127.0.0.1 --port {port}"))
+        .is_some_and(|program| program == "mdbook" || program.ends_with("/mdbook"))
 }
 
 fn read_pid(root: &str, target: WebTarget) -> Option<u32> {
@@ -321,50 +387,108 @@ fn kill(pid: u32, signal: &str) -> bool {
         .unwrap_or(false)
 }
 
-fn wait_for_exit(pid: u32) {
+fn wait_for_exit(pid: u32) -> Result<()> {
     for _ in 0..40 {
-        if !kill(pid, "0") {
-            return;
+        let state = Command::new("ps")
+            .args(["-o", "stat=", "-p", &pid.to_string()])
+            .output()?;
+        let state = String::from_utf8_lossy(&state.stdout);
+        if state.trim().is_empty() || state.trim().starts_with('Z') {
+            return Ok(());
         }
         std::thread::sleep(Duration::from_millis(50));
     }
+    bail!("server process {pid} did not stop");
 }
 
 /// A server that never accepts a connection is a failed start: a taken port
 /// or a missing npm both end up here. Vite binds whichever loopback stack it
 /// likes (often ::1), so probe both.
-fn wait_until_serving(port: u16) -> bool {
+fn wait_until_serving(child: &mut std::process::Child, target: WebTarget, port: u16) -> Result<()> {
     let addrs = [
         SocketAddr::from(([127, 0, 0, 1], port)),
         SocketAddr::from(([0, 0, 0, 0, 0, 0, 0, 1], port)),
     ];
+    let addrs = if target == WebTarget::Docs {
+        &addrs[..1]
+    } else {
+        &addrs[..]
+    };
     let deadline = std::time::Instant::now() + READY_TIMEOUT;
     while std::time::Instant::now() < deadline {
+        if let Some(status) = child.try_wait()? {
+            bail!("server exited with {status}");
+        }
         if addrs
             .iter()
             .any(|addr| TcpStream::connect_timeout(addr, Duration::from_millis(200)).is_ok())
         {
-            return true;
+            return Ok(());
         }
         std::thread::sleep(Duration::from_millis(100));
     }
-    false
+    bail!("timed out waiting for server");
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[cfg(unix)]
     #[test]
-    fn selectors_are_explicit() {
-        assert_eq!(parse(&[]).unwrap(), WebTarget::Gallery);
-        assert_eq!(parse(&["site".into()]).unwrap(), WebTarget::Site);
-        assert_eq!(parse(&["app".into()]).unwrap(), WebTarget::App);
+    fn docs_restart_stop_and_failed_start_clean_up() -> Result<()> {
+        use std::os::unix::fs::PermissionsExt;
+        let temp = tempfile::tempdir()?;
+        let root = temp.path().to_str().unwrap();
+        let docs = WebTarget::Docs;
+        fs::create_dir(temp.path().join("logs"))?;
+        fs::create_dir(web_dir(root, docs))?;
+        let mdbook = temp.path().join("mdbook");
+        fs::write(
+            &mdbook,
+            r#"#!/usr/bin/env python3
+import socket, sys
+assert sys.argv[1:5] == ['serve', '--hostname', '127.0.0.1', '--port']
+with socket.socket() as server:
+    server.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+    server.bind(('127.0.0.1', int(sys.argv[5])))
+    server.listen()
+    print('serving docs', flush=True)
+    server.settimeout(15)
+    while True:
+        client, _ = server.accept()
+        client.close()
+"#,
+        )?;
+        fs::set_permissions(&mdbook, fs::Permissions::from_mode(0o755))?;
+        let port = std::net::TcpListener::bind("127.0.0.1:0")?
+            .local_addr()?
+            .port();
+        serve_docs(root, Command::new(&mdbook), port)?;
+        let first = read_pid(root, docs).unwrap();
+        serve_docs(root, Command::new(&mdbook), port)?;
+        assert_ne!(read_pid(root, docs), Some(first));
+        stop_running(root, docs, port)?;
+        assert!(!pid_file(root, docs).exists());
         assert_eq!(
-            parse(&["contributor".into()]).unwrap(),
-            WebTarget::Contributor
+            fs::read_to_string(log_file(root, docs))?
+                .matches("serving docs")
+                .count(),
+            2
         );
-        assert!(parse(&["site".into(), "production".into()]).is_err());
+        assert!(serve_docs(root, Command::new("false"), port).is_err());
+        assert!(!pid_file(root, docs).exists());
+        Ok(())
     }
+
+    #[test]
+    fn docs_process_must_match_the_program_and_port() {
+        let command = "/bin/mdbook serve --hostname 127.0.0.1 --port 3000";
+        assert!(is_mdbook(command, 3000));
+        assert!(!is_mdbook(command, 3001));
+        assert!(!is_mdbook(&command.replace("mdbook", "other-mdbook"), 3000));
+    }
+
     #[test]
     fn reclaims_workspace_vite_only_for_its_checkout_and_target() {
         for (target, sibling) in [

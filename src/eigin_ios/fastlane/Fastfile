@@ -4,7 +4,7 @@ default_platform(:ios)
 skip_docs # fastlane overwrites fastlane/README.md with a lane listing otherwise
 
 # Resolves everything a release needs from the staging/production selector,
-# mirroring `just build ios <env>`. A future app is just a new BUNDLE_ID/team.
+# mirroring `just build ios --env <env>`. A future app is just a new BUNDLE_ID/team.
 def profile(env)
   UI.user_error!("Unknown release environment: #{env}") unless %w[staging production].include?(env)
   base = ENV.fetch("BUNDLE_ID")

@@ -1,5 +1,5 @@
 /* A made-up conversation for the chat builder: plain data, so it travels in a
-   shot's URL and lives in shots.ts like any other setting. */
+   shot's URL and lives in entries.ts like any other setting. */
 
 import type { IconName } from "../../lib/generated/icons";
 

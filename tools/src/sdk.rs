@@ -12,19 +12,57 @@ mod wasm_toolchain;
 pub(crate) use wasm_bindgen::ensure as ensure_wasm_bindgen;
 pub(crate) use wasm_toolchain::run as run_wasm;
 
-/// Independently selectable SDK host artifacts.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, clap::ValueEnum)]
+/// SDK runtime to compile independently of host binding generation.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, clap::ValueEnum)]
+pub enum Runtime {
+    Native,
+    Wasm,
+}
+
+/// Independently selectable SDK outputs.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, clap::Subcommand)]
 pub enum SdkTarget {
     #[default]
     All,
     Apple,
     Web,
+    /// Generate shared runtime notices without building bindings.
+    Notices {
+        /// Verify committed notices without writing files.
+        #[arg(long)]
+        check: bool,
+    },
+}
+
+/// Check host and build prerequisites before version synchronization.
+pub fn preflight(root: &str, target: SdkTarget) -> Result<()> {
+    if matches!(target, SdkTarget::Notices { .. }) {
+        return Ok(());
+    }
+    if matches!(target, SdkTarget::Apple | SdkTarget::All)
+        && (!cfg!(target_os = "macos")
+            || !Command::new("xcodebuild")
+                .arg("-version")
+                .output()
+                .is_ok_and(|out| out.status.success()))
+    {
+        bail!(
+            "Apple SDK bindings require macOS and Xcode. Install Xcode and select it with xcode-select."
+        );
+    }
+    ensure_web_dependencies(root)?;
+    if matches!(target, SdkTarget::Web | SdkTarget::All) {
+        wasm_toolchain::tools()?;
+    }
+    Ok(())
 }
 
 /// Generate SDK host artifacts without loading application configuration.
 pub fn generate(root: &str, target: SdkTarget) -> Result<()> {
+    if let SdkTarget::Notices { check } = target {
+        return notices::generate(root, check);
+    }
     crate::prompts::catalog::generate(root, false)?;
-    ensure_web_dependencies(root)?;
     notices::generate(root, false)?;
     if matches!(target, SdkTarget::Web | SdkTarget::All) {
         web(root)?;
@@ -35,28 +73,22 @@ pub fn generate(root: &str, target: SdkTarget) -> Result<()> {
     Ok(())
 }
 
-/// Build native and browser runtimes with the SDK's pinned toolchain.
-pub fn build(root: &str) -> Result<()> {
-    let sdk = Path::new(root).join("src/eigin_sdk");
-    run(Command::new("cargo")
+/// Build the selected SDK runtime, or both with the pinned toolchain.
+pub fn build(root: &str, runtime: Option<Runtime>) -> Result<()> {
+    let mut cargo = Command::new("cargo");
+    cargo
         .args(["build", "--locked", "-p", "eigin_sdk"])
-        .current_dir(&sdk))?;
-    run_wasm(
-        Command::new("cargo")
-            .args([
-                "build",
-                "--locked",
-                "-p",
-                "eigin_sdk",
-                "--target",
-                "wasm32-unknown-unknown",
-            ])
-            .current_dir(&sdk),
-    )
+        .current_dir(Path::new(root).join("src/eigin_sdk"));
+    if runtime != Some(Runtime::Wasm) {
+        run(&mut cargo)?;
+    }
+    if runtime != Some(Runtime::Native) {
+        run_wasm(cargo.args(["--target", "wasm32-unknown-unknown"]))?;
+    }
+    Ok(())
 }
 
 fn web(root: &str) -> Result<()> {
-    ensure_web_dependencies(root)?;
     let cli = Path::new(root).join("node_modules/.bin/ubrn");
     let staging = format!("{root}/src/eigin_sdk/target/web-bindings");
     if Path::new(&staging).exists() {
@@ -80,15 +112,15 @@ fn web(root: &str) -> Result<()> {
     )
 }
 
-/// Restore missing web tooling from the shared lockfile.
+/// Require workspace tooling installed from the shared lockfile.
 pub(crate) fn ensure_web_dependencies(root: &str) -> Result<()> {
     let modules = Path::new(root).join("node_modules/.bin");
-    if modules.join("ubrn").exists() && modules.join("vite").exists() {
-        return Ok(());
+    for tool in ["ubrn", "vite"] {
+        if !modules.join(tool).is_file() {
+            bail!("Missing {tool}. Run `npm ci` at the repository root.");
+        }
     }
-    run(Command::new("npm")
-        .args(["ci", "--no-fund", "--no-audit"])
-        .current_dir(root))
+    Ok(())
 }
 
 fn copy_if_changed(source: &Path, destination: &Path) -> Result<()> {
@@ -138,6 +170,13 @@ pub(crate) fn run(command: &mut Command) -> Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn missing_workspace_tools_report_setup_command() {
+        let root = tempfile::tempdir().unwrap();
+        let error = ensure_web_dependencies(root.path().to_str().unwrap()).unwrap_err();
+        assert!(error.to_string().contains("npm ci"));
+    }
 
     #[test]
     fn generated_sync_removes_stale_files_and_keeps_unchanged_outputs() {

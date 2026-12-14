@@ -56,7 +56,7 @@ retry the checker for the current MR head; stale heads fail closed.
 ## Runner setup and caches
 
 - **Linux:** `linux-small` hosts run the [pinned images](scripts/linux-images.sh). Versions and each component have separate writable caches. Keep these out of credential-bearing jobs. The Postgres wrapper supplies a disposable database for both `DATABASE_URL` and `POOL_TEST_DATABASE_URL`.
-- **macOS:** `macos-medium` needs Xcode 26.2 (17C52), iOS and watchOS 26.2 runtimes, the iPhone 17 Pro device type, Rust 1.99.1 and SwiftFormat 0.64.5. The runner downloads pinned just and XcodeGen. Keep main and MR caches separate; update cache names when changing toolchains. Hosted iOS diagnostics are in the `logs/ios-ci/` build artifacts.
+- **macOS:** `macos-medium` needs Xcode 26.2 (17C52), iOS and watchOS 26.2 runtimes, the iPhone 17 Pro device type, Rust 1.99.1 and SwiftFormat 0.64.5. Provision Node.js 22.17+ with npm 10+ on the worker image (`brew install node@24` and add `$(brew --prefix node@24)/bin` to the agent PATH). The runner downloads pinned just and XcodeGen. Keep main and MR caches separate; update cache names when changing toolchains. Hosted iOS diagnostics are in the `logs/ios-ci/` build artifacts.
 - **Reproduction:** `just ci --force` reruns selected suites. For an individual Linux suite, use `DOCKER_DEFAULT_PLATFORM=linux/amd64 LINUX_CACHE_DIR=eigin-relay-check bash .buildkite/scripts/run-linux-tests.sh relay` (also `postgres` or `sdk`). Use a new cache volume for cold-cache checks.
 - **Publishing:** see [Docs releases](../docs/src/runbooks/docs-deployment.md).
 

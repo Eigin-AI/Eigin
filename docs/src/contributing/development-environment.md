@@ -30,7 +30,7 @@ We use the [Zed](https://zed.dev/) editor and ship basic settings in `.zed/`, in
 ## Install git hooks
 
 ```
-just hooks
+just hooks install
 ```
 
 One-time setup. Once this runs, you're ready to build.

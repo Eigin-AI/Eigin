@@ -5,6 +5,16 @@ use std::{env, ffi::OsString, path::Path, process::Command};
 
 /// Configure and run a WASM build without changing native compiler defaults.
 pub(crate) fn run(command: &mut Command) -> Result<()> {
+    let (compiler, archiver) = tools()?;
+    super::run(
+        command
+            .env("CC_wasm32_unknown_unknown", compiler)
+            .env("AR_wasm32_unknown_unknown", archiver),
+    )
+}
+
+/// Resolve both build tools before generating files.
+pub(super) fn tools() -> Result<(OsString, OsString)> {
     let compiler = resolve("CC", "clang", |tool| {
         Command::new(tool)
             .arg("--print-targets")
@@ -20,11 +30,7 @@ pub(crate) fn run(command: &mut Command) -> Result<()> {
             .output()
             .is_ok_and(|output| output.status.success())
     })?;
-    super::run(
-        command
-            .env("CC_wasm32_unknown_unknown", compiler)
-            .env("AR_wasm32_unknown_unknown", archiver),
-    )
+    Ok((compiler, archiver))
 }
 
 fn resolve(variable: &str, binary: &str, usable: impl Fn(&OsString) -> bool) -> Result<OsString> {
