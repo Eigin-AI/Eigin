@@ -113,40 +113,10 @@ supports_vision = true
 is_recommended = false
 
 [[models]]
-pattern = "claude-opus-4-5"
-# Quality: manual assessment, 2026-11-29; competence and language rated separately.
-ranking = { competence = 75, language_assessments = [{ language = "english", score = 100 }, { language = "danish", score = 75 }] }
-display_name = "Claude Opus 4.5"
-family = "anthropic"
-context_window = 200000
-max_output = 64000
-input_cost_per_million = 5.0
-output_cost_per_million = 25.0
-supports_tool_call = true
-supports_reasoning = true
-supports_vision = true
-is_recommended = false
-
-[[models]]
 pattern = "claude-sonnet-4-6"
 # Quality: manual assessment, 2026-11-29; competence and language rated separately.
 ranking = { competence = 50, language_assessments = [{ language = "english", score = 100 }, { language = "danish", score = 50 }] }
 display_name = "Claude Sonnet 4.6"
-family = "anthropic"
-context_window = 200000
-max_output = 64000
-input_cost_per_million = 3.0
-output_cost_per_million = 15.0
-supports_tool_call = true
-supports_reasoning = true
-supports_vision = true
-is_recommended = true
-
-[[models]]
-pattern = "claude-sonnet-4-5"
-# Quality: manual assessment, 2026-11-29; competence and language rated separately.
-ranking = { competence = 50, language_assessments = [{ language = "english", score = 100 }, { language = "danish", score = 50 }] }
-display_name = "Claude Sonnet 4.5"
 family = "anthropic"
 context_window = 200000
 max_output = 64000
