@@ -330,11 +330,13 @@ struct ConnectIntegrationSheet: View {
 
     private var credentialsStep: some View {
         VStack(spacing: Sizing.PageLayout.gap) {
-            AppNotice(
-                tone: .info,
-                title: Localized.Integration.Connect.Credentials.title,
-                body: Localized.Integration.Connect.Credentials.body
-            )
+            if let oauthConfig {
+                AppNotice(
+                    tone: .info,
+                    title: Localized.Integration.Connect.Credentials.title,
+                    body: "\(Localized.Integration.Connect.Credentials.body)\n\(oauthConfig.callback.redirectURI)"
+                )
+            }
 
             VStack(spacing: Sizing.PageLayout.ContentGrouping.gap) {
                 AppTextInput(label: Localized.Common.Fields.clientId, text: $clientID)

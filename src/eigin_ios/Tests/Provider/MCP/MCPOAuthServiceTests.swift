@@ -259,16 +259,55 @@ struct MCPOAuthServiceTests {
     }
 
     @Test(arguments: [
-        "https://mcp.dinero.dk", "https://mcp.example.com/mcp",
-        "https://mcp.basecamp.com.evil.example/mcp", "http://mcp.basecamp.com/mcp",
-        "https://mcp.basecamp.com:444/mcp", "https://user@mcp.basecamp.com/mcp",
-        "https://user:password@mcp.basecamp.com/mcp", "https://mcp.basecamp.com/mcp?x=1",
-        "https://mcp.basecamp.com/mcp#fragment",
+        "https://mcp.dinero.dk", "https://mcp.pleo.io/mcp", "https://MCP.NOTION.COM:443/mcp",
     ])
-    func unrelatedEndpointsKeepAppCallback(endpoint: String) throws {
-        let callback = try MCPOAuthCallback.forEndpoint(#require(URL(string: endpoint)))
+    func appSchemePresetsKeepAppCallback(endpoint: String) async throws {
+        let callback = try await discoverManualClient(at: endpoint).callback
         #expect(callback.redirectURI == "ai.eigin://oauth/callback")
         #expect(callback.callbackScheme == "ai.eigin")
+    }
+
+    @Test(arguments: [
+        "https://mcp.example.com/mcp", "https://mcp.notion.com.evil.example/mcp",
+        "http://mcp.notion.com/mcp", "https://mcp.notion.com:444/mcp",
+        "https://user@mcp.notion.com/mcp", "https://user:password@mcp.notion.com/mcp",
+        "https://mcp.notion.com/mcp?x=1", "https://mcp.notion.com/mcp#fragment",
+    ])
+    func customEndpointsUseHTTPSCallback(endpoint: String) async throws {
+        let callback = try await discoverManualClient(at: endpoint).callback
+        #expect(callback.redirectURI == "https://auth.eigin.ai/callback/")
+        #expect(callback.callbackScheme == "eigin")
+    }
+
+    private func discoverManualClient(at endpoint: String) async throws -> OAuthConfiguration {
+        let url = try #require(URL(string: endpoint))
+        FakeURLProtocol.stubResponse(
+            for: endpoint, data: Data(), statusCode: 401,
+            headers: ["WWW-Authenticate": #"Bearer resource_metadata="\#(resourceMetadataURL)""#]
+        )
+        FakeURLProtocol.stubResponse(
+            for: resourceMetadataURL,
+            data: Data(#"{"authorization_servers":["https://auth.example.com"]}"#.utf8),
+            statusCode: 200
+        )
+        FakeURLProtocol.stubResponse(
+            for: authServerMetadataURL,
+            data: Data(
+                #"{"authorization_endpoint":"https://auth.example.com/authorize","token_endpoint":"https://auth.example.com/token"}"#
+                    .utf8
+            ),
+            statusCode: 200
+        )
+        return try #require(try await makeService().discoverOAuth(for: url))
+    }
+
+    @Test func manualRegistrationKeepsHTTPSCallback() async throws {
+        let config = try await discoverManualClient(at: serverURL.absoluteString)
+        #expect(config.clientID == nil)
+        #expect(config.callback.redirectURI == "https://auth.eigin.ai/callback/")
+        let manual = config.withClientCredentials(clientID: "manual", clientSecret: nil)
+        #expect(manual.callback.redirectURI == config.callback.redirectURI)
+        #expect(manual.callback.callbackScheme == "eigin")
     }
 
     @Test func openServerSkipsDiscovery() async throws {
@@ -277,7 +316,7 @@ struct MCPOAuthServiceTests {
         #expect(config == nil)
     }
 
-    @Test func discoveryRegistersWithRequestedScopesAndDottedRedirect() async throws {
+    @Test func discoveryRegistersWithRequestedScopesAndHTTPSRedirect() async throws {
         stubOAuthChain(
             registrationStatus: 201,
             registrationBody: Data(#"{"client_id":"client-123"}"#.utf8)
@@ -294,7 +333,7 @@ struct MCPOAuthServiceTests {
         let json = try #require(
             try JSONSerialization.jsonObject(with: body) as? [String: Any]
         )
-        #expect(json["redirect_uris"] as? [String] == ["ai.eigin://oauth/callback"])
+        #expect(json["redirect_uris"] as? [String] == ["https://auth.eigin.ai/callback/"])
         #expect(json["scope"] as? String == "mcp:tools:read mcp:tools:call")
     }
 

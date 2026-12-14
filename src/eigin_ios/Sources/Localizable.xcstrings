@@ -5813,13 +5813,13 @@
         "da": {
           "stringUnit": {
             "state": "translated",
-            "value": "Den gav os et klient-id og en hemmelighed at spørge med. Din udbyder udsteder dem."
+            "value": "Registrer Eigin som OAuth-klient hos din udbyder med denne redirect-URI:"
           }
         },
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "It gave us a client ID and secret to ask for. Your provider issues these."
+            "value": "Register Eigin as an OAuth client with your provider using this redirect URI:"
           }
         }
       }
