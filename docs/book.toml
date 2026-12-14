@@ -5,7 +5,7 @@ src = "src"
 title = "Eigin Docs"
 
 [output.html]
-default-theme = "coal"
+default-theme = "light"
 preferred-dark-theme = "coal"
 git-repository-url = "https://code.eigin.ai"
 git-repository-icon = "fab-gitlab"
