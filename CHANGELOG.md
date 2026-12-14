@@ -1,3 +1,25 @@
+## [1.1.0] - 2026-12-14
+
+Includes SDK **0.2.0**.
+
+### Features
+
+- Where available, eligible new users can claim starter credits during setup and see when they expire.
+- *(sdk)* Shared OAuth sign-in with PKCE and preparation of tool results for prompt-injection screening. The SDK does not yet detect prompt injection.
+- *(website)* Updated pricing information and examples of proactive assistance.
+
+### Bug Fixes
+
+- Chat now asks before opening a link.
+- Live calls recover more reliably when starting and work better with car audio.
+- You can now sign in to custom MCP servers that require an HTTPS redirect. If you registered your own client, add `https://auth.eigin.ai/callback/` as a redirect URI before signing in again.
+- Removed retired Anthropic models from the model list.
+- *(relay)* Improved security checks for client keys.
+
+### Breaking Changes
+
+- *(sdk)* Rust: update `ChatTurnHost::execute` to accept `completion: ToolCompletion` after `call` and return `BoxFuture<'_, ToolExecution>` instead of `BoxFuture<'_, LocalToolResult>`. Include the screening policy of the tool that ran.
+
 ## [1.0.0] - 2026-12-11
 
 First public App Store release. Includes SDK **0.1.0**.
