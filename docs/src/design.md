@@ -119,7 +119,9 @@ See [Docs releases](./runbooks/docs-deployment.md) for font setup.
 
 `docs/theme/custom.css` maps shared color, spacing, radius, letter-spacing, and
 font-family tokens onto mdBook. Heading sizes and prose line spacing remain
-docs-specific. The Coal theme selects the shared dark color values.
+docs-specific. The docs follow the system appearance unless the browser has a
+saved mdBook theme. Light uses the website’s paper background. Coal selects the
+shared dark colors.
 
 Use mdBook 0.5.3 and mdbook-mermaid 0.17.0 to match CI, including the current-page
 sidebar outline. For a direct mdBook invocation, first run `just generate docs`.
