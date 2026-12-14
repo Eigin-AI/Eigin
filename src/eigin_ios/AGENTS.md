@@ -37,14 +37,14 @@ Two build targets, each hardwired to a relay environment:
 | `Eigin` | `relay.eigin.ai` (production) | `${BUNDLE_ID}` |
 | `EiginDev` | `staging.relay.eigin.ai` (staging) | `${BUNDLE_ID}.dev` |
 
-Both apps can be installed on the same device simultaneously. The relay URL comes from `config/app.toml` (committed, non-secret); the relay key comes from `.env`. Both are per-environment, resolved by `tools config export ios` and reaching `project.yml` as `_STAGING` / `_PRODUCTION` suffixed variables. Build with `just build ios` (staging by default) or `just build ios production`.
+Both apps can be installed on the same device simultaneously. The relay URL comes from `config/app.toml` (committed, non-secret); the relay key comes from `.env`. Both are per-environment, resolved by `just config export ios` and reaching `project.yml` as `_STAGING` / `_PRODUCTION` suffixed variables. Build with `just build ios` (staging by default) or `just build ios --env production`.
 
 ## Project generation
 
 The Xcode project is generated from `project.yml` — never edit `.xcodeproj` directly. To add files, dependencies, or build settings, edit `project.yml` then regenerate:
 
 ```
-just generate   # regenerate project
+just generate ios   # regenerate project
 ```
 
 ## Development principles
@@ -75,6 +75,6 @@ See the [iOS overview](../../docs/src/ios/README.md#build) for simulator and tes
 
 ## App Store screenshots
 
-Generated with `just release ios staging screenshots`. Scenes are view-only
+Generated with `just generate ios screenshots`. Scenes are view-only
 data under `Sources/App/Debug/Screenshots/` (dev target only) and never touch
 the live chat. See [`docs/src/ios/screenshots.md`](../../docs/src/ios/screenshots.md).

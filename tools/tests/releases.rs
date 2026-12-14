@@ -1,113 +1,156 @@
-//! Exercise just release dispatch without signing, cloud access or uploads.
-use std::{fs, os::unix::fs::PermissionsExt, process::Command};
+//! Exercise Just publishing and capture with fake tools and no credentials.
+#![cfg(unix)]
+
+use std::{
+    fs,
+    os::unix::fs::PermissionsExt,
+    process::{Command, Output},
+};
 use tempfile::TempDir;
 
-fn release(args: &[&str]) -> (std::process::Output, String) {
-    release_with_failure(args, false)
-}
-
-fn release_with_failure(args: &[&str], fail_check: bool) -> (std::process::Output, String) {
-    let dir = TempDir::new().unwrap();
-    fs::write(dir.path().join("justfile"), include_str!("../../justfile")).unwrap();
-    let bin = dir.path().join("bin");
-    fs::create_dir(&bin).unwrap();
-    let cargo = bin.join("cargo");
-    fs::write(
-        &cargo,
-        r#"#!/bin/sh
+const FAKE: &str = r#"#!/bin/sh
 set -eu
-printf '%s\n' "$*" >> "$RELEASE_TEST_LOG"
-case "$*" in
-  *"version check") [ "${FAIL_VERSION_CHECK:-0}" = 0 ] ;;
-  *"config export ios") printf 'export DEVELOPMENT_TEAM=test-team\n' ;;
-  *"config export tf-vars production") printf 'export WEBSITE_TEST_CONFIG=production\n' ;;
-  *"website release") [ "${WEBSITE_TEST_CONFIG:-}" = production ] ;;
+case "${0##*/}" in
+  bundle)
+    [ . -ef "$IOS_DIR" ]
+    printf 'bundle' >> "$TRACE"
+    printf '\t%s' "$@" >> "$TRACE"
+    printf '\n' >> "$TRACE"
+    exit 0 ;;
+  cargo)
+    [ "$1" = run ]
+    while [ "$1" != -- ]; do shift; done
+    shift ;;
+  *) echo "unexpected: $0 $*" >> "$TRACE"; exit 1 ;;
 esac
-"#,
-    )
-    .unwrap();
-    fs::set_permissions(&cargo, fs::Permissions::from_mode(0o755)).unwrap();
-    let log = dir.path().join("commands.log");
+if [ "$1" = exec ]; then
+    echo exec >> "$TRACE"
+    [ "${DEVELOPMENT_TEAM:-}" = test-team ]
+    while [ "$1" != -- ]; do shift; done
+    shift
+    exec "$@"
+fi
+printf '%s\n' "$*" >> "$TRACE"
+case "$*" in
+  'version check') [ "$FAIL_CHECK" = no ] ;;
+  'config export ios') echo "export DEVELOPMENT_TEAM=$TEAM" ;;
+  'config export tf-vars --env production')
+    echo 'export WEBSITE_TEST_CONFIG=production' ;;
+  'website release') [ "${WEBSITE_TEST_CONFIG:-}" = production ] ;;
+esac
+"#;
+
+fn invoke(args: &[&str], fail_check: bool) -> (Output, String) {
+    let dir = TempDir::new().unwrap();
+    let root = dir.path();
+    fs::write(root.join("justfile"), include_str!("../../justfile")).unwrap();
+    let ios = root.join("src/eigin_ios");
+    fs::create_dir_all(&ios).unwrap();
+    for name in ["cargo", "bundle", "fastlane", "terraform", "aws", "npm"] {
+        let path = root.join(name);
+        fs::write(&path, FAKE).unwrap();
+        fs::set_permissions(path, fs::Permissions::from_mode(0o755)).unwrap();
+    }
+    let trace = root.join("trace");
+    let team = if args[0] == "release" {
+        "test-team"
+    } else {
+        ""
+    };
     let output = Command::new("just")
-        .current_dir(dir.path())
-        .arg("release")
+        .current_dir(root)
         .args(args)
+        .env_clear()
+        .env("HOME", root)
         .env(
             "PATH",
-            format!("{}:{}", bin.display(), std::env::var("PATH").unwrap()),
+            format!("{}:{}", root.display(), std::env::var("PATH").unwrap()),
         )
-        .env("RELEASE_TEST_LOG", &log)
-        .env("FAIL_VERSION_CHECK", if fail_check { "1" } else { "0" })
+        .env("TRACE", &trace)
+        .env("IOS_DIR", ios)
+        .env("TEAM", team)
+        .env("FAIL_CHECK", if fail_check { "yes" } else { "no" })
         .output()
-        .expect("just must be installed for release dispatch tests");
-    (output, fs::read_to_string(log).unwrap_or_default())
+        .expect("just must be installed for dispatch tests");
+    (output, fs::read_to_string(trace).unwrap_or_default())
+}
+
+fn successful(args: &[&str]) -> String {
+    let (output, trace) = invoke(args, false);
+    assert!(output.status.success(), "{args:?}: {output:?}\n{trace}");
+    trace
 }
 
 #[test]
-fn website_release_bypasses_ios_generation_and_signing() {
-    for args in [vec!["website"], vec!["website", "production"]] {
-        let (output, log) = release(&args);
-        assert!(
-            output.status.success(),
-            "{}",
-            String::from_utf8_lossy(&output.stderr)
-        );
-        assert!(log.contains("config export tf-vars production"));
-        assert!(log.contains("website release"));
-        assert!(!log.contains("generate"));
-        assert!(!log.contains("version check"));
-        assert!(!log.contains("config export ios"));
-        assert!(!log.contains("fastlane"));
-    }
+fn website_release_uses_only_production_config_and_publishing() {
+    let trace = successful(&["release", "website", "--env", "production"]);
+    assert_eq!(
+        trace,
+        "config export tf-vars --env production\nwebsite release\n"
+    );
 }
 
 #[test]
-fn website_release_rejects_staging_and_ios_tracks_before_any_commands() {
+fn invalid_release_requests_start_no_work() {
     for args in [
-        vec!["website", "staging"],
-        vec!["website", "production", "beta"],
+        vec!["release"],
+        vec!["release", "website"],
+        vec!["release", "website", "production"],
+        vec!["release", "website", "--env", "staging"],
+        vec!["release", "website", "metadata", "--env", "production"],
+        vec!["release", "contributor", "--env", "production"],
+        vec!["release", "ios", "--env", "staging"],
+        vec!["release", "ios", "testflight"],
+        vec!["release", "ios", "production", "metadata"],
+        vec!["release", "ios", "beta", "--env", "staging"],
+        vec!["release", "ios", "sync-screenshots", "--env", "production"],
+        vec!["release", "ios", "iap", "--env", "preview"],
+        vec!["release", "ios", "iap", "--env", "production", "extra"],
     ] {
-        let (output, log) = release(&args);
-        assert!(!output.status.success());
-        assert!(log.is_empty());
+        let (output, trace) = invoke(&args, false);
+        assert!(!output.status.success(), "{args:?}");
+        assert!(trace.is_empty(), "{args:?}: {trace}");
     }
 }
 
+// Generation may load the simulator build settings before invoking the generator.
+fn from_generation(trace: &str) -> &str {
+    trace
+        .strip_prefix("check-prerequisites ios\nconfig export ios\n")
+        .unwrap()
+}
+
 #[test]
-fn ios_release_keeps_staging_beta_defaults_and_explicit_tracks() {
-    for (args, environment, lane) in [
-        (vec![], "staging", "beta"),
-        (
-            vec!["ios", "production", "metadata"],
-            "production",
-            "sync_metadata",
-        ),
+fn ios_releases_verify_versions_then_run_only_the_requested_lane() {
+    for (track, env, lane) in [
+        ("testflight", "staging", "beta"),
+        ("metadata", "production", "sync_metadata"),
+        ("iap", "staging", "sync_iap"),
+        ("screenshots", "production", "sync_screenshots"),
     ] {
-        let (output, log) = release(&args);
-        assert!(
-            output.status.success(),
-            "{}",
-            String::from_utf8_lossy(&output.stderr)
+        let trace = successful(&["release", "ios", track, "--env", env]);
+        assert_eq!(
+            from_generation(&trace),
+            format!(
+                "generate ios\nversion check\nconfig export ios\nexec\n\
+                 bundle\texec\tfastlane\tios\t{lane}\tenv:{env}\n"
+            )
         );
-        assert!(log.find("generate all").unwrap() < log.find("version check").unwrap());
-        assert!(log.contains("config export ios"));
-        assert!(log.contains(&format!("sh {lane} {environment}")));
-        assert!(!log.contains("website release"));
     }
 }
 
 #[test]
 fn ios_release_stops_on_version_drift() {
-    let (output, log) = release_with_failure(&[], true);
+    let (output, trace) = invoke(&["release", "ios", "testflight", "--env", "staging"], true);
     assert!(!output.status.success());
-    assert!(log.contains("version check"));
-    assert!(log.contains("generate all"));
-    assert!(!log.contains("fastlane"));
+    assert_eq!(from_generation(&trace), "generate ios\nversion check\n");
 }
 
 #[test]
-fn contributor_is_not_a_release_target() {
-    let (output, log) = release(&["contributor"]);
-    assert!(!output.status.success());
-    assert!(log.is_empty());
+fn screenshot_capture_runs_only_the_local_staging_lane() {
+    let trace = successful(&["generate", "ios", "screenshots"]);
+    assert_eq!(
+        from_generation(&trace),
+        "generate ios\nbundle\texec\tfastlane\tios\tscreenshots\tenv:staging\n"
+    );
 }

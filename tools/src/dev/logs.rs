@@ -11,7 +11,7 @@ impl Since {
 
     /// Whether a bare argument is a window, used to tell `2h` from a device name.
     pub fn looks_like(value: &str) -> bool {
-        is_date(value) || duration_seconds(value).is_some()
+        (value.len() == 10 && is_date(value)) || duration_seconds(value).is_some()
     }
 
     pub fn parse(value: &str) -> Result<Since> {
@@ -52,7 +52,10 @@ fn is_date(value: &str) -> bool {
 }
 
 fn duration_seconds(value: &str) -> Option<i64> {
-    let (digits, unit) = value.split_at(value.len().checked_sub(1)?);
+    let (digits, unit) = value.split_at_checked(value.len().checked_sub(1)?)?;
+    if !digits.bytes().all(|digit| digit.is_ascii_digit()) {
+        return None;
+    }
     let count: i64 = digits.parse().ok()?;
     let multiplier = match unit {
         "s" => 1,
@@ -61,7 +64,7 @@ fn duration_seconds(value: &str) -> Option<i64> {
         "d" => 86400,
         _ => return None,
     };
-    Some(count * multiplier)
+    count.checked_mul(multiplier)
 }
 
 /// Keep the lines at or after `cutoff`.
@@ -190,7 +193,16 @@ mod tests {
 
     #[test]
     fn rejects_things_that_are_not_windows() {
-        for value in ["1234", "banana", "staging", "10", "2026-99"] {
+        for value in [
+            "1234",
+            "banana",
+            "staging",
+            "10",
+            "2026-99",
+            "phone 📱",
+            "2026-01-01oops",
+            "9223372036854775807d",
+        ] {
             assert!(!Since::looks_like(value), "{value} should not parse");
             assert!(Since::parse(value).is_err());
         }

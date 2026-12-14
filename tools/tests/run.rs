@@ -1,15 +1,27 @@
 #![cfg(unix)]
 
-use std::{fs, os::unix::fs::PermissionsExt, path::Path, process::Command};
+use std::{fs, os::unix::fs::PermissionsExt, process::Command};
 use tempfile::TempDir;
 
 #[test]
 fn just_run_cli_forwards_flags_and_preserves_argument_boundaries() {
     let dir = TempDir::new().unwrap();
-    let cargo = dir.path().join("cargo");
-    fs::write(&cargo, "#!/bin/sh\nprintf '<%s>\\n' \"$@\"\n").unwrap();
-    fs::set_permissions(&cargo, fs::Permissions::from_mode(0o755)).unwrap();
-    let root = Path::new(env!("CARGO_MANIFEST_DIR")).parent().unwrap();
+    let root = dir.path();
+    fs::write(root.join("justfile"), include_str!("../../justfile")).unwrap();
+    let cargo = r#"#!/bin/sh
+set -eu
+if [ "$1" = run ]; then
+    while [ "$1" != -- ]; do shift; done
+    shift
+    exec "$TOOLS" "$@"
+fi
+printf '<%s>\n' "$@"
+"#;
+    for (name, script) in [("git", "#!/bin/sh\npwd\n"), ("cargo", cargo)] {
+        let path = root.join(name);
+        fs::write(&path, script).unwrap();
+        fs::set_permissions(path, fs::Permissions::from_mode(0o755)).unwrap();
+    }
     for args in [
         vec![
             "inference",
@@ -33,21 +45,14 @@ fn just_run_cli_forwards_flags_and_preserves_argument_boundaries() {
     ] {
         let output = Command::new("just")
             .current_dir(root)
+            .env_clear()
+            .env("HOME", root)
             .env(
                 "PATH",
-                format!(
-                    "{}:{}",
-                    dir.path().display(),
-                    std::env::var("PATH").unwrap()
-                ),
+                format!("{}:{}", root.display(), std::env::var("PATH").unwrap()),
             )
-            .args([
-                "--set",
-                "tools",
-                env!("CARGO_BIN_EXE_eigin-tools"),
-                "run",
-                "cli",
-            ])
+            .env("TOOLS", env!("CARGO_BIN_EXE_eigin-tools"))
+            .args(["run", "cli"])
             .args(&args)
             .output()
             .unwrap();

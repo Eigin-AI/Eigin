@@ -31,7 +31,7 @@ The `design/` folder is the single source of truth for content generated into th
 
 ## Code generation
 
-`just generate [all|ios|web]` selects the generation target; the default is `all`. It reads everything under `design/` and writes typed accessors into the selected apps' generated sources, so tokens, prompts, and knowledge are used through the type system rather than by raw string or path. Generated files are git-ignored, so machine-local font choices stay out of source control.
+`just generate` defaults to `all`. Select a product with `just generate ios`, `just generate gallery` or `just generate website`, for example. It reads everything under `design/` and writes typed accessors into the selected apps' generated sources, so tokens, prompts, and knowledge are used through the type system rather than by raw string or path. Generated files are git-ignored, so machine-local font choices stay out of source control.
 
 For the web, generation emits CSS custom properties (`tokens.css`, `typography.css`), the font files, and typed companions: `tokens.ts` (token values for styles that need them in TypeScript) and `icons.ts` (every icon as an SVG string).
 
@@ -52,14 +52,17 @@ Use Node.js **22.17 or newer** and npm **10 or newer**. Run installation from th
 
 ```sh
 npm ci
-just generate web           # tokens, fonts, icons and typography for both consumers
-just run web gallery        # gallery on localhost:5173; default for `just run web`
-just run web site           # website on localhost:5174
-just build web              # build both workspaces
-just test web               # check and build both; includes the gallery class-reference check
+just generate gallery       # shared tokens, fonts, icons and typography
+just generate website       # website prerequisites
+just run gallery            # localhost:5173
+just run website            # localhost:5174
+just build gallery
+just build website
+just test gallery           # checks, build and class-reference check
+just test website           # checks and static build
 ```
 
-The servers have separate lifecycles: `just stop web site`, `just stop web gallery`, `just logs web site`, and `just logs web gallery`. Logs are written under `logs/`.
+The servers have separate lifecycles: `just stop website`, `just stop gallery`, `just logs website`, and `just logs gallery`. Logs are written under `logs/`.
 
 ### Browser tests
 
@@ -67,7 +70,7 @@ Install the browser engines once, then run the suites from the repository root:
 
 ```sh
 npx playwright install chromium webkit   # add --with-deps on Linux
-just test website                       # check, static build and website browser tests
+just test website e2e                    # website browser tests
 npm run test:e2e --workspace @eigin/ui    # gallery browser tests
 ```
 
@@ -86,9 +89,9 @@ The Showcase section composes marketing shots: a gallery screen on a device, ove
 Export with the Export JPEG or PNG buttons while the gallery runs, or headlessly:
 
   ```
-  just showcase              # every registered shot
-  just showcase hero         # just the ones named
-  just showcase --png        # PNG instead of JPEG
+  just generate gallery showcase          # every registered shot
+  just generate gallery showcase hero     # selected shot IDs
+  just generate gallery showcase --png    # PNG instead of JPEG
   ```
 
   Shots render at 2× to `design/assets/showcase/<platform>/<id>.jpg`. Commit the JPEGs — they are the assets we present. PNGs are for one-off use and stay out of the repo.
@@ -101,7 +104,7 @@ Export with the Export JPEG or PNG buttons while the gallery runs, or headlessly
   ```
 
 - **Hero** puts any gallery screen on the phone. **Chat builder** puts a conversation you write there instead.
-- **Keep** a shot by adding it to `design/web/src/gallery/showcase/shots.ts`. **Add a layout** as a component in `showcase/layouts/`.
+- **Keep** a shot by adding it to `design/web/src/gallery/showcase/entries.ts`. **Add a layout** as a component in `showcase/layouts/`.
 - Render mode (`?render&t=<seconds>`) draws one shot alone and holds every animation at time `t` — step `t` for the frames of a video later.
 
 Screen copy must stay fictional, as the [App Store rules](./compliance/app-store.md) require.
@@ -110,7 +113,7 @@ Screen copy must stay fictional, as the [App Store rules](./compliance/app-store
 
 ## Docs theme
 
-`just docs build` and `just docs serve` generate `docs/theme/tokens.css` from
+`just build docs` and `just run docs` generate `docs/theme/tokens.css` from
 `design/tokens.json` using the same CSS renderer as the web hosts. The generator
 also bundles verified fonts from `design/assets/fonts/` into the docs assets.
 CI obtains these files from GitLab Secure Files before running the same generator.

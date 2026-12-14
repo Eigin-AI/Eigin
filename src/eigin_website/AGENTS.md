@@ -8,12 +8,13 @@ Requires Node >=22.17 and npm >=10. Run from the repository root:
 
 ```sh
 npm ci
-just run web site          # localhost:5174
-just stop web site
-just logs web site --follow
-just build web
+just run website          # localhost:5174
+just stop website
+just logs website --follow
+just build website
 npx playwright install chromium webkit
-just test website         # checks, static build, browser tests
+just test website         # checks and static build
+just test website e2e     # browser tests
 ```
 
 Tests use port 5274; override with `WEBSITE_TEST_PORT`. Check English/Danish and mobile/desktop layouts. Test actual Safari for browser-chrome behavior.
@@ -23,7 +24,7 @@ Tests use port 5274; override with `WEBSITE_TEST_PORT`. Check English/Danish and
 - Copy and roadmap data: `src/lib/content/`. Preserve published legal text; label planned features clearly.
 - Website components/styles: `src/lib/components/` and `src/lib/styles/`.
 - Routes: `src/routes/`; static output: `build/`.
-- Use shared design tokens/components. Run `just generate web` after token changes.
+- Use shared design tokens/components. Run `just generate website` after token changes.
 - Keep the fixed section palettes, serif Light (300) copy, motion pause controls and reduced-motion support.
 - Use `LinkButton` for navigation and `Button` for actions. Locale switching preserves the current page.
 
@@ -35,4 +36,4 @@ Regenerate committed favicon/social assets with `cargo run --manifest-path tools
 
 ## Publishing
 
-Authorized operators use `just release website`. It reads shared production state without applying Terraform. See the [release runbook](../../docs/src/runbooks/website-deployment.md) and [hosting module](../../infra/scaleway/modules/website/README.md).
+Authorized operators use `just release website --env production`. It reads shared production state without applying Terraform. See the [release runbook](../../docs/src/runbooks/website-deployment.md) and [hosting module](../../infra/scaleway/modules/website/README.md).

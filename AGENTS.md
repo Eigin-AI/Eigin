@@ -22,11 +22,11 @@ See the platform-specific AGENTS file for environment setup:
 ```
 just ci         # Run relevant MR checks locally, or use `just ci --plan` to preview them
 just build      # Build all targets
-just test       # Run all tests
+just test       # Run standard suites; Postgres and website E2E are opt-in
 just format     # Format all code
 ```
 
-Run `just --list` to see all available commands.
+Run `just --list` for commands. See the [CLI guide](docs/src/contributing/build-from-source.md#command-guide) for targets, variants and defaults.
 
 ## GitLab
 

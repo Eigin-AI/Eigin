@@ -66,7 +66,7 @@ pub fn render(r: &Resolved) -> Rendered {
     // Exported even when empty, deliberately: xcodegen substitutes `${VAR}` from
     // the environment, and leaves the literal `${DEVELOPMENT_TEAM}` in the
     // generated project when the variable is absent. Empty resolves correctly.
-    // `just release` asserts a real value before signing.
+    // `just release ios` asserts a real value before signing.
     let team = r.secrets.get("DEVELOPMENT_TEAM").unwrap_or_else(|| {
         warnings.push(
             "DEVELOPMENT_TEAM not set — simulator builds work, device builds and releases won't"

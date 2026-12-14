@@ -20,8 +20,8 @@ Use the existing [remote-state configuration](../../../../docs/src/runbooks/terr
 ## Infrastructure
 
 ```sh
-just infra plan production
-just infra deploy production
+just infra plan --env production
+just infra deploy --env production
 ```
 
 These commands manage the whole root, including relay. Review the full plan. The root requires Scaleway provider 2.73 or newer within 2.x; review any lockfile upgrade. See [current Edge Services pricing](https://www.scaleway.com/en/pricing/network/) for subscription and traffic charges.
@@ -32,7 +32,7 @@ The project, bucket and pipeline have destruction protection. Review resource/mo
 
 ## Publishing and credentials
 
-Use `just release website`; see the [release runbook](../../../../docs/src/runbooks/website-deployment.md) for verification and recovery.
+Use `just release website --env production`; see the [release runbook](../../../../docs/src/runbooks/website-deployment.md) for verification and recovery.
 
 - Publishing reads named production outputs and uploads with a project-scoped `ObjectStorageFullAccess` key.
 - Keys stay in memory and replace inherited AWS credentials for uploads. Keep unrelated storage out of the website project.

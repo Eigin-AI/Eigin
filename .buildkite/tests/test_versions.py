@@ -28,9 +28,24 @@ class VersionsTests(unittest.TestCase):
         with patch.object(versions, "install_node"), patch.object(versions, "install_just"), \
                 patch.object(versions, "run") as run, contextlib.redirect_stdout(output):
             versions.main()
-        self.assertIn("check", run.call_args_list[0].args)
-        self.assertEqual([c.args[-1] for c in run.call_args_list[1:]], ["--no-fund", "--check", "sdk::notices::tests", "version", "releases"])
-        self.assertEqual(output.getvalue().count("Duration:"), 8)
+        tools = ("cargo", "run", "--locked", "--manifest-path", "tools/Cargo.toml", "--")
+        self.assertEqual(run.call_args_list[0].args, (*tools, "version", "check"))
+        self.assertEqual(run.call_args_list[1].args[:2], ("npm", "ci"))
+        self.assertEqual(run.call_args_list[2].args, (*tools, "sdk-notices", "--check"))
+        self.assertEqual([c.args[-1] for c in run.call_args_list[3:]], ["sdk::notices::tests", "version", "releases", "just_cli", "run"])
+        self.assertEqual(output.getvalue().count("Duration:"), 10)
+
+    def test_installed_just_must_match_ci_pin(self):
+        with tempfile.TemporaryDirectory() as directory, patch.dict(os.environ, PATH=""), \
+                patch.object(versions, "download"), patch.object(versions, "extract"):
+            executable = Path(directory) / "just"
+            executable.write_text('#!/bin/sh\n[ "$1" = --version ] && echo "just $VERSION"\n')
+            executable.chmod(0o755)
+            os.environ["VERSION"] = "1.59.0"
+            versions.install_just(directory)
+            os.environ["VERSION"] = "1.51.0"
+            with self.assertRaisesRegex(RuntimeError, "found just 1.51.0"):
+                versions.install_just(directory)
 
     def test_failed_command_stops_tests(self):
         with patch.object(versions, "install_node"), patch.object(versions, "install_just"), \

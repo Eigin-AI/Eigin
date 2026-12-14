@@ -7,7 +7,7 @@ grants signed with the old key, so re-issue any that must keep working.
 
 ```sh
 export ENV=staging
-eval "$(cargo run -q --manifest-path tools/Cargo.toml -- config export tf-vars $ENV)"
+vars="$(just config export tf-vars --env "$ENV")" && eval "$vars"
 cd infra/scaleway && terraform workspace select $ENV
 ```
 
@@ -25,5 +25,5 @@ working.
 Re-sign any grants that must keep working with the new key:
 
 ```sh
-just grant sign
+just grant sign --env "$ENV"
 ```

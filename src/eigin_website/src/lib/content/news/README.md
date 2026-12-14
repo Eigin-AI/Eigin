@@ -23,8 +23,8 @@ Continue with ordinary Markdown.
 
 Images, HTML video, and imported Svelte components can live alongside the post. Give images alt text and videos captions. Keep the article readable without JavaScript.
 
-- Preview: `just run web site`, then open `http://localhost:5174/en/news/`.
-- Check: `just test website`.
+- Preview: `just run website`, then open `http://localhost:5174/en/news/`.
+- Check: `just test website` and `just test website e2e`.
 - Publish: follow the [website release guide](../../../../../../docs/src/runbooks/website-deployment.md).
 
 Share `/news/<slug>/` to let the visitor’s browser language choose Danish or English.

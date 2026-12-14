@@ -44,7 +44,7 @@ This directory preserves legacy deck URLs. Add new shared icons to the design sy
 1. Select an SVG from https://icon-sets.iconify.design/mingcute/.
 2. Save the approved SVG under `design/assets/icons/functional/` with a descriptive name.
 3. Retain the MingCute attribution in `LICENSES/vendored-assets.md` and its Apache-2.0 licence.
-4. Run `just generate web`, then build and test the website.
+4. Run `just generate website`, then build and test the website.
 5. Review and deploy. The generated website/slide registry and `/present/guide/icons/` catalogue update together.
 
 Only add icons that are actually needed. Existing URLs in this folder remain supported.

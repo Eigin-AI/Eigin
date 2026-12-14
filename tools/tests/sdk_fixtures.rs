@@ -57,8 +57,13 @@ fn browser_fixture_check_does_not_invoke_native_compilers() {
 }
 
 #[test]
-fn sdk_web_generation_restores_missing_npm_tooling() {
+fn sdk_web_generation_requires_explicit_npm_setup() {
     let directory = version_support::fixture();
+    version_support::put(
+        directory.path(),
+        "design/prompts/example.jinja",
+        "Hello {{ name }}",
+    );
     fs::write(directory.path().join("LICENSE"), "SDK license text").unwrap();
     let root = directory.path();
     let bin = root.join("bin");
@@ -86,7 +91,7 @@ touch "$TEST_ROOT/node_modules/.bin/vite"
 "#,
     );
     let log = root.join("commands.log");
-    for _ in 0..2 {
+    for installed in [false, true] {
         let output =
             wasm_toolchain::clear_overrides(&mut Command::new(env!("CARGO_BIN_EXE_eigin-tools")))
                 .args(["generate", "sdk", "web"])
@@ -101,6 +106,21 @@ touch "$TEST_ROOT/node_modules/.bin/vite"
                 .env("UBRN_WASM_BINDGEN", bin.join("wasm-bindgen"))
                 .output()
                 .unwrap();
+        if !installed {
+            assert!(!output.status.success());
+            assert!(String::from_utf8_lossy(&output.stderr).contains("npm ci"));
+            assert!(!log.exists());
+            assert!(
+                Command::new(bin.join("npm"))
+                    .arg("ci")
+                    .env("TEST_ROOT", root)
+                    .env("TEST_LOG", &log)
+                    .status()
+                    .unwrap()
+                    .success()
+            );
+            continue;
+        }
         assert!(
             output.status.success(),
             "{}",

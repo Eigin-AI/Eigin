@@ -75,8 +75,9 @@ planned capability is already available.
 From the repository root:
 
 ```sh
-just run web site
+just run website
 just test website
+just test website e2e
 ```
 
 Review `/en/roadmap/` and `/da/roadmap/`. Changes appear through the dev server;

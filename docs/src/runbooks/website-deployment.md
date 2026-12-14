@@ -7,7 +7,7 @@ See the [website module](https://code.eigin.ai/dev/eigin/-/blob/main/infra/scale
 
 ```sh
 npm ci
-just release website
+just release website --env production
 ```
 
 1. Check the printed destination and confirm the upload.
@@ -26,7 +26,7 @@ WEBSITE_URL=https://www.eigin.ai cargo run --manifest-path tools/Cargo.toml -- w
 
 - Failed checks produce no successful release receipt. For HTML mismatches, check routing and CDN freshness before retrying.
 - Serialize releases: uploads are non-atomic and a failed upload can leave mixed content.
-- To roll back content, use a worktree at the known-good source revision and run `just release website`. The command rebuilds source; it does not restore an archive.
+- To roll back content, use a worktree at the known-good source revision and run `just release website --env production`. The command rebuilds source; it does not restore an archive.
 - Old assets and removed pages remain in storage. Delete retired paths only through reviewed maintenance.
 
 ## Metrics
@@ -37,6 +37,6 @@ Counts include assets and bots; they do not represent visits or unique visitors.
 ## News and discovery
 
 - Add approved English/Danish posts under `src/eigin_website/src/lib/content/news/posts/`. See the [authoring guide](../../../src/eigin_website/src/lib/content/news/README.md).
-- Run `just test website` before release. It checks types, builds the site, and runs browser tests.
+- Run `just test website` for type checks and the static build, then `just test website e2e` for browser tests before release.
 - Published posts automatically update News navigation, localized RSS feeds, language-free entry pages, and `/sitemap.xml`.
 - `/robots.txt` advertises the sitemap. Keep the curated `/llms.txt` product links current when public pages change.

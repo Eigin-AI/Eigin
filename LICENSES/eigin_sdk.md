@@ -6,8 +6,8 @@
 
 ```sh
 npm ci
-just sdk-notices
-just sdk-notices --check
+just generate sdk notices
+just generate sdk notices --check
 ```
 
 Regenerate after changing SDK, CLI or browser runtime dependencies. Commit all generated copies. SDK artifact generation also regenerates notices. `--check` fails on missing texts, missing installed npm packages, or stale output.

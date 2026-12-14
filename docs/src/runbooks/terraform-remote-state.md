@@ -57,7 +57,7 @@ backend; access still needs the `TFSTATE_*` key.
 ## 4. Migrate state to the bucket
 
 ```sh
-just infra migrate
+just infra migrate --env staging
 ```
 
 Terraform copies every workspace's local state into the bucket (it migrates all
@@ -67,12 +67,12 @@ so this is safe to re-run.
 ## 5. Verify, then remove local state
 
 Check each workspace reads cleanly from the bucket before deleting anything.
-`just infra plan` selects the workspace, loads credentials, and should report no
+`just infra plan --env <env>` selects the workspace, loads credentials, and should report no
 changes — a clean plan means the remote state matches:
 
 ```sh
-just infra plan staging
-just infra plan production
+just infra plan --env staging
+just infra plan --env production
 ```
 
 Once both workspaces are good, delete the local state so it can't drift or leak:

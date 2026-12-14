@@ -4,12 +4,12 @@ Screenshots for the Apple App Store are generated and prepared with fastlane.
 One command rebuilds all six:
 
 ```
-just release ios staging screenshots
+just generate ios screenshots
 ```
 
 They land in `src/eigin_ios/fastlane/screenshots/en-US/`, sized for the
 6.9-inch iPhone (1320 × 2868), in listing order. The PNGs are not committed.
-Upload with `just release ios production sync-screenshots`.
+Upload with `just release ios screenshots --env production`.
 
 ## How a scene is staged
 
@@ -67,7 +67,7 @@ fits in about three lines. Line wrapping decides — check the capture.
 4. Add a test to `EiginUITests/ScreenshotsUITests.swift`. Its `index:` sets
    both the filename and the App Store listing order, so renumber the others
    to keep the sequence contiguous.
-5. New files need `just generate` for xcodegen to pick them up. Then run the
+5. New files need `just generate ios` for xcodegen to pick them up. Then run the
    lane and eyeball the output — the copy rules above are what to check for.
 
 ## Secondary-screen review

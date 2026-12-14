@@ -158,7 +158,7 @@ pub fn device_logs(
     if follow {
         bail!(
             "Physical devices support snapshots only, no live stream.\n\
-             Use: just logs ios device [name] [env] [window] — or `just logs ios simulator --follow`"
+             Use: just logs ios device [name] [--env staging|production] [window] — or `just logs ios simulator --follow`"
         );
     }
     let device = device::resolve(name, false, root)?;

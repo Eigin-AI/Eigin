@@ -143,7 +143,8 @@ class RunnerTests(unittest.TestCase):
                         self.assertEqual(os.environ["IOS_TEST_DERIVED_DATA"], str(Path(temp) / "cache/DerivedData"))
                         self.assertFalse(Path(os.environ["IOS_TEST_RESULT_BUNDLE"]).is_relative_to(Path(temp) / "cache"))
                         reports.assert_called_once()
-                        cleanup.assert_called_once_with(["xcrun", "simctl", "delete", "device-id"], check=False)
+                        cleanup.assert_any_call(("npm", "ci", "--ignore-scripts", "--no-audit", "--no-fund"), cwd=Path(temp), check=True)
+                        cleanup.assert_called_with(["xcrun", "simctl", "delete", "device-id"], check=False)
                         self.assertEqual(Path("logs/ios-ci/test.log").read_text(), "test output\n")
                 finally:
                     os.chdir(previous)

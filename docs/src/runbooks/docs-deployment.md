@@ -24,8 +24,10 @@ to project members with Developer access or higher; keep project access restrict
 Requires Rust, mdBook 0.5.3 and mdbook-mermaid 0.17.0.
 
 ```sh
-just docs build
-just docs serve
+just build docs
+just run docs     # start the preview in the background
+just logs docs    # inspect server output
+just stop docs    # stop after previewing
 ```
 
 - Generation verifies every font before copying it to the ignored `docs/src/fonts/` directory.

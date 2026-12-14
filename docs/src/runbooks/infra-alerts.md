@@ -27,11 +27,11 @@ canary; ignore unless you didn't deploy.
 Edit the YAML, then:
 
 ```sh
-just infra plan staging    # review the diff
-just infra deploy staging  # then production
+just infra plan --env staging    # review the diff
+just infra deploy --env staging  # then production
 ```
 
-First time only, install the Loki/Mimir providers: `just infra init staging`.
+First time only, install the Loki/Mimir providers: `just infra init --env staging`.
 
 ## Verify
 

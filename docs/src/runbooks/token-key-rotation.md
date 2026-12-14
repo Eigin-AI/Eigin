@@ -21,7 +21,7 @@ export ENV=staging   # or production
 ## 1. Deploy this feature
 
 ```sh
-just infra deploy $ENV
+just infra deploy --env "$ENV"
 ```
 
 Ships the two-key support and the new Terraform outputs the rest of this relies on. Skip
@@ -30,7 +30,7 @@ if it's already deployed.
 ## 2. Check the starting state
 
 ```sh
-just infra token-key-status $ENV
+just infra token-key-status --env "$ENV"
 ```
 
 Fails if an earlier rotation left wallets on an old key. Resolve that before continuing.
@@ -38,7 +38,7 @@ Fails if an earlier rotation left wallets on an old key. Resolve that before con
 ## 3. Deploy the new key
 
 ```sh
-just infra token-key-replace $ENV
+just infra token-key-replace --env "$ENV"
 ```
 
 It prints the current key and the exact `.env` line to add as the secondary, then stops.
@@ -48,7 +48,7 @@ Add that line, re-run, and it regenerates the primary — leaving the relay on n
 ## 4. Re-encrypt every wallet
 
 ```sh
-just infra token-key-sweep $ENV
+just infra token-key-sweep --env "$ENV"
 ```
 
 Shows a dry-run count, asks for confirmation, re-encrypts every wallet onto the new key,
@@ -65,7 +65,7 @@ until they're resolved.
 ## 5. Drop the old key
 
 ```sh
-just infra token-key-retire $ENV
+just infra token-key-retire --env "$ENV"
 ```
 
 It stops until you remove the secondary line from `.env`, then redeploys. The old key is

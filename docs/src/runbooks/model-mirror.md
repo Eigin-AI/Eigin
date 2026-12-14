@@ -35,7 +35,7 @@ Prepare your shell for the target environment:
 
 ```sh
 export ENV=staging
-eval "$(cargo run -q --manifest-path tools/Cargo.toml -- infra tf-vars $ENV)"
+vars="$(just config export tf-vars --env "$ENV")" && eval "$vars"
 cd infra/scaleway && terraform workspace select $ENV
 BUCKET=$(terraform output -raw assets_bucket)
 AK=$(terraform output -raw assets_write_access_key)
@@ -72,7 +72,7 @@ find /tmp/plapre-pico-coreml -type f -not -path '*/.*' | sed 's#.*/plapre-pico-c
 ## 2. Upload
 
 ```sh
-just assets upload \
+just model upload \
   --id plapre-pico-coreml \
   --source-dir /tmp/plapre-pico-coreml \
   --origin-repo "$REPO" --origin-rev "$COMMIT" \
@@ -90,7 +90,7 @@ Paste the printed block into `src/eigin_relay/config/assets.toml` (replacing the
 old entry for that id) and deploy — the image hash covers `config/**`:
 
 ```sh
-just infra deploy $ENV
+just infra deploy --env "$ENV"
 ```
 
 ## 4. Verify
@@ -121,11 +121,11 @@ stays valid:
 
 ```sh
 export ENV=production
-eval "$(cargo run -q --manifest-path tools/Cargo.toml -- infra tf-vars $ENV)"
-cd infra/scaleway && terraform workspace select $ENV
-# first `just infra deploy production` once, to create the bucket
+vars="$(just config export tf-vars --env "$ENV")" && eval "$vars"
+terraform workspace select "$ENV"
+# first `just infra deploy --env production` once, to create the bucket
 
-just assets upload \
+just model upload \
   --id plapre-pico-coreml --source-dir /tmp/plapre-pico-coreml \
   --version <staging version id> \
   --origin-repo "$REPO" --origin-rev "$COMMIT" \

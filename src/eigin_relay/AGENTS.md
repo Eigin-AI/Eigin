@@ -164,14 +164,14 @@ file so a deploy picks up changes automatically.
 Deployed to Scaleway Serverless Containers via Terraform. From the repo root:
 
 ```
-just infra init              # First-time: terraform init (downloads providers)
-just infra plan              # Preview staging changes
-just infra plan production
-just infra deploy            # Deploy to staging
-just infra deploy production
+just infra init --env staging  # First-time: terraform init (downloads providers)
+just infra plan --env staging
+just infra deploy --env staging
+just infra plan --env production
+just infra deploy --env production
 ```
 
-`ENV` defaults to `staging`. `eigin-tools config export tf-vars <env>` resolves the per-env relay key and Staan key from `.env`. See `infra/scaleway/` for the Terraform configuration.
+Every action except `just infra bootstrap` requires `--env staging` or `--env production`. `just config export tf-vars --env <env>` resolves the per-env relay key and Staan key from `.env`. See `infra/scaleway/` for the Terraform configuration.
 
 ### Custom domain (one-time setup)
 
@@ -185,4 +185,4 @@ After the first deploy:
 2. Wait for the record to propagate: `dig staging.relay.eigin.ai` should return the container domain.
 3. In the Scaleway console, go to the container → **Endpoints** → **Add endpoint** and enter the custom hostname.
 
-Subsequent `just infra deploy` runs do not touch the domain binding.
+Subsequent `just infra deploy --env <env>` runs do not touch the domain binding.

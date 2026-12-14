@@ -10,50 +10,77 @@ tools     := "cargo run --quiet --manifest-path tools/Cargo.toml --"
 
 # --- Cross-cutting ---
 
-[doc('Generate shared SDK runtime notices (pass --check to verify)')]
-sdk-notices *args="":
-    {{ tools }} sdk-notices {{ args }}
+[doc('Manage versions: show | sync | check')]
+[positional-arguments]
+version action *args:
+    @{{ tools }} version "$@"
 
-[doc('Manage product and SDK versions (show | sync | check)')]
-version action="show":
-    {{ tools }} version {{ quote(action) }}
-
-[doc('Regenerate outputs (all | ios | web | docs | sdk [apple|web|all]; default all)')]
-generate target="all" sdk_target="":
+[doc('Generate all | ios [screenshots] | webapp | website | gallery [showcase [ids...] [--png]] | contributor | docs | sdk [apple|web|all|notices [--check]]')]
+[positional-arguments]
+generate *args:
     #!/usr/bin/env bash
     set -euo pipefail
-    if [ {{ quote(target) }} != "web" ] && [ {{ quote(target) }} != "docs" ] && [ {{ quote(target) }} != "sdk" ]; then
-        vars="$({{ tools }} config export ios)"
-        eval "$vars"
-    fi
-    args=({{ quote(target) }})
-    if [ -n {{ quote(sdk_target) }} ]; then args+=({{ quote(sdk_target) }}); fi
-    {{ tools }} generate "${args[@]}"
+    if (( $# == 0 )); then set -- all; fi
+    case "$1" in
+        ios|all)
+            if (( $# > 1 )) && ! [[ $# == 2 && $1 == ios && $2 == screenshots ]]; then
+                echo 'Expected all | ios [screenshots]' >&2; exit 1
+            fi
+            {{ tools }} check-prerequisites "$1"
+            vars="$({{ tools }} config export ios)"
+            eval "$vars"
+            {{ tools }} generate "$1"
+            if (( $# == 2 )); then
+                cd {{ ios_dir }}
+                bundle exec fastlane ios screenshots env:staging
+            fi ;;
+        gallery)
+            shift
+            if (( $# )); then
+                [[ $1 == showcase ]] || { echo 'Expected gallery [showcase [ids...] [--png]]' >&2; exit 1; }
+                shift
+                for id do
+                    [[ $id != -* || $id == --png ]] || { echo 'Expected shot ids or --png' >&2; exit 1; }
+                done
+                [[ -x node_modules/.bin/playwright ]] || { echo 'Run npm ci and npx playwright install chromium' >&2; exit 1; }
+                cd design/web
+                node --experimental-strip-types scripts/showcase/cli.mjs "$@"
+            else
+                {{ tools }} generate gallery
+            fi ;;
+        *) {{ tools }} generate "$@" ;;
+    esac
 
-[doc('Config (init | check | secret <NAME> <env> | export contributors|ios|relay|tf-vars [env])')]
-config *args="check":
-    {{ tools }} config {{ args }}
+[doc('Configure: init [--force] | check | secret NAME --env ENV | export ios|contributors|relay|tf-vars [--env ENV]')]
+[positional-arguments]
+config action *args:
+    @{{ tools }} config "$@"
 
-[doc('Auto-format all code')]
-format:
-    {{ tools }} format
+[doc('Format a product or all products and shared tools')]
+[positional-arguments]
+format *args:
+    @{{ tools }} format "$@"
 
-[doc('Lint all code')]
-lint:
-    {{ tools }} lint
+[doc('Check a product or all products and shared tools')]
+[positional-arguments]
+lint *args:
+    @{{ tools }} lint "$@"
 
 [doc('Run screening evaluation, score saved predictions, or check the corpus')]
-eval target input="":
+[positional-arguments]
+eval target *args:
     #!/usr/bin/env bash
     set -euo pipefail
-    target={{ quote(target) }}
-    input={{ quote(input) }}
+    if (( $# > 2 )); then echo 'Expected screening [--check-corpus | --tool-result | predictions]' >&2; exit 1; fi
+    target=$1 input=${2:-}
     case "$target" in
         screening)
             if [[ "$input" == "--check-corpus" ]]; then
                 python3 -B tools/evals/screening/run.py --check-corpus
             elif [[ "$input" == "--tool-result" ]]; then
                 cargo run --quiet --offline --locked --manifest-path tools/Cargo.toml --example screening-predict -- --tool-result
+            elif [[ "$input" == --* ]]; then
+                echo 'Expected screening [--check-corpus | --tool-result | predictions]' >&2; exit 1
             elif [[ -n "$input" ]]; then
                 python3 -B tools/evals/screening/run.py -- "$input"
             else
@@ -61,27 +88,18 @@ eval target input="":
                     | python3 -B tools/evals/screening/run.py -- -
             fi
             ;;
-        *) echo "Unknown evaluation target: $target" >&2; exit 1 ;;
+        *) echo "Expected screening, got $target" >&2; exit 1 ;;
     esac
 
-[doc('Scan dependencies and the Relay image for vulnerabilities (all | deps | image)')]
-security scope="all":
-    {{ tools }} security {{ scope }}
+[doc('Scan dependencies, Relay image and infrastructure: all | deps | image | config')]
+[positional-arguments]
+security *args:
+    @{{ tools }} security "$@"
 
-[doc('Install git hooks (one-time setup)')]
-hooks:
-    {{ tools }} hooks install
-
-[doc('Build or serve the docs (build | serve)')]
-docs command="build":
-    #!/usr/bin/env bash
-    set -euo pipefail
-    {{ tools }} generate docs
-    case "{{ command }}" in
-        build) cd docs && mdbook build ;;
-        serve) cd docs && mdbook serve ;;
-        *) echo "Unknown docs command: {{ command }}"; exit 1 ;;
-    esac
+[doc('Install managed Git hooks: install')]
+[positional-arguments]
+hooks action *args:
+    @if [ "$#" = 1 ] && [ "$1" = install ]; then {{ tools }} hooks install; else echo 'Expected hooks install' >&2; exit 1; fi
 
 # --- Test ---
 
@@ -95,11 +113,12 @@ _test-ios env="staging" verbose="false" selector="": (generate "ios")
         {{ tools }} test ios "${args[@]}"
         exit $?
     fi
-    scheme=$([ "{{ env }}" = "staging" ] && echo "EiginDev" || echo "Eigin")
+    scheme=$([ {{ quote(env) }} = "staging" ] && echo "EiginDev" || echo "Eigin")
     args=(-project "{{ ios_dir }}/Eigin-iOS.xcodeproj"
         -scheme "$scheme" -destination "$IOS_TEST_DESTINATION"
         -derivedDataPath "${IOS_TEST_DERIVED_DATA:-{{ ios_dir }}/DerivedData}" -skipMacroValidation
         -skip-testing:EiginTests/ProviderIntegrationTests)
+    if [[ -n {{ quote(selector) }} ]]; then args+=("-only-testing:"{{ quote(selector) }}); fi
     if [[ -n ${IOS_TEST_RESULT_BUNDLE:-} ]]; then args+=(-resultBundlePath "$IOS_TEST_RESULT_BUNDLE"); fi
     if [[ -n ${IOS_TEST_PACKAGES:-} ]]; then args+=(-clonedSourcePackagesDirPath "$IOS_TEST_PACKAGES"); fi
     if [[ ${IOS_TEST_AD_HOC_SIGNING:-false} == true ]]; then
@@ -122,55 +141,73 @@ _test-relay verbose="false":
     fi
 
 [arg("verbose", short="v", long="verbose", value="true")]
-[doc('Run tests (target: all | ios | relay | web | website | contributor | sdk | cli, variant: unit | postgres | iOS test selector)')]
-test target="all" variant="unit" env="staging" verbose="false":
+[arg("env", long="env")]
+[positional-arguments]
+[doc('Test all | ios [selector] | relay [postgres] | sdk [rust|apple|web] | cli | website [e2e] | webapp | gallery | contributor [postgres]')]
+test env="" verbose="false" *args:
     #!/usr/bin/env bash
-    set -e
-    if [ {{ quote(target) }} = "ios" ] || [ {{ quote(target) }} = "all" ]; then
-        selector=""
-        if [ {{ quote(target) }} = "ios" ] && [ {{ quote(variant) }} != "unit" ]; then selector={{ quote(variant) }}; fi
-        just _test-ios {{ quote(env) }} {{ quote(verbose) }} "$selector"
+    set -euo pipefail
+    env=$1 verbose=$2; shift 2
+    if (( $# == 0 )); then set -- all; fi
+    if [[ -n $env && $1 != ios && $1 != all ]] || ! [[ ${env:-staging} =~ ^(staging|production)$ ]]; then
+        echo 'Only ios and all accept --env staging|production' >&2; exit 1
     fi
-    if [ "{{ target }}" = "relay" ] || [ "{{ target }}" = "all" ]; then
-        if [ "{{ variant }}" = "postgres" ]; then
-            just _test-relay-postgres
-        else
-            just _test-relay {{ verbose }}
-        fi
-    fi
-    if [ "{{ target }}" = "sdk" ]; then just _test-sdk; fi
-    if [ "{{ target }}" = "all" ]; then
-        just _test-sdk-rust
-        just _test-sdk-apple
-    fi
-    if [ "{{ target }}" = "cli" ] || [ "{{ target }}" = "all" ]; then just _test-cli; fi
-    if [ "{{ target }}" = "website" ]; then just _test-website; fi
-    if [ "{{ target }}" = "contributor" ]; then
-        if [ "{{ variant }}" = "postgres" ]; then
-            just _test-contributor-postgres
-        else
-            npm run test --workspace @eigin/contributors
-            npm run test:content --workspace @eigin/contributors
-        fi
-    fi
-    if [ "{{ target }}" = "web" ] || [ "{{ target }}" = "all" ]; then just _test-web; fi
-
-# Compile both web consumers against freshly generated design assets.
-[private]
-_test-web:
-    {{ tools }} generate web
-    npm run test --workspaces --if-present
-
-[private]
-_test-website:
-    {{ tools }} generate web
-    npm run test --workspace @eigin/website
-    npm run test:e2e --workspace @eigin/website
+    case "$1" in
+        ios)
+            if (( $# > 2 )) || [[ ${2:-} =~ ^(unit|staging|production)$ ]]; then echo 'Expected ios [selector] [--env ENV]' >&2; exit 1; fi
+            just _test-ios "${env:-staging}" "$verbose" "${2:-}" ;;
+        relay|contributor)
+            if (( $# == 2 )) && [[ $2 == postgres ]]; then just "_test-$1-postgres"
+            elif (( $# > 1 )); then echo "Expected $1 [postgres]" >&2; exit 1
+            elif [[ $1 == relay ]]; then just _test-relay "$verbose"
+            else just _workspace contributor test; fi ;;
+        sdk)
+            if (( $# == 1 )); then just _test-sdk
+            elif (( $# == 2 )) && [[ $2 =~ ^(rust|apple|web)$ ]]; then just "_test-sdk-$2"
+            else echo 'Expected sdk [rust|apple|web]' >&2; exit 1; fi ;;
+        website|webapp|gallery|cli|all)
+            if [[ $1 == website && $# == 2 && $2 == e2e ]]; then just _workspace website test:e2e; exit; fi
+            if (( $# > 1 )); then echo 'Only website accepts e2e' >&2; exit 1; fi
+            case "$1" in
+                all)
+                    just _test-ios "${env:-staging}" "$verbose"
+                    just _test-relay "$verbose"
+                    just _test-sdk-rust
+                    just _check-sdk-apple
+                    just _test-cli
+                    just _workspace all test ;;
+                cli) just _test-cli ;;
+                *) just _workspace "$1" test ;;
+            esac ;;
+        *) echo 'Expected all | ios | relay | sdk | cli | website | webapp | gallery | contributor' >&2; exit 1 ;;
+    esac
 
 [private]
-_build-web:
-    {{ tools }} generate web
-    npm run build --workspaces --if-present
+_workspace product script:
+    #!/usr/bin/env bash
+    set -euo pipefail
+    product={{ quote(product) }} script={{ quote(script) }}
+    [[ -x node_modules/.bin/vite ]] || { echo 'Run npm ci at the repository root' >&2; exit 1; }
+    case "$product" in
+        all)
+            {{ tools }} generate webapp
+            npm run "$script" --workspaces --if-present ;;
+        *)
+            case "$product" in
+                website) workspace=website ;;
+                webapp) workspace=app ;;
+                gallery) workspace=ui ;;
+                contributor) workspace=contributors ;;
+                *) exit 1 ;;
+            esac
+            {{ tools }} generate "$product"
+            # Playwright previews a static build, including on a clean checkout.
+            if [[ $script == test:e2e ]]; then npm run build --workspace "@eigin/$workspace"; fi
+            npm run "$script" --workspace "@eigin/$workspace" ;;
+    esac
+    if [[ $script == test && ( $product == contributor || $product == all ) ]]; then
+        npm run test:content --workspace @eigin/contributors
+    fi
 
 [private]
 _test-relay-postgres:
@@ -185,7 +222,8 @@ _test-relay-postgres:
 
 [private]
 _test-contributor-postgres:
-    {{ tools }} generate web
+    @test -x node_modules/.bin/vite || { echo "Run npm ci at the repository root" >&2; exit 1; }
+    {{ tools }} generate contributor
     bash src/eigin_contributors/scripts/test-postgres.sh
 
 # --- Build ---
@@ -193,7 +231,7 @@ _test-contributor-postgres:
 [private]
 _build-ios env="staging" verbose="false": (generate "ios")
     #!/usr/bin/env bash
-    scheme=$([ "{{ env }}" = "staging" ] && echo "EiginDev" || echo "Eigin")
+    scheme=$([ {{ quote(env) }} = "staging" ] && echo "EiginDev" || echo "Eigin")
     if [ "{{ verbose }}" = "true" ]; then
         xcodebuild -project "{{ ios_dir }}/Eigin-iOS.xcodeproj" \
             -scheme "$scheme" -destination 'generic/platform=iOS Simulator' -derivedDataPath "{{ ios_dir }}/DerivedData" -skipMacroValidation build
@@ -213,13 +251,41 @@ _build-relay verbose="false":
     fi
 
 [arg("verbose", short="v", long="verbose", value="true")]
-[doc('Build all targets (target: all | ios | relay | web | sdk | cli)')]
-build target="all" env="staging" verbose="false":
-    @if [ "{{ target }}" = "ios"   ] || [ "{{ target }}" = "all" ]; then just _build-ios {{ env }} {{ verbose }}; fi
-    @if [ "{{ target }}" = "relay" ] || [ "{{ target }}" = "all" ]; then just _build-relay {{ verbose }}; fi
-    @if [ "{{ target }}" = "web" ] || [ "{{ target }}" = "all" ]; then just _build-web; fi
-    @if [ "{{ target }}" = "sdk" ] || [ "{{ target }}" = "all" ]; then just _build-sdk; fi
-    @if [ "{{ target }}" = "cli" ] || [ "{{ target }}" = "all" ]; then just _build-cli; fi
+[arg("env", long="env")]
+[positional-arguments]
+[doc('Build all | ios | relay | website | webapp | gallery | contributor | sdk [native|wasm] | cli | docs')]
+build env="" verbose="false" *args:
+    #!/usr/bin/env bash
+    set -euo pipefail
+    env=$1 verbose=$2; shift 2
+    if (( $# == 0 )); then set -- all; fi
+    if [[ -n $env && $1 != ios && $1 != all ]] || ! [[ ${env:-staging} =~ ^(staging|production)$ ]]; then
+        echo 'Only ios and all accept --env staging|production' >&2; exit 1
+    fi
+    if (( $# > 1 )); then
+        if [[ $1 == sdk && $# == 2 && $2 =~ ^(native|wasm)$ ]]; then {{ tools }} build-sdk "$2"; exit; fi
+        echo 'Only sdk accepts a build variant: native | wasm' >&2; exit 1
+    fi
+    case "$1" in
+        all)
+            just _build-ios "${env:-staging}" "$verbose"
+            just _build-relay "$verbose"
+            just _workspace all build
+            just _build-sdk
+            just _build-cli
+            just _build-docs ;;
+        ios) just _build-ios "${env:-staging}" "$verbose" ;;
+        relay) just _build-relay "$verbose" ;;
+        website|webapp|gallery|contributor) just _workspace "$1" build ;;
+        sdk|cli|docs) just "_build-$1" ;;
+        *) echo 'Expected all | ios | relay | website | webapp | gallery | contributor | sdk | cli | docs' >&2; exit 1 ;;
+    esac
+
+[private]
+_build-docs:
+    @command -v mdbook >/dev/null && command -v mdbook-mermaid >/dev/null || { echo 'Install docs tools: cargo install mdbook mdbook-mermaid' >&2; exit 1; }
+    {{ tools }} generate docs
+    cd docs && mdbook build
 
 [private]
 _build-sdk:
@@ -230,7 +296,11 @@ _build-cli:
     cargo +1.99.1 build --locked --manifest-path src/eigin_cli/Cargo.toml
 
 [private]
-_test-sdk: _test-sdk-rust _test-sdk-apple _test-sdk-web
+_test-sdk: _check-sdk-prerequisites _test-sdk-rust _test-sdk-apple _test-sdk-web
+
+[private]
+_check-sdk-prerequisites:
+    {{ tools }} check-prerequisites sdk
 
 [private]
 _test-sdk-rust: _build-sdk
@@ -250,10 +320,14 @@ _test-sdk-apple:
     #!/usr/bin/env bash
     set -euo pipefail
     if [ "$(uname -s)" != "Darwin" ]; then
-        echo "Skipping Apple SDK checks: macOS and Xcode required."
-        exit 0
+        echo "Apple SDK checks require macOS. Install Xcode and select it with xcode-select." >&2
+        exit 1
     fi
     {{ tools }} generate sdk apple
+    just _check-sdk-apple
+
+[private]
+_check-sdk-apple:
     {{ tools }} check-sdk-bindings apple
     swift test --package-path src/eigin_sdk/apple/EiginSDK
 
@@ -262,46 +336,33 @@ _test-sdk-web:
     {{ tools }} generate sdk web
     npm test --workspace @eigin/sdk
 
-[doc('Roll back the contributor portal to a known healthy image digest')]
-rollback-contributor digest:
-    #!/usr/bin/env bash
-    set -euo pipefail
-    vars="$({{ tools }} config export tf-vars production)"
-    eval "$vars"
-    {{ tools }} contributor rollback {{ quote(digest) }}
-
 # --- Release ---
 
-# No arguments releases iOS staging beta; website explicitly selects production publishing.
-[doc('Publish a release (ios [staging|production] [track] | website [production]); iOS defaults to staging beta')]
-release target="ios" env="" track="":
+[arg("env", long="env")]
+[positional-arguments]
+[doc('Publish ios testflight|metadata|iap|screenshots --env staging|production or website --env production')]
+release target env="" *args:
     #!/usr/bin/env bash
     set -euo pipefail
-    target={{ quote(target) }}
-    environment={{ quote(env) }}
-    release_track={{ quote(track) }}
-    if [ "$target" = "website" ]; then
-        if [ -n "$environment" ] && [ "$environment" != "production" ]; then echo "Website releases support production only"; exit 1; fi
-        if [ -n "$release_track" ]; then echo "Website releases do not accept an iOS track"; exit 1; fi
-        vars="$({{ tools }} config export tf-vars production)"
+    target=$1 environment=$2 release_track=${3:-}
+    case "$environment" in staging|production) ;; *) echo 'Required: --env staging|production' >&2; exit 1 ;; esac
+    if [[ $target == website && $environment == production && $# == 2 ]]; then
+        vars="$({{ tools }} config export tf-vars --env production)"
         eval "$vars"
         {{ tools }} website release
         exit 0
     fi
-    if [ "$target" != "ios" ]; then echo "Unknown release target: $target"; exit 1; fi
-    environment="${environment:-staging}"
-    release_track="${release_track:-beta}"
-    case "$environment" in staging|production) ;; *) echo "Unknown release environment: $environment"; exit 1 ;; esac
-    just generate
-    {{ tools }} version check
+    [[ $target == ios && $# == 3 ]] || { echo 'Expected ios TRACK --env ENV or website --env production' >&2; exit 1; }
     case "$release_track" in
-        beta)        lane=beta ;;
-        metadata)    lane=sync_metadata ;;
-        iap)         lane=sync_iap ;;
-        screenshots) lane=screenshots ;;
-        sync-screenshots) lane=sync_screenshots ;;
-        *) echo "Unknown release track: $release_track"; exit 1 ;;
+        testflight) lane=beta ;;
+        metadata) lane=sync_metadata ;;
+        iap) lane=sync_iap ;;
+        screenshots) lane=sync_screenshots ;;
+        *) echo 'Expected testflight | metadata | iap | screenshots' >&2; exit 1 ;;
     esac
+    just generate ios
+    {{ tools }} version check
+
     # fastlane reads BUNDLE_ID / DEVELOPMENT_TEAM / ASC_* from the environment.
     vars="$({{ tools }} config export ios)"
     eval "$vars"
@@ -314,96 +375,65 @@ release target="ios" env="" track="":
 
 # --- Grants ---
 
-# Generate or sign credit grant tokens.
-#
-# Local dev key in {{ relay_dir }}/config/grant (gitignored, local testing only):
-#   just grant keygen
-#   just grant sign
-#   just grant sign eigin.credits.v1.grant.500
-#
-# Remote: sign with a deployed environment's Terraform-generated key
-# (pulled from state into the environment, never written to disk):
-#   just grant sign-remote staging
-#   just grant sign-remote staging eigin.credits.v1.grant.500
-[doc('Generate or sign credit grant tokens (keygen | sign | sign-remote)')]
-grant command="keygen" *args:
+[arg("env", long="env")]
+[arg("local", long="local", value="true")]
+[positional-arguments]
+[doc('Grant keys: keygen | sign [product] (--local | --env staging|production)')]
+grant action env="" local="false" *args:
     #!/usr/bin/env bash
     set -euo pipefail
     grant_dir="{{ relay_dir }}/config/grant"
-    default_product="eigin.credits.v1.grant.500"
-    args=({{ args }})
-    case "{{ command }}" in
-        keygen) {{ tools }} grant keygen --out-dir "$grant_dir" ;;
-        sign)
-            product="${args[0]:-$default_product}"
-            if [ ! -f "$grant_dir/grant_private.pem" ]; then
-                echo "No local signing key. Run 'just grant keygen' first."; exit 1
-            fi
-            {{ tools }} grant sign --private-key "$grant_dir/grant_private.pem" --product "$product"
-            ;;
-        sign-remote)
-            env="${args[0]:-staging}"
-            product="${args[1]:-$default_product}"
-            vars="$({{ tools }} config export tf-vars "$env")"
-            eval "$vars"
-            terraform -chdir={{ infra_dir }} workspace select -or-create "$env" >/dev/null
-            GRANT_PRIVATE_KEY="$(terraform -chdir={{ infra_dir }} output -raw grant_private_key_pem)" \
-                {{ tools }} grant sign --product "$product"
-            ;;
-        *) echo "Unknown grant command: {{ command }}"; exit 1 ;;
-    esac
+    product=${4:-eigin.credits.v1.grant.500}
+    if [[ $1 == keygen && $# == 3 && -z $2 && $3 == false ]]; then
+        {{ tools }} grant keygen --out-dir "$grant_dir"
+    elif [[ $1 == sign && $# -le 4 && $3 == true && -z $2 ]]; then
+        [[ -f $grant_dir/grant_private.pem ]] || { echo 'Run just grant keygen first.' >&2; exit 1; }
+        {{ tools }} grant sign --private-key "$grant_dir/grant_private.pem" --product "$product"
+    elif [[ $1 == sign && $# -le 4 && $3 == false && $2 =~ ^(staging|production)$ ]]; then
+        vars="$({{ tools }} config export tf-vars --env "$2")"
+        eval "$vars"
+        terraform -chdir={{ infra_dir }} workspace select "$2" >/dev/null
+        key="$(terraform -chdir={{ infra_dir }} output -raw grant_private_key_pem)"
+        GRANT_PRIVATE_KEY="$key" {{ tools }} grant sign --product "$product"
+    else
+        echo 'Expected keygen | sign [product] (--local | --env staging|production)' >&2; exit 1
+    fi
 
-# Manage self-hosted model assets. Thin pass-through to `eigin-tools assets`.
-# See the model-mirror runbook for the upload/promote procedure.
-#   just assets upload --id <id> --source-dir <dir> --version <v> \
-#     --origin-repo <repo> --origin-rev <sha> --endpoint <url> --region <r> \
-#     --bucket <b> --access-key <k> --secret-key <s>
-[doc('Manage self-hosted model assets (upload)')]
-assets *args:
-    {{ tools }} assets {{ args }}
+[doc('Upload a self-hosted model: upload [options]')]
+[positional-arguments]
+model action *args:
+    @{{ tools }} assets "$@"
 
 # --- Run / Stop / Logs ---
 
-# `run` is fire-and-forget for every target: it returns once the target is up,
-# `logs` is where output shows up, `stop` ends it. The logic lives in the tools
-# CLI; these recipes name the arguments and hand them over. Slots are quoted
-# because a device can be called "Daniel's iPhone (2)".
-
-[doc('Run a target (target: relay | web | ios | cli; cli runs in foreground). web: [site | gallery | app | contributor]. ios: `just run ios simulator [env]` / `just run ios device [device] [env]`')]
+[doc('Start relay | ios simulator|device [name] [--env ENV] | website | gallery | webapp | contributor | docs | cli [args...] (foreground)')]
 [positional-arguments]
-run target="relay" *args:
+run target *args:
     @target="$1"; shift; {{ tools }} run "$target" -- "$@"
 
-[doc('Stop a detached target (target: relay | web; web: [site | gallery | app | contributor])')]
-stop target="relay" mode="":
-    @{{ tools }} stop {{ quote(target) }} {{ quote(mode) }}
+[doc('Stop relay | website | gallery | webapp | contributor | docs')]
+[positional-arguments]
+stop target *args:
+    @{{ tools }} stop "$@"
 
-[doc('Show target logs (target: relay | web | ios). web: [site | gallery | app | contributor]. ios: `just logs ios [simulator | device [name]] [env] [since] [--follow]`; since is 30s/10m/2h/7d or a date like 2026-09-02')]
-[arg("follow", short="f", long="follow", value="true")]
-[arg("since", long="since")]
-logs target="relay" mode="" value="" env="" since="" follow="false":
-    @{{ tools }} logs {{ quote(target) }} {{ quote(mode) }} {{ quote(value) }} {{ quote(env) }} \
-        --since {{ quote(since) }} {{ if follow == "true" { "--follow" } else { "" } }}
-
-[doc('Render showcase shots from the design gallery to design/assets/showcase (all, or the ids given)')]
-showcase *ids:
-    cd design/web && node scripts/showcase/cli.mjs {{ ids }}
-
-[doc('Clean the iOS build and derived data')]
-clean env="staging":
-    #!/usr/bin/env bash
-    scheme=$([ "{{ env }}" = "staging" ] && echo "EiginDev" || echo "Eigin")
-    xcodebuild -project {{ ios_dir }}/Eigin-iOS.xcodeproj \
-        -scheme "$scheme" -destination 'generic/platform=iOS Simulator' -derivedDataPath "{{ ios_dir }}/DerivedData" clean
-    rm -rf {{ ios_dir }}/DerivedData {{ ios_dir }}/Build
+[doc('Logs for relay | ios [simulator|device [name]] [--env ENV] | website | gallery | webapp | contributor | docs; [--since 10m] [-f|--follow]')]
+[positional-arguments]
+logs target *args:
+    @{{ tools }} logs "$@"
 
 # --- Infra ---
 
-[doc('Manage infra (bootstrap | init | plan | deploy | migrate | token-key-status | token-key-replace | token-key-sweep | token-key-retire)')]
-infra command env="staging":
+[doc('Manage infra (--env required except bootstrap): (bootstrap | init | plan | deploy | migrate | token-key-status | token-key-replace | token-key-sweep | token-key-retire)')]
+[arg("env", long="env")]
+[positional-arguments]
+infra command env="" *args:
     #!/usr/bin/env bash
     set -euo pipefail
-    case "{{ command }}" in
+    if [[ $# != 2 ]] || { [[ $1 == bootstrap ]] && [[ -n $2 ]]; } || { [[ $1 != bootstrap ]] && ! [[ $2 =~ ^(staging|production)$ ]]; }; then
+        echo 'Expected bootstrap or ACTION --env staging|production' >&2; exit 1
+    fi
+    environment=$2
+    case "$1" in
         bootstrap)
             # One-time: create the dedicated project + private, versioned state
             # bucket + scoped key. Uses local state. See the remote-state runbook.
@@ -419,50 +449,50 @@ infra command env="staging":
             echo "Backend bucket: $(terraform output -raw tfstate_bucket_name)"
             ;;
         init)
-            vars="$({{ tools }} config export tf-vars {{ env }})"
+            vars="$({{ tools }} config export tf-vars --env "$environment")"
             eval "$vars"
             cd {{ infra_dir }}
             # Init the backend first: a fresh worktree has no .terraform/, and
             # `workspace select` needs an initialized backend to run.
-            terraform init && terraform workspace select -or-create {{ env }}
+            terraform init && terraform workspace select -or-create $environment
             ;;
         migrate)
             # One-time: copy local state to the remote backend. Migrates all
             # workspaces at once. Requires backend.tf. See the remote-state runbook.
-            vars="$({{ tools }} config export tf-vars {{ env }})"
+            vars="$({{ tools }} config export tf-vars --env "$environment")"
             eval "$vars"
             cd {{ infra_dir }}
             terraform init -migrate-state
             ;;
         plan)
-            if [ "{{ env }}" = production ]; then bash src/eigin_contributors/scripts/prepare-image.sh; fi
-            vars="$({{ tools }} config export tf-vars {{ env }})"
+            if [ "$environment" = production ]; then bash src/eigin_contributors/scripts/prepare-image.sh; fi
+            vars="$({{ tools }} config export tf-vars --env "$environment")"
             eval "$vars"
             cd {{ infra_dir }}
-            terraform workspace select -or-create {{ env }}
-            terraform plan -var-file=environments/{{ env }}.tfvars
+            terraform workspace select -or-create $environment
+            terraform plan -var-file=environments/$environment.tfvars
             ;;
         deploy)
             docker info > /dev/null 2>&1 || (echo "Docker daemon is not running. Start Docker Desktop and try again."; exit 1)
-            if [ "{{ env }}" = "production" ]; then
+            if [ "$environment" = "production" ]; then
                 read -p "Deploy to production? [y/N] " confirm && [ "$confirm" = "y" ] || exit 1
             fi
-            if [ "{{ env }}" = production ]; then bash src/eigin_contributors/scripts/prepare-image.sh; fi
-            vars="$({{ tools }} config export tf-vars {{ env }})"
+            if [ "$environment" = production ]; then bash src/eigin_contributors/scripts/prepare-image.sh; fi
+            vars="$({{ tools }} config export tf-vars --env "$environment")"
             eval "$vars"
             cd {{ infra_dir }}
-            terraform workspace select -or-create {{ env }}
-            terraform apply -var-file=environments/{{ env }}.tfvars
-            if [ "{{ env }}" = production ]; then
+            terraform workspace select -or-create $environment
+            terraform apply -var-file=environments/$environment.tfvars
+            if [ "$environment" = production ]; then
                 cd ../..
                 EIGIN_DEPLOY_HANDOFF=production {{ tools }} contributor after-apply
             fi
             ;;
         token-key-status)
             # Read-only: how many wallets are still on which token encryption key.
-            vars="$({{ tools }} config export tf-vars {{ env }})"
+            vars="$({{ tools }} config export tf-vars --env "$environment")"
             eval "$vars"
-            terraform -chdir={{ infra_dir }} workspace select {{ env }} >/dev/null
+            terraform -chdir={{ infra_dir }} workspace select $environment >/dev/null
             export DATABASE_URL="$(terraform -chdir={{ infra_dir }} output -raw database_url)"
             key="$(terraform -chdir={{ infra_dir }} output -raw token_encryption_key)"
             cargo run --quiet --release --manifest-path {{ relay_dir }}/Cargo.toml --bin rotate-key -- check --key "$key"
@@ -470,32 +500,32 @@ infra command env="staging":
         token-key-replace)
             # Deploy a new primary token key, keeping the current one as the decrypt
             # fallback. Refuses until the current key is saved as the secondary in .env.
-            suffix=$(echo "{{ env }}" | tr '[:lower:]' '[:upper:]')
-            vars="$({{ tools }} config export tf-vars {{ env }})"
+            suffix=$(echo "$environment" | tr '[:lower:]' '[:upper:]')
+            vars="$({{ tools }} config export tf-vars --env "$environment")"
             eval "$vars"
-            terraform -chdir={{ infra_dir }} workspace select {{ env }} >/dev/null
+            terraform -chdir={{ infra_dir }} workspace select $environment >/dev/null
             old="$(terraform -chdir={{ infra_dir }} output -raw token_encryption_key)"
             var="TOKEN_ENCRYPTION_SECONDARY_KEY_${suffix}"
-            secondary="$({{ tools }} config secret TOKEN_ENCRYPTION_SECONDARY_KEY {{ env }})"
+            secondary="$({{ tools }} config secret TOKEN_ENCRYPTION_SECONDARY_KEY --env "$environment")"
             if [ "$secondary" != "$old" ]; then
                 echo "Add the current key to your repo-root .env as the secondary, then re-run:"
                 echo "  ${var}=${old}"
                 exit 1
             fi
-            terraform -chdir={{ infra_dir }} apply -replace=module.relay.random_bytes.token_encryption_key -var-file=environments/{{ env }}.tfvars
+            terraform -chdir={{ infra_dir }} apply -replace=module.relay.random_bytes.token_encryption_key -var-file=environments/$environment.tfvars
             ;;
         token-key-sweep)
             # Re-encrypt every wallet onto the new key (dry-run, confirm, then verify).
-            suffix=$(echo "{{ env }}" | tr '[:lower:]' '[:upper:]')
-            vars="$({{ tools }} config export tf-vars {{ env }})"
+            suffix=$(echo "$environment" | tr '[:lower:]' '[:upper:]')
+            vars="$({{ tools }} config export tf-vars --env "$environment")"
             eval "$vars"
-            terraform -chdir={{ infra_dir }} workspace select {{ env }} >/dev/null
+            terraform -chdir={{ infra_dir }} workspace select $environment >/dev/null
             export DATABASE_URL="$(terraform -chdir={{ infra_dir }} output -raw database_url)"
             new="$(terraform -chdir={{ infra_dir }} output -raw token_encryption_key)"
             var="TOKEN_ENCRYPTION_SECONDARY_KEY_${suffix}"
-            old="$({{ tools }} config secret TOKEN_ENCRYPTION_SECONDARY_KEY {{ env }})"
+            old="$({{ tools }} config secret TOKEN_ENCRYPTION_SECONDARY_KEY --env "$environment")"
             if [ -z "$old" ]; then
-                echo "No ${var} in .env — run 'just infra token-key-replace {{ env }}' first."
+                echo "No ${var} in .env — run 'just infra token-key-replace --env $environment' first."
                 exit 1
             fi
             bin="cargo run --quiet --release --manifest-path {{ relay_dir }}/Cargo.toml --bin rotate-key --"
@@ -507,23 +537,23 @@ infra command env="staging":
         token-key-retire)
             # Drop the old key once the sweep has drained. Refuses until the secondary
             # is removed from .env, then redeploys.
-            suffix=$(echo "{{ env }}" | tr '[:lower:]' '[:upper:]')
+            suffix=$(echo "$environment" | tr '[:lower:]' '[:upper:]')
             var="TOKEN_ENCRYPTION_SECONDARY_KEY_${suffix}"
             # Capture separately: inside [ -n "$(…)" ] a tool failure is invisible to
             # set -e, and an empty result would wave this retire through.
-            secondary="$({{ tools }} config secret TOKEN_ENCRYPTION_SECONDARY_KEY {{ env }})"
+            secondary="$({{ tools }} config secret TOKEN_ENCRYPTION_SECONDARY_KEY --env "$environment")"
             if [ -n "$secondary" ]; then
                 echo "Remove ${var} from your repo-root .env first, then re-run."
                 exit 1
             fi
             docker info > /dev/null 2>&1 || (echo "Docker daemon is not running. Start Docker Desktop and try again."; exit 1)
-            vars="$({{ tools }} config export tf-vars {{ env }})"
+            vars="$({{ tools }} config export tf-vars --env "$environment")"
             eval "$vars"
-            terraform -chdir={{ infra_dir }} workspace select {{ env }} >/dev/null
-            terraform -chdir={{ infra_dir }} apply -var-file=environments/{{ env }}.tfvars
+            terraform -chdir={{ infra_dir }} workspace select $environment >/dev/null
+            terraform -chdir={{ infra_dir }} apply -var-file=environments/$environment.tfvars
             ;;
         *)
-            echo "Unknown infra command: {{ command }}"
+            echo "Unknown infra command: $1 (see just --list)"
             exit 1
             ;;
     esac
