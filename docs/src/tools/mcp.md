@@ -10,7 +10,9 @@ MCP (Model Context Protocol) connects the agent to external tools and data sourc
 | Custom server | Choose **Connect by address** and enter an HTTP endpoint. |
 | Chat | Discover a preset skill, confirm connection, then complete setup. |
 
-Open servers connect directly. OAuth servers open the service's sign-in flow; tokens stay in on-device secure storage and refresh automatically. Some servers require client credentials.
+Open servers connect directly. OAuth servers open the service's sign-in flow; tokens stay in on-device secure storage and refresh automatically.
+
+Eigin registers automatically when the server supports it. If prompted for a client ID, register with your provider using the redirect URI shown in Eigin (`https://auth.eigin.ai/callback/` for custom servers). Leave the secret blank for public clients using PKCE.
 
 ## Tools and permissions
 
