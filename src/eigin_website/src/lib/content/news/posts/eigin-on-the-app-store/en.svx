@@ -1,0 +1,17 @@
+---
+title: 'Eigin on the App Store'
+description: 'Today, we’re opening our iPhone beta to everyone in Europe.'
+date: '2026-12-15'
+---
+
+Today, we’re opening our iPhone beta to everyone in Europe.
+
+To those of you who tried Eigin on TestFlight, thank you. You’ve told us what works, what doesn’t, and what you need it to do. We’ve learned a lot from you.
+
+For us, this is just the beginning. There’s plenty of work ahead, but we feel Eigin is well on its way to becoming the personal agent we want for ourselves. One that’s private, safe to use, and truly yours.
+
+In 2027, we’ll keep improving the app, releasing updates, and listening to your feedback.
+
+We hope you’ll give it a try and tell us what you think.
+
+[Download Eigin on the App Store](https://apps.apple.com/dk/app/eigin/id6801064030)

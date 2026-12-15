@@ -1,0 +1,17 @@
+---
+title: 'Eigin er nu i App Store'
+description: 'I dag åbner vi betaversionen til iPhone for alle i Europa.'
+date: '2026-12-15'
+---
+
+I dag åbner vi betaversionen til iPhone for alle i Europa.
+
+Tak til jer, der har prøvet Eigin på TestFlight. I har fortalt os, hvad der virker, hvad der ikke gør, og hvad I har brug for, at appen kan. Vi har lært meget af jer.
+
+For os er det her kun begyndelsen. Der er stadig meget at gøre, men vi synes, at Eigin er godt på vej til at blive den personlige agent, vi selv gerne vil have. En agent, der værner om dit privatliv, er tryg at bruge og er helt din egen.
+
+I 2027 fortsætter vi med at forbedre appen, udgive opdateringer og lytte til jeres feedback.
+
+Vi håber, du vil prøve den og fortælle os, hvad du synes.
+
+[Hent Eigin i App Store](https://apps.apple.com/dk/app/eigin/id6801064030)
