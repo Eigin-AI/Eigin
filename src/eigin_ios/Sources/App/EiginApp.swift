@@ -11,18 +11,7 @@ struct EiginApp: App {
     @State private var themeManager = ThemeManager()
 
     init() {
-#if EIGIN_DEV
-        // Screenshot automation: seizes the launch before any service
-        // resolves, so it can register fakes and a seeded store instead.
-        ScreenshotMode.activateIfNeeded()
-#endif
-
-        UserDefaults.standard.register(defaults: [
-            StorageKey.logSinkToFile: true,
-            StorageKey.logFileLevel: AppLogger.LogLevel.info.rawValue,
-        ])
-
-        SDKDiagnosticReceiver.install()
+        Self.prepareForLaunch()
         Task {
             do {
                 try await EiginSDK.initialize()
@@ -72,6 +61,25 @@ struct EiginApp: App {
         center.setNotificationCategories([communicationCategory])
 
         AppLogger.info("App initialized", category: .general)
+    }
+
+    private static func prepareForLaunch() {
+#if EIGIN_DEV
+        // Screenshot automation: seizes the launch before any service
+        // resolves, so it can register fakes and a seeded store instead.
+        ScreenshotMode.activateIfNeeded()
+#endif
+
+        UserDefaults.standard.register(defaults: [
+            StorageKey.logSinkToFile: true,
+            StorageKey.logFileLevel: AppLogger.LogLevel.info.rawValue,
+        ])
+
+        // Clear stored credentials and payloads before replacing the shared HTTP cache.
+        URLCache.shared.removeAllCachedResponses()
+        URLCache.shared = URLCache(memoryCapacity: 0, diskCapacity: 0, diskPath: nil)
+
+        SDKDiagnosticReceiver.install()
     }
 
     /// Retained so the delegate stays alive for the app lifetime.

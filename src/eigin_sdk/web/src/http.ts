@@ -30,6 +30,7 @@ export class FetchTransport implements HttpTransport {
           body: request.body.byteLength ? request.body : undefined,
           signal: exchange.abort.signal,
           credentials: "omit",
+          cache: "no-store",
           // Fetch cannot safely inspect a manual cross-origin redirect before following it.
           redirect: "error",
         });
