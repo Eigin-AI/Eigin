@@ -1,0 +1,3 @@
+Er du ny i Eigin? Hvis du får tilbudt startkreditter under opsætningen, kan du prøve cloud AI, før du køber kreditter.
+
+Eigin kan nu forbindes med flere tjenester og spørger, før den åbner links fra dine chats. Taleopkald starter også mere stabilt og fungerer bedre i bilen.

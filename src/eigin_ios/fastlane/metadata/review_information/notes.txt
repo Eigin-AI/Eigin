@@ -4,12 +4,11 @@ App Review walkthrough: https://youtu.be/ozZ5NdXkLT8
 
 GET STARTED
 
-1. Complete the name and preferences screens.
-2. Tap "Get credits" (or "Continue" if spendable credits are already available).
-3. Read the AI data-sharing disclosure and tap "Allow".
-4. If needed, buy credits using Apple’s sandbox purchase flow or restore a purchase with credits remaining.
-5. Choose an available AI preference, then finish the onboarding conversation.
-6. Send a message and wait for the reply. To change your AI profile or get more credits, open Settings > Connections > Eigin Relay.
+1. Tap "Begin", enter your name and choose a priority.
+2. On the credits screen, wait for the eligibility check. If you already have credits, skip to step 4.
+3. If starter credits are offered, tap the claim button. Otherwise, tap "Get credits" and use Apple’s sandbox purchase flow or restore a purchase with credits remaining.
+4. Tap "Continue". When prompted, review the AI data-sharing disclosure and tap "Allow" to use Eigin Relay.
+5. Finish the onboarding conversation, then send a message and wait for a reply. To check your balance or buy more credits, open Settings > Connections > Eigin Relay.
 
 The app and credit purchases are available in EU App Store storefronts. Please use an EU storefront when testing purchases.
 
@@ -22,6 +21,8 @@ LIVE CALL
 Open a chat and tap the call button. Allow microphone access and complete any voice download if prompted. Speak to the assistant, then return to the Home Screen to test background audio.
 
 AI PROVIDERS AND PRIVACY
+
+When the credits screen opens, Eigin sends Apple-signed transaction information to Eigin Relay to check eligibility and recover existing credits. This check runs before the AI sharing prompt. It sends no conversation content and does not claim new credits.
 
 Before sharing conversation data with an AI provider, Eigin identifies the recipient, explains what is shared, and requests permission.
 

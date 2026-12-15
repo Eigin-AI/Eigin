@@ -1,5 +1,3 @@
-The first release of Eigin.
+New to Eigin? If you’re eligible, you can claim starter credits during setup to try cloud AI before you buy.
 
-Memory that learns what matters to you. Your choice of model, on your device or in the cloud. Calendar, reminders, email and web search, with a confirmation before it acts.
-
-Questions or ideas? Reach us at support@eigin.ai.
+Eigin now connects to more services and asks before opening links from your chats. Voice calls also start more reliably and work better in the car.

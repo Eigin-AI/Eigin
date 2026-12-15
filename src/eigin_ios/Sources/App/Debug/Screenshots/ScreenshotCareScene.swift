@@ -39,7 +39,8 @@ enum ScreenshotCareScene {
                     description: "Route to the hospital, ready in the morning.",
                     category: .move
                 ),
-            ]
+            ],
+            presentation: .visual
         )
     }
 }
