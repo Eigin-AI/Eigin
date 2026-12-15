@@ -3,6 +3,12 @@ import Foundation
 
 /// Uses the supplied session’s timeout, trust and proxy settings with same-origin redirects.
 final class URLSessionHTTPTransport: HttpTransport, @unchecked Sendable {
+    private static let uncachedSession: URLSession = {
+        let configuration = URLSessionConfiguration.default
+        configuration.urlCache = nil
+        return URLSession(configuration: configuration)
+    }()
+
     private let session: URLSession
     private let lock = NSLock()
     private var exchanges: [UInt64: URLSessionExchange] = [:]
@@ -11,7 +17,7 @@ final class URLSessionHTTPTransport: HttpTransport, @unchecked Sendable {
 
     init(session: URLSession, timeout: TimeInterval? = nil) {
         self.timeout = timeout
-        self.session = session
+        self.session = session === URLSession.shared ? Self.uncachedSession : session
     }
 
     func startRequest(id: UInt64, request: HttpRequest, completion: HttpResponseHeadCallback) {
@@ -19,13 +25,15 @@ final class URLSessionHTTPTransport: HttpTransport, @unchecked Sendable {
             completion.fail(reason: "Invalid HTTP URL")
             return
         }
-        var native = URLRequest(url: url)
+        var native = URLRequest(url: url, cachePolicy: .reloadIgnoringLocalCacheData)
         if let timeout { native.timeoutInterval = timeout }
         native.httpMethod = request.method
         native.httpBody = request.body.isEmpty ? nil : request.body
         for (key, value) in request.headers {
             native.setValue(value, forHTTPHeaderField: key)
         }
+        // Injected sessions can persist streaming responses despite the task delegate's cache veto.
+        native.setValue("no-store", forHTTPHeaderField: "Cache-Control")
         let exchange = URLSessionExchange(session: session, request: native, head: completion)
         lock.withLock { exchanges[id] = exchange }
         exchange.start()
@@ -140,7 +148,19 @@ private final class URLSessionExchange: NSObject, URLSessionDataDelegate, @unche
         func origin(_ url: URL) -> String {
             "\(url.scheme?.lowercased() ?? "")://\(url.host?.lowercased() ?? ""):\(url.port ?? (url.scheme?.lowercased() == "https" ? 443 : 80))"
         }
-        completionHandler(origin(original) == origin(redirected) ? newRequest : nil)
+        guard origin(original) == origin(redirected) else { completionHandler(nil); return }
+        var redirect = newRequest
+        redirect.cachePolicy = request.cachePolicy
+        redirect.setValue("no-store", forHTTPHeaderField: "Cache-Control")
+        completionHandler(redirect)
+    }
+
+    /// Injected sessions can have a disk cache. Reloading alone only bypasses reads.
+    func urlSession(
+        _: URLSession, dataTask _: URLSessionDataTask, willCacheResponse _: CachedURLResponse,
+        completionHandler: @escaping @Sendable (CachedURLResponse?) -> Void
+    ) {
+        completionHandler(nil)
     }
 
     func urlSession(_: URLSession, dataTask _: URLSessionDataTask, didReceive data: Data) {
