@@ -150,13 +150,23 @@ pub(crate) fn assess_tool_result(
     recorder: Option<&AssessmentRecorder>,
 ) {
     let revision = format!("{}:{}", call_id, uuid::Uuid::new_v4());
-    let prepared = prepare(result, policy);
+    let budget = eigin_screening::Budget {
+        now: crate::clock::now,
+        total: std::time::Duration::from_millis(100),
+        per_part: std::time::Duration::from_millis(50),
+    };
+    let (scan, prepared) = tool_result::Scan::prepare_with_budget(
+        &result.content,
+        result.is_error,
+        policy.map(Policy::from).as_ref(),
+        budget,
+    );
     if let Some(reason) = prepared.reason {
         diagnose(reason, prepared.parts.len(), prepared.unexpected);
     }
     let mut recorded = recorder.map(|_| Vec::with_capacity(prepared.parts.len()));
     for part in prepared.parts {
-        let assessment = part.assess(&revision);
+        let assessment = scan.assess(&revision, &part);
         if let Some(parts) = &mut recorded {
             parts.push(binding_part(&assessment.identity().revision_id, part));
         }
@@ -197,17 +207,13 @@ mod tests {
             is_error: false,
         };
         for (format, source, expected) in [
-            (None, "relay:search", StopReason::Unimplemented),
+            (None, "relay:search", None),
             (
                 Some(ToolFieldFormat::Json),
                 "external:custom",
-                StopReason::InvalidFormat,
+                Some(StopReason::InvalidFormat),
             ),
-            (
-                Some(ToolFieldFormat::PlainText),
-                "external:custom",
-                StopReason::Unimplemented,
-            ),
+            (Some(ToolFieldFormat::PlainText), "external:custom", None),
         ] {
             let policy = ToolResultPolicy {
                 fields: vec![ToolScreeningField {
@@ -219,10 +225,7 @@ mod tests {
                 error_origin: None,
             };
             let parts = prepare(&result, Some(policy)).parts;
-            assert_eq!(
-                parts[0].assess("revision").incomplete_reason(),
-                Some(expected)
-            );
+            assert_eq!(parts[0].assess("revision").incomplete_reason(), expected);
             assert_eq!(parts[0].text, "plain text");
         }
     }

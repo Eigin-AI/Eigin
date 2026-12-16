@@ -85,7 +85,7 @@ class RunnerTests(unittest.TestCase):
             runner.check_swiftformat(local=True)
             with self.assertRaisesRegex(RuntimeError, "found 0.61.0"):
                 runner.check_swiftformat(local=False)
-        with patch.object(runner, "output", return_value="0.64.5"):
+        with patch.object(runner, "output", return_value="0.64.8"):
             runner.check_swiftformat(local=False)
 
     def test_local_xcode_accepts_26_series_only(self):

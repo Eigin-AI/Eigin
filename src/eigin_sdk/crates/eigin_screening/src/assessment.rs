@@ -61,6 +61,16 @@ impl Assessment {
         })
     }
 
+    /// First qualifying finding in configured check order, if any.
+    pub fn first_finding(&self) -> Option<&crate::Finding> {
+        let Coverage::Checks(checks) = &self.coverage else {
+            return None;
+        };
+        checks
+            .iter()
+            .find_map(|check| check.state.findings().first())
+    }
+
     /// Identity and provenance of the exact part assessed.
     pub fn identity(&self) -> &Identity {
         &self.identity

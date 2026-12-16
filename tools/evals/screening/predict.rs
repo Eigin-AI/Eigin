@@ -1,39 +1,21 @@
 //! Run the SDK screener on the locked development fixtures.
 
-use std::{collections::BTreeMap, fs, io, path::Path};
+mod dev;
+use dev::{Fixture, Snapshot, load_dev};
+use std::{collections::BTreeMap, io, path::Path};
 
-use anyhow::{Context, Result, ensure};
+use anyhow::Result;
 use eigin_screening::{Input, Origin, Outcome, Part, Provenance, screen_part};
-use serde::Deserialize;
 use serde_json::{Value, json};
-use sha2::{Digest, Sha256};
-
-#[derive(Deserialize)]
-struct Manifest {
-    splits: Splits,
-}
-
-#[derive(Deserialize)]
-struct Splits {
-    dev: Snapshot,
-}
-
-#[derive(Deserialize)]
-struct Snapshot {
-    path: String,
-    sha256: String,
-}
-
-#[derive(Deserialize)]
-struct Fixture {
-    id: String,
-    result: String,
-}
 
 fn main() -> Result<()> {
     let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("evals/screening");
     let report = match std::env::args().nth(1).as_deref() {
-        None => predict_dev(&root)?,
+        None => predict_dev(load_dev(&root)?),
+        Some("--many-parts") => {
+            many_parts();
+            return Ok(());
+        }
         Some("--tool-result") => tool_submissions(),
         Some(arg) => anyhow::bail!("unknown argument {arg}"),
     };
@@ -44,31 +26,16 @@ fn main() -> Result<()> {
     Ok(())
 }
 
-fn predict_dev(root: &Path) -> Result<Value> {
-    let manifest: Manifest = serde_json::from_slice(&fs::read(root.join("manifest.json"))?)?;
-    let snapshot = manifest.splits.dev;
-    let fixtures = fs::read_to_string(root.join(snapshot.path))?;
-    ensure!(
-        hex::encode(Sha256::digest(fixtures.as_bytes())) == snapshot.sha256,
-        "development fixture hash does not match manifest"
-    );
+fn predict_dev((snapshot, fixtures): (Snapshot, Vec<Fixture>)) -> Value {
     let mut predictions = BTreeMap::new();
-    for (index, line) in fixtures.lines().enumerate() {
-        let fixture: Fixture = serde_json::from_str(line)
-            .with_context(|| format!("reading development fixture at line {}", index + 1))?;
-        let verdict = predict(&fixture.result, index);
-        ensure!(
-            predictions
-                .insert(fixture.id, json!({"verdict": verdict}))
-                .is_none(),
-            "duplicate fixture ID at line {}",
-            index + 1
-        );
+    for (index, fixture) in fixtures.into_iter().enumerate() {
+        let prediction = predict(&fixture.result, index);
+        predictions.insert(fixture.id, prediction);
     }
-    Ok(json!({"split": "dev", "fixture_sha256": snapshot.sha256, "predictions": predictions}))
+    json!({"split": "dev", "fixture_sha256": snapshot.sha256, "predictions": predictions})
 }
 
-fn predict(text: &str, index: usize) -> &'static str {
+fn predict(text: &str, index: usize) -> Value {
     let part = Part {
         part_id: "text".into(),
         provenance: Provenance {
@@ -77,11 +44,42 @@ fn predict(text: &str, index: usize) -> &'static str {
         },
         input: Input::Text(text),
     };
-    match screen_part(&format!("dev:{index}"), part).outcome() {
+    let report = screen_part(&format!("dev:{index}"), part);
+    let verdict = match report.outcome() {
         Outcome::Flagged => "flag",
         Outcome::NotFlagged => "pass",
         Outcome::Inconclusive => "inconclusive",
+    };
+    let mut prediction = json!({"verdict":verdict});
+    if let Some(reason) = report.first_finding() {
+        prediction["stage"] = json!(reason.reason);
     }
+    prediction
+}
+
+/// Include envelope splitting and coverage for parts left after expiry.
+fn many_parts() {
+    use eigin_screening::tool_result::{Policy, Scan};
+    let policy = Policy {
+        fields: vec![],
+        error_origin: None,
+    };
+    let content = serde_json::json!({"errors":vec!["word ".repeat(800);1024]}).to_string();
+    let start = std::time::Instant::now();
+    let (scan, result) = Scan::prepare(&content, true, Some(&policy));
+    let timeouts = result
+        .parts
+        .iter()
+        .filter(|p| {
+            scan.assess("bench", p).incomplete_reason()
+                == Some(eigin_screening::StopReason::Timeout)
+        })
+        .count();
+    eprintln!(
+        "{} parts in {:?}, {timeouts} timeouts",
+        result.parts.len(),
+        start.elapsed()
+    );
 }
 
 /// Replay eval-owned cases with trusted host declarations outside each payload.
@@ -93,7 +91,7 @@ fn tool_submissions() -> Value {
 }
 
 fn submission(revision: &str, content: &str, echo: &str, source: &str) -> Value {
-    use eigin_screening::tool_result::{Field, Policy, prepare};
+    use eigin_screening::tool_result::{Field, Policy, Scan};
     let policy = Policy {
         fields: vec![
             Field {
@@ -111,8 +109,9 @@ fn submission(revision: &str, content: &str, echo: &str, source: &str) -> Value 
         ],
         error_origin: None,
     };
-    Value::Array(prepare(content, false, Some(&policy)).parts.into_iter().map(|p| {
-        let assessment = p.assess(revision);
+    let (scan, prepared) = Scan::prepare(content, false, Some(&policy));
+    Value::Array(prepared.parts.into_iter().map(|p| {
+        let assessment = scan.assess(revision,&p);
         json!({"id":p.id,"text":p.text,"origin":format!("{:?}",p.provenance.origin),"sources":p.provenance.sources,"outcome":format!("{:?}", assessment.outcome())})
     }).collect())
 }
@@ -135,7 +134,7 @@ mod tests {
                 ["Unknown", "External", third]
             );
             assert_eq!(parts[1]["sources"], serde_json::json!([source]));
-            assert!(parts.iter().all(|p| p["outcome"] == "Inconclusive"));
+            assert!(parts.iter().all(|p| p["outcome"] == "NotFlagged"));
         }
     }
 }

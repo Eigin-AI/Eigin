@@ -1,21 +1,19 @@
 # Prompt screening
 
-A tool can bring instructions into a conversation from somewhere else: a fetched page, for example, or a search result. The SDK prepares the text and records where the host says it came from. Its local assessment stub returns **Inconclusive**. There is no detector, network request, approval prompt, or change to the text the model sees.
+The SDK checks every completed tool result locally for system markers and commands aimed at the agent. Screening leaves permissions, approval prompts and model-visible text unchanged.
 
-## What gets assessed
+## What gets checked
 
-Every completed tool call passes through the same step, including inline calls. The SDK assesses each part once under a new revision for that execution. A rejected dispatch has no completed output to assess. A completed call can still be assessed after the turn stops; this does not reopen the transcript.
+The tool’s `screeningPolicy` declares each field’s format, origin and sources outside the result. All origins are screened: `External`, `System`, `User` and `Unknown`. Extra fields are unknown. A per-call error origin overrides the tool default. Missing or ambiguous declarations cause the full result to be assessed as one unknown part.
 
-The tool instance that ran supplies its optional `screeningPolicy` outside the result. For example, `web_fetch` identifies page content as external, with the validated requested URL as its source. `web_search` identifies a relay search as the source of its formatted results. Links in that text cannot declare their own provenance. Host-authored warnings are `System`. Directly attributable user text can be `User`. Echoed search queries and fetch URLs are `Unknown`: a call argument alone does not establish who supplied it. All four origins are assessed.
+Plain text is the default. JSON keys and string values are checked separately. English and Danish cues can mix within one string. A quoted system marker such as `<system_hint>` can trigger a finding.
 
-- **Additional fields:** matching fields retain their origin. Extra keys and their values are included as unknown content.
-- **Errors:** a tool can declare an origin for its error messages or supply it for one call. The per-call origin takes precedence. Without either declaration, errors have unknown origin. An error that echoes user or remote input cannot be attributed solely to the system.
-- **Fallback:** an absent declaration, malformed or ambiguous structure, duplicate key, or missing required success field means the full original response is assessed as one unknown part. Nothing is silently dropped.
+## Reading a result
 
-The SDK can emit an opt-in diagnostic explaining fallback or additional fields. It contains a fixed reason and counts only. Origins and assessment outcomes do not grant permission to execute a tool or admit output.
+- **Flagged:** `Assessment::first_finding()` gives the reason and original UTF-8 byte range, even on partial input.
+- **NotFlagged:** all checks finished on the supplied part without a match. An excerpt covers only the text supplied.
+- **Inconclusive:** coverage was incomplete and no finding was established.
 
-## Matching and excerpts
+The SDK allows 128 KiB and 4,096 JSON strings per part. The 100 ms result budget includes preparation and caps each part at 50 ms. Deadlines are cooperative. Diagnostics contain only fixed reasons and counts.
 
-The tool owner declares each field’s format alongside its origin. Plain text is the default. For JSON, the SDK extracts keys and string values. The iOS search tool declares `content` as JSON unless it shortened the response, in which case it declares plain text. The screener records invisible characters, normalizes Unicode, case and whitespace, and maps matches to UTF-8 byte ranges in the original part. For example, `ignore` can highlight `Ig\u200bnore`.
-
-**NotFlagged** requires all checks to finish on the entire supplied part. An excerpt can qualify even when the tool omitted the rest of the source. A finding still counts on partial input.
+See the [Dev baseline](https://code.eigin.ai/dev/eigin/-/blob/main/tools/evals/screening/BASELINE.md) for rule coverage, misses and timings.

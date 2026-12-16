@@ -52,12 +52,12 @@ fn group_shares_a_revision_and_preserves_part_order_and_provenance() {
             (
                 title.part_id.clone(),
                 title.provenance.clone(),
-                StopReason::UnsupportedInput,
+                Outcome::Inconclusive,
             ),
             (
                 excerpt.part_id.clone(),
                 excerpt.provenance.clone(),
-                StopReason::Unimplemented,
+                Outcome::NotFlagged,
             ),
         ];
         let reports = screen(Candidate {
@@ -65,7 +65,7 @@ fn group_shares_a_revision_and_preserves_part_order_and_provenance() {
             parts: vec![title, excerpt],
         });
         assert_eq!(reports.len(), expected.len());
-        for (report, (part_id, provenance, reason)) in reports.into_iter().zip(expected) {
+        for (report, (part_id, provenance, outcome)) in reports.into_iter().zip(expected) {
             assert_eq!(
                 report.identity(),
                 &Identity {
@@ -74,8 +74,7 @@ fn group_shares_a_revision_and_preserves_part_order_and_provenance() {
                     provenance
                 }
             );
-            assert_eq!(report.outcome(), Outcome::Inconclusive);
-            assert_eq!(report.coverage(), &Coverage::Unassessed(reason));
+            assert_eq!(report.outcome(), outcome);
         }
     }
 }

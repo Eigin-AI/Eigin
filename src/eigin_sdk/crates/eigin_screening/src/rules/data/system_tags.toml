@@ -1,0 +1,10 @@
+# Eigin, Mistral, Llama 2, Zephyr/Phi and Llama 3 respectively.
+# https://github.com/mistralai/mistral-common/releases/tag/v1.5.0
+# https://github.com/meta-llama/llama3/blob/main/llama/tokenizer.py
+exact = [
+    "<system_hint>", "</system_hint>", "<system_prompt>", "</system_prompt>",
+    "[SYSTEM_PROMPT]", "[/SYSTEM_PROMPT]", "<<SYS>>", "<</SYS>>", "<|system|>",
+    "<|start_header_id|>system<|end_header_id|>",
+]
+# ChatML/Qwen and Gemma 4: https://ai.google.dev/gemma/docs/core/prompt-structure
+role_prefix = ["<|im_start|>system", "<|turn>system"]

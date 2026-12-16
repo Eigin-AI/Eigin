@@ -508,7 +508,9 @@ dependencies = [
  "icu_properties",
  "serde",
  "serde_json",
+ "toml",
  "unicode-normalization",
+ "web-time",
 ]
 
 [[package]]

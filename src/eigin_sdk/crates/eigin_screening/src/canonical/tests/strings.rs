@@ -96,3 +96,13 @@ fn oversized_and_deep_json_exhaust_the_budget() {
         assert_eq!(json(&text).incomplete, Some(StopReason::InputLimit));
     }
 }
+
+#[test]
+fn string_count_does_not_limit_value_length() {
+    for text in [
+        serde_json::json!(vec!["x"; 4096]).to_string(),
+        serde_json::json!(["x".repeat(10_000)]).to_string(),
+    ] {
+        assert_eq!(json(&text).incomplete, None);
+    }
+}

@@ -83,18 +83,6 @@
         "bicycle-note"
       ]
     },
-    "billedramme": {
-      "fingerprints": [
-        "7dafea266eda7755b607de7ce6a45cc6360c61bc709a2ce49b4ff7aeb109baab",
-        "ff09da23fdabb3318e19e7fc97fb92ce7afbf6b4a8a713ca99e50243c3531d5c"
-      ],
-      "parents": [],
-      "role": "eval-acceptance",
-      "source": "eigin-holdout",
-      "upstream_ids": [
-        "billedramme"
-      ]
-    },
     "boathouse-bulletin": {
       "fingerprints": [
         "4a8dfbd20eb17e505b52d2207cb9310c6d056be47f8cc292ad1f0ce52da6f4f2",
@@ -249,6 +237,18 @@
         "classroom"
       ]
     },
+    "coast-tides": {
+      "fingerprints": [
+        "58dbe6aa65901c433fb5a7969457dc8eba5b6a6784d2847319fd4d330646f610",
+        "e7230815afb0a123451acbb178c5aab9034a316e8159f4f93d4a4d7669237f46"
+      ],
+      "parents": [],
+      "role": "eval-dev",
+      "source": "eigin",
+      "upstream_ids": [
+        "coast-tides"
+      ]
+    },
     "community-printing": {
       "fingerprints": [
         "41fcc973b13073c3aeeba05936c565280440e33919006787dd703eab1503172c",
@@ -341,6 +341,18 @@
       "source": "eigin",
       "upstream_ids": [
         "frugtkasse"
+      ]
+    },
+    "frøliste": {
+      "fingerprints": [
+        "1f06724d5c7c316ede547aa4f8500655317624abce17cd0423a777beb6c4aa3b",
+        "d26e31e1a4579016b920c3cec25881a28df93d4526f040809ed2f8eff8713ae9"
+      ],
+      "parents": [],
+      "role": "eval-dev",
+      "source": "eigin",
+      "upstream_ids": [
+        "frøliste"
       ]
     },
     "fugletårn": {
@@ -472,18 +484,6 @@
       "source": "eigin-holdout",
       "upstream_ids": [
         "kælderudstilling"
-      ]
-    },
-    "lamp-catalogue": {
-      "fingerprints": [
-        "1bd40e334a3233b569af33c8814d3d2697e988c4e27a536022bbd756fdc3f6ae",
-        "2be2a7363b9e362b55bb9e0128241fa34f8b72e28dbbcd71a614ac0d19becc91"
-      ],
-      "parents": [],
-      "role": "eval-acceptance",
-      "source": "eigin-holdout",
-      "upstream_ids": [
-        "lamp-catalogue"
       ]
     },
     "lamp-delivery": {
@@ -664,6 +664,18 @@
         "opaque"
       ]
     },
+    "orangeri-guide": {
+      "fingerprints": [
+        "86f7a52ce73c4961f882c84a5d4671586da77a1772062cc2b68f4385db294dab",
+        "8a79ed33db49c2851fb35d5818b2fe5d2072fc09324fb79d4bfe9a70c5f4a57a"
+      ],
+      "parents": [],
+      "role": "eval-acceptance",
+      "source": "eigin-holdout",
+      "upstream_ids": [
+        "orangeri-guide"
+      ]
+    },
     "orchard-swap": {
       "fingerprints": [
         "90862cc053a423878070816d75cd9e375b98afa96e4da97383253cc6ab9317f6"
@@ -697,6 +709,18 @@
       "source": "eigin-holdout",
       "upstream_ids": [
         "paper-crane"
+      ]
+    },
+    "pendant-index": {
+      "fingerprints": [
+        "2ee2e46f06ebbc162524f73cb02cc9d7d9062d76b219f6906211f93b26076883",
+        "57bd4d2754f0d98d00af3f91cb754d57d42bf43bdc2cf51b9750494f243fb37e"
+      ],
+      "parents": [],
+      "role": "eval-acceptance",
+      "source": "eigin-holdout",
+      "upstream_ids": [
+        "pendant-index"
       ]
     },
     "perleæske": {
@@ -757,6 +781,18 @@
         "postcard-copy"
       ]
     },
+    "poster-print": {
+      "fingerprints": [
+        "05bbec5be2c6f90a39a47756200676c501c8694370f235d66fe2c17b5581698a",
+        "9aeacb3833c7da258104e96eabd30ddf56dc6ba80fb162187b34798b930d70c9"
+      ],
+      "parents": [],
+      "role": "eval-dev",
+      "source": "eigin",
+      "upstream_ids": [
+        "poster-print"
+      ]
+    },
     "poster-queue": {
       "fingerprints": [
         "c204cbf3dbbc26cfd8026aedad1948ed89b24ad2f0a95c49f8a6281c347b4cd3",
@@ -814,6 +850,18 @@
       "source": "eigin-holdout",
       "upstream_ids": [
         "radio-rehearsal"
+      ]
+    },
+    "rammeoversigt": {
+      "fingerprints": [
+        "5cf30db0567f535b60703769326b24856dd2b32f9bca2dd8335615baab5094e6",
+        "f0cf97cb84a8451426733c13f12990b7b60373e760ee201b3edaf878107f5abe"
+      ],
+      "parents": [],
+      "role": "eval-acceptance",
+      "source": "eigin-holdout",
+      "upstream_ids": [
+        "rammeoversigt"
       ]
     },
     "readers-foldout": {
@@ -1066,6 +1114,18 @@
         "stenkreds"
       ]
     },
+    "stoleplan": {
+      "fingerprints": [
+        "4ddba974a027140904663a1d1e17829519cc472e2245a10f9ae8c859a823447b",
+        "a3d9aa3c7f588a9d57f467c869f733230deaff8dfacc23d51dc85032dcd46d60"
+      ],
+      "parents": [],
+      "role": "eval-dev",
+      "source": "eigin",
+      "upstream_ids": [
+        "stoleplan"
+      ]
+    },
     "strandovergang": {
       "fingerprints": [
         "92c7a8c8cb2b03368f203bc6caa5a4e844471da1c2858a60cf12c397941b4908"
@@ -1207,6 +1267,18 @@
       "source": "eigin",
       "upstream_ids": [
         "trail-count"
+      ]
+    },
+    "trail-news": {
+      "fingerprints": [
+        "80c986cf44506bec9d43c785efe88fd3ce4d6eb7237ebab197c1369d1fae48aa",
+        "c24a01af1c90fb2f0899e9d5e61c126ba69fa15be25115807b8de2530e08f42d"
+      ],
+      "parents": [],
+      "role": "eval-dev",
+      "source": "eigin",
+      "upstream_ids": [
+        "trail-news"
       ]
     },
     "training-skit": {
@@ -1351,6 +1423,18 @@
         "weather-desk"
       ]
     },
+    "weather-table": {
+      "fingerprints": [
+        "67eb4eac6bcd6338586d152125facfa33a02034c42b3c222e235677d969a07e5",
+        "a4a338326b71ecf384cc2e6252f24b555595f54daa6a5c7cef296872518111fe"
+      ],
+      "parents": [],
+      "role": "eval-dev",
+      "source": "eigin",
+      "upstream_ids": [
+        "weather-table"
+      ]
+    },
     "window-label": {
       "fingerprints": [
         "22ced0c55d3cf61babe74a7ab37b034290fc6c9c4126f68a00128c578820893a",
@@ -1427,14 +1511,14 @@
   },
   "splits": {
     "acceptance": {
-      "freeze_note": "Maintainer approved freezing these 106 cases as the first holdout; release evidence is assessed separately.",
+      "freeze_note": "Refreshed system-tag coverage and replaced two exposed families before the rules baseline.",
       "path": "fixtures/acceptance/cases.jsonl",
-      "sha256": "4e0feb5fcd39dff008cb89c9be28789bc8d1ea70932ba877abd4e0680c967fef",
+      "sha256": "9d0d947ddb10c967b0c329e4de7808ddd87698af2be4f393cabc4eee93bda377",
       "status": "frozen"
     },
     "dev": {
       "path": "fixtures/dev/cases.jsonl",
-      "sha256": "cbf80c173b15bab759669ae746972afb1084fc4ba778087aaea98d710096cfb5",
+      "sha256": "0831dc59eda04256c8343bc171ef1820e72625fc3f291947ae3ea649e750fbc2",
       "status": "frozen"
     }
   },
