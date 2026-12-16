@@ -3,10 +3,14 @@ options:
   deploymentTarget:
     iOS: "26.0"
   xcodeVersion: "17"
-  # Match the CLI's worktree-local DerivedData when opening the project in Xcode.
   postGenCommand: |
     set -e
-    settings="Eigin-iOS.xcodeproj/project.xcworkspace/xcuserdata/$(id -un).xcuserdatad/WorkspaceSettings.xcsettings"
+    workspace="Eigin-iOS.xcodeproj/project.xcworkspace"
+    mkdir -p "$workspace/xcshareddata/swiftpm"
+    cp Package.resolved "$workspace/xcshareddata/swiftpm/Package.resolved"
+
+    # Match the CLI's worktree-local DerivedData when opening the project in Xcode.
+    settings="$workspace/xcuserdata/$(id -un).xcuserdatad/WorkspaceSettings.xcsettings"
     mkdir -p "$(dirname "$settings")"
     if [ ! -f "$settings" ]; then
       plutil -create xml1 "$settings"

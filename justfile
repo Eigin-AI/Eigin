@@ -26,13 +26,12 @@ generate *args:
             if (( $# > 1 )) && ! [[ $# == 2 && $1 == ios && $2 == screenshots ]]; then
                 echo 'Expected all | ios [screenshots]' >&2; exit 1
             fi
-            {{ tools }} check-prerequisites "$1"
-            vars="$({{ tools }} config export ios)"
-            eval "$vars"
-            {{ tools }} generate "$1"
-            if (( $# == 2 )); then
+            just _generate-project "$@"
+            if [[ $1 == ios && $# == 1 ]]; then
                 cd {{ ios_dir }}
-                bundle exec fastlane ios screenshots env:staging
+                project=Eigin-iOS.xcodeproj
+                xcodebuild -resolvePackageDependencies -project "$project" -scheme EiginDev -derivedDataPath DerivedData
+                cp "$project/project.xcworkspace/xcshareddata/swiftpm/Package.resolved" Package.resolved
             fi ;;
         gallery)
             shift
@@ -50,6 +49,20 @@ generate *args:
             fi ;;
         *) {{ tools }} generate "$@" ;;
     esac
+
+[private]
+[positional-arguments]
+_generate-project target action="":
+    #!/usr/bin/env bash
+    set -euo pipefail
+    {{ tools }} check-prerequisites "$1"
+    vars="$({{ tools }} config export ios)"
+    eval "$vars"
+    {{ tools }} generate "$1"
+    if [[ $2 == screenshots ]]; then
+        cd {{ ios_dir }}
+        bundle exec fastlane ios screenshots env:staging
+    fi
 
 [doc('Configure: init [--force] | check | secret NAME --env ENV | export ios|contributors|relay|tf-vars [--env ENV]')]
 [positional-arguments]
@@ -104,7 +117,7 @@ hooks action *args:
 # --- Test ---
 
 [private]
-_test-ios env="staging" verbose="false" selector="": (generate "ios")
+_test-ios env="staging" verbose="false" selector="": (_generate-project "ios")
     #!/usr/bin/env bash
     set -euo pipefail
     if [[ -z ${IOS_TEST_DESTINATION:-} ]]; then
@@ -116,7 +129,7 @@ _test-ios env="staging" verbose="false" selector="": (generate "ios")
     scheme=$([ {{ quote(env) }} = "staging" ] && echo "EiginDev" || echo "Eigin")
     args=(-project "{{ ios_dir }}/Eigin-iOS.xcodeproj"
         -scheme "$scheme" -destination "$IOS_TEST_DESTINATION"
-        -derivedDataPath "${IOS_TEST_DERIVED_DATA:-{{ ios_dir }}/DerivedData}" -skipMacroValidation
+        -derivedDataPath "${IOS_TEST_DERIVED_DATA:-{{ ios_dir }}/DerivedData}" -onlyUsePackageVersionsFromResolvedFile -skipMacroValidation
         -skip-testing:EiginTests/ProviderIntegrationTests)
     if [[ -n {{ quote(selector) }} ]]; then args+=("-only-testing:"{{ quote(selector) }}); fi
     if [[ -n ${IOS_TEST_RESULT_BUNDLE:-} ]]; then args+=(-resultBundlePath "$IOS_TEST_RESULT_BUNDLE"); fi
@@ -229,16 +242,16 @@ _test-contributor-postgres:
 # --- Build ---
 
 [private]
-_build-ios env="staging" verbose="false": (generate "ios")
+_build-ios env="staging" verbose="false": (_generate-project "ios")
     #!/usr/bin/env bash
     scheme=$([ {{ quote(env) }} = "staging" ] && echo "EiginDev" || echo "Eigin")
     if [ "{{ verbose }}" = "true" ]; then
         xcodebuild -project "{{ ios_dir }}/Eigin-iOS.xcodeproj" \
-            -scheme "$scheme" -destination 'generic/platform=iOS Simulator' -derivedDataPath "{{ ios_dir }}/DerivedData" -skipMacroValidation build
+            -scheme "$scheme" -destination 'generic/platform=iOS Simulator' -derivedDataPath "{{ ios_dir }}/DerivedData" -onlyUsePackageVersionsFromResolvedFile -skipMacroValidation build
     else
         {{ tools }} exec --log "{{ log_dir }}/ios-build.log" --label "Building Eigin for iOS" -- \
             xcodebuild -project "{{ ios_dir }}/Eigin-iOS.xcodeproj" \
-                -scheme "$scheme" -destination 'generic/platform=iOS Simulator' -derivedDataPath "{{ ios_dir }}/DerivedData" -skipMacroValidation build
+                -scheme "$scheme" -destination 'generic/platform=iOS Simulator' -derivedDataPath "{{ ios_dir }}/DerivedData" -onlyUsePackageVersionsFromResolvedFile -skipMacroValidation build
     fi
 
 [private]
@@ -360,7 +373,7 @@ release target env="" *args:
         screenshots) lane=sync_screenshots ;;
         *) echo 'Expected testflight | metadata | iap | screenshots' >&2; exit 1 ;;
     esac
-    just generate ios
+    just _generate-project ios
     {{ tools }} version check
 
     # fastlane reads BUNDLE_ID / DEVELOPMENT_TEAM / ASC_* from the environment.

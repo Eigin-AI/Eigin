@@ -87,13 +87,12 @@ fn test_command(
             },
             "-destination",
             &format!("platform=iOS Simulator,id={udid}"),
-            "-parallel-testing-enabled",
-            "NO",
-            "-maximum-concurrent-test-simulator-destinations",
-            "1",
+            "-onlyUsePackageVersionsFromResolvedFile",
             "-skipMacroValidation",
             "-skip-testing:EiginTests/ProviderIntegrationTests",
         ])
+        .args(["-parallel-testing-enabled", "NO"])
+        .args(["-maximum-concurrent-test-simulator-destinations", "1"])
         .arg("-derivedDataPath")
         .arg(derived)
         .arg("-resultBundlePath")

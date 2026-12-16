@@ -24,7 +24,7 @@ The Xcode project is generated from `project.yml` by [XcodeGen](https://github.c
 
 | Command | Use |
 | --- | --- |
-| `just generate ios` | Regenerate the Xcode project. |
+| `just generate ios` | Regenerate the Xcode project and resolve changed Swift requirements. |
 | `just build ios` | Compile for a generic simulator destination without creating a device. |
 | `just run ios simulator` | Run on this worktree's isolated development simulator; reuse its app data. |
 | `just run ios device` | Run on a paired iPhone. |
@@ -38,3 +38,7 @@ For device selection and environment options, see [Run](../contributing/build-fr
 
 Releasing to TestFlight / the App Store is automated via Fastlane — see
 [Releasing](releasing.md).
+
+### Update Swift packages
+
+Edit `src/eigin_ios/project.yml`, then run `just generate ios`. Review and commit the changes to `project.yml` and `src/eigin_ios/Package.resolved` together. Builds and tests use the locked versions.

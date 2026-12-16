@@ -29,6 +29,7 @@ pub fn run_simulator(env: Env, root: &str) -> Result<()> {
         &format!("Building {} for the simulator", app.scheme),
         &PathBuf::from(root).join("logs/ios-build.log"),
         Command::new("xcodebuild")
+            .arg("-onlyUsePackageVersionsFromResolvedFile")
             .arg("-project")
             .arg(app.project())
             .args(["-scheme", &app.scheme])
@@ -78,6 +79,7 @@ pub fn run_device(name: Option<&str>, env: Env, root: &str) -> Result<()> {
         &format!("Building {} for {}", app.scheme, device.name),
         &PathBuf::from(root).join("logs/ios-build.log"),
         Command::new("xcodebuild")
+            .arg("-onlyUsePackageVersionsFromResolvedFile")
             .arg("-project")
             .arg(app.project())
             .args(["-scheme", &app.scheme])

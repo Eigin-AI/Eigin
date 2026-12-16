@@ -94,6 +94,21 @@ fn successful(args: &[&str]) -> String {
 }
 
 #[test]
+fn only_explicit_ios_generation_can_resolve_new_package_versions() {
+    let (output, trace) = invoke(&["generate", "ios"], "xcodebuild", false);
+    assert!(!output.status.success());
+    assert!(
+        trace.contains("xcodebuild\t-resolvePackageDependencies"),
+        "{trace}"
+    );
+    for args in [["build", "ios"], ["test", "ios"]] {
+        let trace = successful(&args);
+        assert!(trace.contains("tools\tgenerate\tios"), "{trace}");
+        assert!(!trace.contains("-resolvePackageDependencies"), "{trace}");
+    }
+}
+
+#[test]
 fn website_build_generates_only_website_inputs_then_builds_its_workspace() {
     assert_eq!(
         successful(&["build", "website"]),

@@ -64,6 +64,7 @@ sys.exit(int(os.environ["XCODE_EXIT"]))
                 self.assertEqual(result.returncode, exit_code, result.stderr)
                 args = json.loads((root / "xcode.json").read_text())
                 self.assertEqual(args[args.index("-scheme") + 1], "EiginDev")
+                self.assertIn("-onlyUsePackageVersionsFromResolvedFile", args)
                 self.assertIn("-skip-testing:EiginTests/ProviderIntegrationTests", args)
                 self.assertEqual(args[-1], "test")
                 calls = [json.loads(line) for line in (root / "cargo.jsonl").read_text().splitlines()]
@@ -122,15 +123,23 @@ class RunnerTests(unittest.TestCase):
                 previous = Path.cwd()
                 os.chdir(temp)
                 try:
+                    state = Path(temp) / "cache/swift-packages/workspace-state.json"
+                    state.parent.mkdir(parents=True)
+                    state.write_text("cached graph")
                     process = Mock(stdout=iter(["test output\n"]))
                     process.wait.return_value = exit_code
+
+                    def start_tests(*args, **kwargs):
+                        self.assertFalse(state.exists())
+                        return process
+
                     runtimes = {"runtimes": [{"identifier": name, "isAvailable": True} for name in
                                             (runner.RUNTIME, "com.apple.CoreSimulator.SimRuntime.watchOS-26-2")]}
                     with patch.dict(os.environ, {"IOS_CACHE_DIR": str(Path(temp) / "cache")}), \
                             patch.object(runner, "select_xcode"), patch.object(runner, "install_tools"), \
                             patch.object(runner, "prepare", return_value=Path(temp)), \
                             patch.object(runner, "output", side_effect=[json.dumps(runtimes), "Xcode", "rustc", "device-id"]), \
-                            patch.object(subprocess, "Popen", return_value=process) as command, \
+                            patch.object(subprocess, "Popen", side_effect=start_tests) as command, \
                             patch.object(subprocess, "run") as cleanup, \
                             patch.object(runner, "reports") as reports, \
                             contextlib.redirect_stdout(io.StringIO()):
