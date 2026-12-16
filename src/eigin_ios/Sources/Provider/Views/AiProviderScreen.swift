@@ -14,6 +14,7 @@ struct AiProviderScreen: View {
     @Environment(\.colors) private var colors
     @Environment(\.dismiss) private var dismiss
     @Environment(\.modelContext) private var modelContext
+    @Injected(\.aiConsentStore) private var consentStore
     @Injected(\.keychainService) private var keychainService
     @Injected(\.infercomCredentialStore) private var infercomCredentialStore
 
@@ -398,17 +399,24 @@ struct AiProviderScreen: View {
     }
 
     private func removeProvider() {
-        keychainService.delete(key: keychainService.providerKey(for: provider.id))
-        switch signInKind {
+        let id = provider.id
+        let kind = signInKind
+        do {
+            try consentStore.removeProvider(provider, from: modelContext)
+        } catch {
+            connectionError = ConnectionError(from: error)
+            return
+        }
+        keychainService.delete(key: keychainService.providerKey(for: id))
+        switch kind {
         case .chatGPTSubscription:
-            Task { await chatGPTCredentialStore.clear(providerID: provider.id) }
+            Task { await chatGPTCredentialStore.clear(providerID: id) }
         case .infercomSignIn:
             // Revoke the refresh token server-side, then drop local tokens.
-            Task { await infercomCredentialStore.revokeAndClear(providerID: provider.id) }
+            Task { await infercomCredentialStore.revokeAndClear(providerID: id) }
         case nil:
             break
         }
-        modelContext.delete(provider)
         dismiss()
     }
 

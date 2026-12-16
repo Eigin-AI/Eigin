@@ -1,4 +1,5 @@
 #if DEBUG
+import Factory
 import Foundation
 import SwiftData
 
@@ -163,6 +164,7 @@ enum DataExportService {
         let package = try decoder.decode(DataExportPackage.self, from: data)
 
         try clearExistingData(context)
+        Container.shared.aiConsentStore().reconcile(activeAddresses: [])
         importProvidersAndAgents(package, context: context)
         importSpaces(package, context: context)
         let chats = importChats(package, context: context)
