@@ -43,8 +43,10 @@ struct EiginApp: App {
             await Container.shared.creditsService().startOutstandingRedemption()
         }
 
-        // Register background prompt task and notification delegate.
         let container = Container.shared.modelContainer()
+        Container.shared.aiConsentStore().pruneOrphans(in: container.mainContext)
+
+        // Register background prompt task and notification delegate.
         BackgroundPromptScheduler.register(container: container)
         let notificationDelegate = NotificationDelegate(modelContainer: container)
         let center = UNUserNotificationCenter.current()

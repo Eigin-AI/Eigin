@@ -83,6 +83,7 @@ final class ScreenshotModeInstaller: NSObject, ScreenshotModeInstalling {
     /// Fakes for everything that could reach the network, StoreKit, or system
     /// permissions while a scene renders. Previews share most of them.
     private static func registerFakes() {
+        Container.shared.aiConsentStore.register { ScreenshotConsent() }
         Container.shared.keychainService.register { PreviewKeychainService() }
         Container.shared.chatService.register { PreviewChatService() }
         Container.shared.providerModelRefresher.register { PreviewProviderModelRefresher() }
@@ -97,4 +98,16 @@ final class ScreenshotModeInstaller: NSObject, ScreenshotModeInstalling {
         Container.shared.healthService.register { FakeHealthService() }
         Container.shared.storeKitPurchaseService.register { FakeStoreKitPurchaseService() }
     }
+}
+
+private struct ScreenshotConsent: AIConsentStore {
+    func isAllowed(baseURL: String) -> Bool {
+        true
+    }
+
+    func allow(baseURL: String) {}
+
+    func revoke(baseURL: String) {}
+
+    func reconcile(activeAddresses: Set<String>?) {}
 }

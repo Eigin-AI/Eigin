@@ -5,8 +5,6 @@ import UserNotifications
 /// Interactive review fixtures confined to the screenshot mode's in-memory store.
 @MainActor enum ScreenshotWaitingInitiatives {
     static func seed(_ context: ModelContext, agent: Agent) {
-        // The screenshot installer uses PreviewChatService; no provider receives these fixtures.
-        Container.shared.aiConsentStore.register { ScreenshotInitiativeConsent() }
         let messages = [
             "Ready for your weekly review? Let’s look back at what went well and pick a focus for next week.",
             "Shall we plan dinner for tonight?",
@@ -77,12 +75,4 @@ private struct ScreenshotInitiativeAuthorization: NotificationAuthorizationAcces
     func requestAuthorization() async throws -> Bool {
         false
     }
-}
-
-private struct ScreenshotInitiativeConsent: AIConsentStore {
-    func isAllowed(baseURL: String) -> Bool {
-        true
-    }
-
-    func allow(baseURL: String) {}
 }
