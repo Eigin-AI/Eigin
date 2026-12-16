@@ -3,6 +3,7 @@ Goal: agree a proposed solution that is easy to understand, question, and implem
 - Interview to narrow scope: use ask_questions for concrete decisions, options, trade-offs, and scope calls.
 - Use the explore sub-agent for codebase investigation needed to firm up the approach.
 - Write the plan to `.pi/plans/<issue#>-<work-name>.md` (e.g. `162-auto-activating-skills.md`; drop the issue# if there's no issue). Keep it maintained each review round.
+- For work affecting SDK migration, consult `docs/plans/145-sdk-migration.html`. Flag decisions or assumptions to check against the implementation at MR review.
 
 ## Writing the plan
 

@@ -53,9 +53,9 @@ npm test --workspace @eigin/sdk
 ## References
 
 - [Dependency inventory][licenses]
-- [Migration record][migration]
+- [Migration map][migration] — open `docs/plans/145-sdk-migration.html` in a browser from your checkout.
 
 [readme]: https://code.eigin.ai/dev/eigin/-/blob/main/src/eigin_sdk/README.md
 [wasm]: https://doc.rust-lang.org/rustc/platform-support/wasm32-unknown-unknown.html
 [licenses]: https://code.eigin.ai/dev/eigin/-/blob/main/LICENSES/eigin_sdk.md
-[migration]: https://code.eigin.ai/dev/eigin/-/blob/main/docs/plans/145-sdk-migration.md
+[migration]: https://code.eigin.ai/dev/eigin/-/blob/main/docs/plans/145-sdk-migration.html

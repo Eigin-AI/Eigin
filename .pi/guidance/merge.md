@@ -2,6 +2,10 @@
 
 Open the GitLab MR, address review comments, and hand off the tested revision.
 
+## SDK migration check
+
+Before opening an MR and again after review, ask whether planning, implementation, tests or feedback changed an SDK migration decision or revealed a reusable lesson. If so, update `docs/plans/145-sdk-migration.html` in the same MR before final checks. Link evidence in the Agent insights. Update the Human overview only when ownership, priorities or a decision changes. Skip routine progress and duplicate notes.
+
 ## Open the MR
 
 1. Fetch the target branch. Run `just ci --base origin/<target>` and confirm the tested branch is pushed. Report any failed or unavailable check before opening the MR.

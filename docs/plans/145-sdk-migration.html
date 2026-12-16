@@ -1,0 +1,886 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>SDK migration · Eigin</title>
+<style>
+  :root { --ink:#153634; --muted:#506663; --line:#d2ddd6; --green:#076555; --amber:#bc7026; --paper:#f8f9f5 }
+  * { box-sizing:border-box }
+  body { margin:0 auto; padding:0 4vw 3rem; max-width:1190px; background:var(--paper); color:var(--ink); font:16px/1.5 system-ui,sans-serif }
+  header, .links, .legend { display:flex; align-items:center; gap:1rem; flex-wrap:wrap }
+  header { padding:1.35rem 0; justify-content:space-between }
+  header span { color:var(--muted); font-weight:400 }
+  a { color:var(--green); text-underline-offset:.2em; overflow-wrap:anywhere }
+  a:hover { text-decoration-thickness:2px }
+  p,figure,h1,h2 { margin:0 }
+  h1,h2 { font:400 clamp(2.4rem,4.2vw,3.55rem)/1.04 Georgia,serif; letter-spacing:-.035em }
+  h1 { margin:.65rem 0 1rem; text-wrap:balance }
+  h2 { font-size:clamp(1.7rem,3vw,2.1rem); margin:1.7rem 0 .9rem }
+  .hero { display:grid; grid-template-columns:1fr 1.4fr; align-items:center; gap:clamp(1rem,3vw,2.5rem); background:var(--ink); color:white; padding:clamp(1rem,2.4vw,2rem); border-radius:1rem }
+  .hero p { color:#e0ede6; max-width:67ch }
+  .eyebrow { font-size:.75rem; font-weight:700; letter-spacing:.09em; text-transform:uppercase; color:#a0e3c9 }
+  .legend { justify-content:space-between; gap:.6rem; margin-bottom:.55rem; font-size:.9rem }
+  .switch { display:flex; background:#0b2525; padding:.25rem; border-radius:2rem }
+  .switch button { color:#e0ede6 }
+  .switch button[aria-pressed=true] { background:#b1ebd2; color:var(--ink) }
+  .architecture { font-size:.88rem }
+  .branch { margin-left:.55rem; padding-left:1rem; border-left:1px solid #679087 }
+  .part { display:flex; align-items:center; justify-content:space-between; gap:.3rem; padding:.23rem 0; position:relative }
+  .part::before { content:''; position:absolute; width:.72rem; left:-1rem; top:50%; border-top:1px solid #679087 }
+  .part small, .domain article>span { font-size:.78rem; min-width:3.85rem; width:fit-content; text-align:center; font-weight:650; color:#132835; background:var(--badge); padding:.12rem .45rem; border-radius:.4rem }
+  .part.changes { font-weight:650; color:var(--badge-text,var(--badge)) }
+  .part.changes small { outline:1px solid var(--badge-text,var(--badge)); outline-offset:2px }
+  .service { font-weight:650; margin:.25rem 0 }
+  .hero .explanation { font-size:.9rem; margin-top:.85rem; color:#c8e1da }
+  .hero h1 { font-size:clamp(1.95rem,3.2vw,2.75rem) }
+  .hero .focus { color:#b6e2d5; font-size:.84rem; padding:0; text-decoration:underline; text-underline-offset:.2rem; margin-top:.85rem }
+  @media(max-width:800px) {
+    .hero { grid-template-columns:1fr }
+    .hero h1 { max-width:24ch }
+    .hero figure { padding-top:.85rem; border-top:1px solid #547870 }
+    .architecture { font-size:.83rem }
+    .hero .switch button { padding:.28rem .6rem }
+  }
+  section { margin-bottom:1.5rem }
+  .question { display:flex; flex-direction:column; gap:.16rem }
+  .question span { font-size:.93rem; color:var(--muted) }
+  details { border-top:1px solid var(--line) }
+  summary { display:flex; justify-content:space-between; align-items:center; gap:.8rem; cursor:pointer; padding:1rem .75rem; list-style:none }
+  summary::-webkit-details-marker { display:none }
+  summary::after { content:'+'; color:var(--green); font-size:1.25rem; line-height:1 }
+  details[open]>summary::after { content:'−' }
+  summary:hover, details[open]>summary { background:#eaf1ea }
+  .why { padding:1rem; background:white }
+  details p,li { max-width:78ch; margin-bottom:.75rem }
+  details p:last-child { margin-bottom:0 }
+  .links { font-size:.89rem }
+  .links + p, .links + details { margin-top:1rem }
+  .reference { font-size:.92rem; color:var(--muted) }
+  .reference>details:last-child { border-bottom:1px solid var(--line) }
+  .reference details details>summary { font-weight:600 }
+  .reference .why { color:var(--ink) }
+  ul,ol { padding-left:1.3rem }
+  code { overflow-wrap:anywhere }
+  @media(max-width:720px) { body { font-size:15px } }
+  [hidden] { display:none !important }
+  .views { display:flex; background:#e4ece6; padding:.22rem; border-radius:2rem }
+  button { font:600 .88rem/1.5 system-ui,sans-serif; padding:.35rem .95rem; border:0; border-radius:2rem; background:transparent; color:var(--ink); cursor:pointer }
+  button[aria-pressed=true], #copy { background:var(--ink); color:white }
+  button:hover { text-decoration:underline }
+  .actions { display:flex; flex-wrap:wrap; align-items:center; gap:1rem; color:var(--muted); font-size:.9rem }
+  pre { background:white; padding:clamp(.85rem,3vw,2rem); border:1px solid var(--line); border-radius:.75rem; white-space:pre-wrap; overflow-wrap:anywhere; font: .9rem/1.6 ui-monospace,monospace }
+  @media(max-width:620px) {
+    header { gap:.6rem; padding:1rem 0 }
+    header .links { order:1; width:100% }
+    button { font-size:.8rem; padding:.32rem .62rem }
+  }
+  .inventory { margin:0 0 1.4rem }
+  .domain-bar { display:flex; flex-wrap:wrap; gap:.3rem 1rem; align-items:center; font-size:.8rem; color:var(--muted) }
+  .domain-bar strong { margin-right:auto; font-size:.94rem; color:var(--ink) }
+  .domain-bar span { display:flex; align-items:center; gap:.35rem }
+  .domain-bar i,.tiles i { display:block; background:var(--tone); height:.65rem; width:.65rem; border-radius:.15rem }
+  [data-state="SDK"] { --tone:#13846b; --badge:#a0e3c9 }
+  [data-state="Shared"] { --tone:#e8bc29; --badge:#ffe282 }
+  [data-state="iOS"] { --tone:var(--amber); --badge:color-mix(in srgb, var(--amber) 45%, white) }
+  [data-state="Host"] { --tone:#9261c6; --badge:#d9baff }
+  [data-state="Idea"], [data-state="Open"] {
+    --tone:repeating-linear-gradient(120deg,#b7bebe 0 2px,#edf0ec 2px 4px);
+    --badge:repeating-linear-gradient(120deg,#d9dfdf 0 2px,#edf0ec 2px 4px);
+    --badge-text:#edf0ec;
+  }
+  .domains { display:grid; grid-template-columns:repeat(6,1fr); gap:.45rem; margin:.6rem 0 }
+  .domains button { min-width:0; text-align:left; border:1px solid var(--line); padding:.65rem; border-radius:.55rem; background:white }
+  .domains button[aria-expanded=true] { border-color:var(--green); background:#e4efe8 }
+  .domains button::after { content:'+'; float:right; color:var(--muted) }
+  .domains button[aria-expanded=true]::after { content:'−' }
+  .tiles { display:flex; gap:8px; margin-bottom:.55rem }
+  .tiles i { min-width:0; flex:1; height:.85rem }
+  .affected { outline:2px solid var(--ink); outline-offset:1px }
+  .domain { background:white; padding:.7rem 1rem; border:1px solid var(--line); border-radius:.6rem }
+  .domain h3 { margin:.25rem 0 .55rem }
+  .domain article { display:grid; grid-template-columns:6rem 1fr 2.4fr auto; align-items:baseline; gap:.7rem; font-size:.88rem; padding:.6rem 0; border-top:1px solid var(--line) }
+  .domain article p { color:var(--muted) }
+  .domain article small { display:flex; gap:.4rem }
+  .domain article.impact { background:#f4f6f7 }
+  .inventory.focused article:not(.impact) { display:none }
+  .domain article.impact strong::after { content:' · in focus'; font-weight:400; color:var(--muted) }
+  .scope { font-size:.81rem; color:var(--muted) }
+  .compare { display:grid; grid-template-columns:1.15fr 1.65fr 1fr .8fr .85fr; text-align:left; gap:1rem; align-items:center; width:100%; padding:.8rem; border-radius:0; border-top:1px solid var(--line); font-size:.9rem; font-weight:400 }
+  .compare[aria-pressed=true] { color:var(--ink); background:#e2efe7; box-shadow:inset 3px 0 var(--green) }
+  .compare[aria-pressed=true] strong::after { content:' ✓' }
+  .rating { position:relative; display:grid; gap:.3rem; justify-items:start }
+  .bars { display:flex; gap:3px; width:min(4.4rem,100%) }
+  .bars i { flex:1; height:.76rem; background:#d3dcd7; border-radius:3px }
+  .bars i.filled { background:var(--amber) }
+  .rating[data-label="Portable scope"] .filled { background:#0a7967 }
+  .rating em { position:absolute; bottom:calc(100% + .26rem); background:var(--ink); color:white; padding:.12rem .45rem; border-radius:.25rem; font-size:.76rem; font-style:normal; opacity:0; pointer-events:none; z-index:2 }
+  .rating:hover em, .compare:focus-visible .rating em { opacity:1 }
+  .head { color:var(--muted); font-size:.8rem; border:0 }
+  .rubric { margin:.7rem 0 1.6rem }
+  @media(max-width:1020px) {
+    .domains { grid-template-columns:repeat(3,1fr) }
+    .domain article { grid-template-columns:5rem 1fr auto; gap:.15rem .5rem }
+    .domain article p { grid-row:2; grid-column:1/-1 }
+  }
+  @media(max-width:710px) {
+    .compare { grid-template-columns:repeat(3,1fr); gap:.4rem; font-size:.83rem }
+    .head { display:none }
+    .compare strong, .compare span:first-of-type { grid-column:1/-1 }
+    .compare .rating::before { content:attr(data-label); display:block; color:var(--muted); font-size:.74rem }
+    .domains button { font-size:.76rem; padding:.5rem .3rem }
+    .domains button::after { display:none }
+    .domain-bar strong { width:100% }
+    .domain-bar { gap:.3rem .6rem }
+    .tiles { gap:5px }
+    .affected { outline-width:1px }
+    .domain article { grid-template-columns:1fr auto }
+    .domain article p { grid-row:3 }
+    .domain article small { grid-row:2; grid-column:1/-1 }
+    .domain article>span { grid-column:2; grid-row:1 }
+    .domain article strong { grid-column:1; grid-row:1 }
+  }
+  @media(max-width:380px) {
+    .domains { grid-template-columns:repeat(2,minmax(0,1fr)) }
+  }
+</style>
+</head>
+<body>
+<header>
+  <strong>Eigin <span>/ SDK migration</span></strong>
+  <a class="links" href="https://code.eigin.ai/dev/eigin/-/milestones/2">GitLab milestone ↗</a>
+  <div class="views" role="group" aria-label="Reading mode" hidden>
+    <button aria-pressed="true" aria-controls="human">Human</button>
+    <button aria-pressed="false" aria-controls="agent">Agent</button>
+  </div>
+</header>
+<p id="issue" role="alert" hidden></p>
+<main>
+<div id="human">
+  <section class="inventory" aria-label="Current ownership">
+    <div class="domain-bar"><strong>Ownership by capability</strong></div>
+    <div class="domains" aria-label="Inspect a domain"></div>
+    <p class="scope">iOS = still to migrate. Host = stays on the platform. Outlines mark the selected move.</p>
+  </section>
+  <div class="hero" id="preview" tabindex="-1">
+    <div>
+      <div class="eyebrow"></div>
+      <h1></h1>
+      <p class="payoff"></p>
+      <p class="explanation" aria-live="polite"></p>
+      <button class="focus">Inspect affected capabilities ↑</button>
+    </div>
+    <figure>
+      <figcaption class="legend">
+        <strong></strong>
+        <div class="switch" role="group" aria-label="Architecture" hidden>
+          <button aria-pressed="true" aria-controls="architecture">Before</button>
+          <button aria-pressed="false" aria-controls="architecture">After</button>
+        </div>
+      </figcaption>
+      <div id="architecture" class="architecture branch"></div>
+    </figure>
+  </div>
+  <section aria-labelledby="next">
+    <h2 id="next">Compare next moves</h2>
+    <p class="scope">More green means more shared behavior. More amber means more host work or storage dependency. Select a row to preview.</p>
+    <div class="compare head" aria-hidden="true"><span>Candidate</span><span>Payoff for another host</span><span>Portable scope</span><span>Host integration</span><span>Storage need</span></div>
+    <div class="options"></div>
+    <details class="rubric">
+      <summary>Recommendation and tradeoffs</summary>
+      <div class="why">
+        <p id="reason"></p>
+        <p>These are estimates. <strong>Portable scope</strong> is the amount of behavior another client can reuse. <strong>Host integration</strong> measures new callbacks and coordination. <strong>Storage need</strong> ranges from a single snapshot to coordinated updates across sessions.</p>
+        <p id="revisit"></p>
+      </div>
+    </details>
+    <h2>Open decision</h2>
+    <details id="storage">
+      <summary><span class="question"><strong>Timing of the storage migration</strong><span>Keep SwiftData for now or move persistence first to unblock more services.</span></span></summary>
+      <div class="why">
+        <p>Small configuration snapshots let services move independently. Repeated cross-language queries or transactions make a stronger case for SDK storage first. Compare the cost of temporary adapters for conversation recovery, memory and background work with a single data migration.</p>
+        <p><strong>Proposed sequence</strong></p>
+        <ol>
+          <li><strong>SDK persistence.</strong> Preserve current models and relationships. Evaluate Turso on native and WebAssembly targets. Prove import, interruption recovery and rollback.</li>
+          <li><strong>Synchronization.</strong> Decide which records need CRDTs. Test offline edits, deletion and convergence. Keep local-only data separate.</li>
+          <li><strong>Agent configuration.</strong> Define what the agent can change through <a href="https://code.eigin.ai/dev/eigin/-/issues/154">PAL</a> and what stays runtime or conversation data.</li>
+        </ol>
+      </div>
+    </details>
+  </section>
+  <div class="reference">
+    <details id="today">
+      <summary>Current ownership &amp; active migrations</summary>
+      <div class="why">
+        <p><strong>SDK today.</strong> Rust drives inference attempts, tool sequencing, recovery and checkpoints. It also owns paging selection, knowledge ranking and system hint composition.</p>
+        <div class="links"><a href="../../src/eigin_sdk/crates/eigin_sdk/src/agent/chat_turn/driver.rs">Turn driver</a><a href="../../src/eigin_sdk/crates/eigin_sdk/src/context/">Context</a><a href="../../src/eigin_sdk/crates/eigin_sdk/src/system_hints/">Hints</a></div>
+        <p><strong>Shared today.</strong> Swift prepares request capabilities, refreshes the tool inventory and connects the SDK runner to native execution.</p>
+        <div class="links"><a href="../../src/eigin_sdk/crates/eigin_sdk/src/agent/chat_turn/types.rs">Host contract</a><a href="../../src/eigin_ios/Sources/Chat/Services/ChatTurnHost.swift">iOS adapter</a></div>
+        <p><strong>Long-term boundary.</strong> The SDK manages credentials and persistence. Hosts present the UI and supply platform capabilities such as Keychain, networking and ML runtimes.</p>
+        <div class="links"><a href="../src/sdk/turn-progression.md">Turn integration</a><a href="../../src/eigin_sdk/crates/eigin_sdk/src/http/types.rs">HTTP interface</a></div>
+        <p><strong>In progress at <a href="https://code.eigin.ai/dev/eigin/-/commit/686cf77c">686cf77c</a>:</strong> <a href="https://code.eigin.ai/dev/eigin/-/issues/535">chat blocks #535</a> and <a href="https://code.eigin.ai/dev/eigin/-/issues/536">speech normalization #536</a>. Both transform text without stored records.</p>
+        <details><summary>Smaller candidates to group with larger work</summary>
+        <ul>
+      <li><a href="https://code.eigin.ai/dev/eigin/-/issues/532">#532 Recurrence</a> — evaluate alongside scheduling, spacing and <a href="https://code.eigin.ai/dev/eigin/-/issues/416">canonical tool inputs</a>. Keep notification registration native.</li>
+      <li><a href="https://code.eigin.ai/dev/eigin/-/issues/533">#533 Skill matching</a> — consider ranking and fallback together. Preserve the difference between unavailable embeddings and no matches.</li>
+      <li><a href="https://code.eigin.ai/dev/eigin/-/issues/534">#534 Title cleanup</a> — defer until conversation metadata moves.</li>
+    </ul>
+        </details>
+      </div>
+    </details>
+  </div>
+</div>
+<div id="agent" hidden>
+  <div class="actions">
+    <button id="copy">Copy text</button>
+    <span role="status">Full record · paths relative to the repository root</span>
+  </div>
+  <pre id="record"></pre>
+</div>
+</main>
+<!-- EDIT HERE: records, proposals, engineering notes. No external files or build step. -->
+<script type="application/json" id="migration-data">
+{
+  "recommended": "tools",
+  "reason": "One authorization path benefits every tool. A single MCP call tests that path across hosts before storage moves. Skill ranking is cheaper if reducing risk matters more than breadth.",
+  "revisit": "Reconsider if the MCP pilot needs a temporary credential database or a different protocol client per platform.",
+  "inventory": [
+    {"domain": "Conversation", "items": [
+      {"id": "turn-progression", "name": "Turn progression", "owner": "SDK", "note": "Rust drives requests, tool rounds, recovery and cancellation.", "sources": ["src/eigin_sdk/crates/eigin_sdk/src/agent/chat_turn/"]},
+      {"id": "request-preparation", "name": "Request preparation", "owner": "SDK", "note": "History selection and outgoing message preparation run in Rust.", "sources": ["src/eigin_sdk/crates/eigin_sdk/src/conversation/preparation.rs"]},
+      {"id": "context-paging", "name": "Context paging", "owner": "SDK", "note": "Rust chooses retained history and masks tool results.", "sources": ["src/eigin_sdk/crates/eigin_sdk/src/context/request_page.rs"]},
+      {"id": "system-hints", "name": "System hints", "owner": "SDK", "note": "The SDK selects, orders and renders sections from supplied context.", "sources": ["src/eigin_sdk/crates/eigin_sdk/src/system_hints/"]},
+      {"id": "compaction", "name": "Compaction", "owner": "Shared", "note": "Rust handles summary windows. Swift coordinates generation and retries.", "sources": ["src/eigin_sdk/crates/eigin_sdk/src/context/summary.rs", "src/eigin_ios/Sources/Chat/Services/CompactionService.swift"]},
+      {"id": "conversation-recovery", "name": "Conversation recovery", "parts": [
+        {"id": "checkpoint-creation", "name": "Checkpoint creation", "owner": "SDK"},
+        {"id": "durable-message-identities", "name": "Durable message identities", "owner": "iOS"},
+        {"id": "paging-state-restoration", "name": "Paging state restoration", "owner": "iOS"}
+      ], "note": "Rust produces checkpoints. Swift maps identities and restores paging state.", "sources": ["src/eigin_sdk/crates/eigin_sdk/src/agent/checkpoint.rs", "src/eigin_ios/Sources/Chat/Services/ContextPagingSession.swift"]},
+      {"id": "title-generation", "name": "Title generation", "owner": "iOS", "note": "Swift owns title eligibility, generation and cleanup.", "sources": ["src/eigin_ios/Sources/Chat/Utilities/ChatTitleGenerator.swift"]}
+    ]},
+    {"domain": "Inference", "items": [
+      {"id": "model-catalog", "name": "Model catalog", "owner": "SDK", "note": "Model matching, defaults and context policy live in Rust.", "sources": ["src/eigin_sdk/crates/eigin_sdk/src/model_catalog/"]},
+      {"id": "model-routing", "name": "Model routing", "parts": [
+        {"id": "attempt-selection", "name": "Attempt selection", "owner": "SDK"}
+      ], "note": "Rust chooses candidates using requirements and supplied provider health.", "sources": ["src/eigin_sdk/crates/eigin_sdk/src/inference/routing/"]},
+      {"id": "cloud-protocols", "name": "Cloud protocols", "owner": "SDK", "note": "Rust handles provider requests, streaming and retries.", "sources": ["src/eigin_sdk/crates/eigin_sdk/src/inference/request_driver/"]},
+      {"id": "provider-sessions", "name": "Provider sessions", "parts": [
+        {"id": "attempt-coordination", "name": "Attempt coordination", "owner": "SDK"},
+        {"id": "session-opening", "name": "Session opening", "owner": "iOS"}
+      ], "note": "Rust drives attempts. Swift validates candidates and opens sessions.", "sources": ["src/eigin_sdk/crates/eigin_sdk/src/inference/request_driver/", "src/eigin_ios/Sources/Inference/Attempts/InferenceRequestFactory.swift"]},
+      {"id": "local-inference", "name": "Local inference", "owner": "Shared", "note": "Rust supplies a common execution interface. Swift adapts model inputs and tool calls.", "sources": ["src/eigin_sdk/crates/eigin_sdk/src/inference/local/", "src/eigin_ios/Sources/Inference/Clients/Local/"]},
+      {"id": "model-installation", "name": "Model installation", "owner": "iOS", "note": "Swift manages downloads, integrity checks and installed versions.", "sources": ["src/eigin_ios/Sources/Core/Assets/"]},
+      {"id": "ml-acceleration", "name": "ML acceleration", "owner": "Host", "note": "Device-specific runtimes load and execute the model.", "sources": ["src/eigin_ios/Sources/Inference/Clients/Local/Gemma4/GemmaRuntime.swift"]}
+    ]},
+    {"domain": "Tools & trust", "items": [
+      {"id": "tool-dispatch", "name": "Tool dispatch", "owner": "Shared", "note": "Rust sequences calls. Swift registers tools and dispatches implementations.", "sources": ["src/eigin_sdk/crates/eigin_sdk/src/agent/chat_turn/", "src/eigin_ios/Sources/Core/Tools/ToolExecutor.swift"]},
+      {"id": "permissions", "name": "Permissions", "parts": [
+        {"id": "permission-evaluation", "name": "Permission evaluation", "owner": "SDK"},
+        {"id": "denial-for-the-rest-of-the-turn", "name": "Denial for the rest of the turn", "owner": "Open"},
+        {"id": "reusable-grant-storage", "name": "Reusable grant storage", "owner": "iOS"}
+      ], "note": "Rust evaluates permission inputs. Swift supplies grant state and coordinates approvals.", "sources": ["src/eigin_sdk/crates/eigin_sdk/src/agent/tool_runner.rs", "src/eigin_ios/Sources/Core/Tools/ToolGrantStore.swift"]},
+      {"id": "result-screening", "name": "Result screening", "owner": "Shared", "note": "The SDK defines screening and normalizes inputs. Detection, admission and review still need work.", "sources": ["src/eigin_sdk/crates/eigin_sdk/src/screening.rs", "src/eigin_ios/Sources/Core/Tools/ScreeningExcerpt.swift"]},
+      {"id": "skill-retrieval", "name": "Skill retrieval", "parts": [
+        {"id": "eligible-skill-selection", "name": "Eligible skill selection", "owner": "SDK"},
+        {"id": "descriptor-embeddings", "name": "Descriptor embeddings", "owner": "Host"},
+        {"id": "lexical-scoring", "name": "Lexical scoring", "owner": "iOS"},
+        {"id": "ranking-and-fallback", "name": "Ranking and fallback", "owner": "iOS"},
+        {"id": "activation", "name": "Activation", "owner": "iOS"}
+      ], "note": "Rust builds hint queries. Swift combines lexical and semantic scores and manages activation.", "sources": ["src/eigin_sdk/crates/eigin_sdk/src/system_hints/sections/skills/", "src/eigin_ios/Sources/Agent/Skill/Services/"]},
+      {"id": "mcp-client", "name": "MCP client", "parts": [
+        {"id": "remote-tool-invocation", "name": "Remote tool invocation", "owner": "iOS"},
+        {"id": "account-setup", "name": "Server account setup", "owner": "iOS"}
+      ], "note": "Swift connects, discovers tools, authenticates and invokes them.", "sources": ["src/eigin_ios/Sources/Provider/MCP/"]},
+      {"id": "account-integrations", "name": "Account integrations", "owner": "iOS", "note": "Swift manages connected accounts and provider-specific operations such as mail.", "sources": ["src/eigin_ios/Sources/Provider/Integration/"]},
+      {"id": "web-tools", "name": "Web tools", "owner": "Shared", "note": "Rust provides Relay search and Markdown helpers. Swift orchestrates fetching and browsing.", "sources": ["src/eigin_sdk/crates/eigin_sdk/src/relay/", "src/eigin_ios/Sources/Agent/Web/Tools/"]},
+      {"id": "device-access", "name": "Device access", "parts": [
+        {"id": "approval-prompt", "name": "Approval prompt", "owner": "Host"}
+      ], "note": "OS prompts and device services such as HealthKit stay native.", "sources": ["src/eigin_ios/Sources/Agent/Health/"]}
+    ]},
+    {"domain": "Agent & memory", "items": [
+      {"id": "knowledge-retrieval", "name": "Knowledge retrieval", "owner": "SDK", "note": "Rust builds a source-backed workspace and scores authorized candidates.", "sources": ["src/eigin_sdk/crates/eigin_sdk/src/knowledge/"]},
+      {"id": "memory-lifecycle", "name": "Memory lifecycle", "owner": "Shared", "note": "Rust scores activation. Swift clusters duplicates, selects stale memories and applies edits.", "sources": ["src/eigin_sdk/crates/eigin_sdk/src/knowledge/ranking.rs", "src/eigin_ios/Sources/Agent/Knowledge/Services/MemoryConsolidation.swift"]},
+      {"id": "space-isolation", "name": "Space isolation", "owner": "iOS", "note": "Swift determines accessible records and applies scope on writes.", "sources": ["src/eigin_ios/Sources/Agent/Space/"]},
+      {"id": "initiatives", "name": "Initiatives", "owner": "iOS", "note": "Swift validates recurrence, spacing and notification capacity.", "sources": ["src/eigin_ios/Sources/Agent/Intent/Services/InitiativeRecurrenceCompiler.swift"]},
+      {"id": "background-work", "name": "Background work", "owner": "iOS", "note": "Swift selects due activities and assembles reflection context.", "sources": ["src/eigin_ios/Sources/Agent/Services/BackgroundPromptService.swift"]},
+      {"id": "agent-configuration", "name": "Agent configuration", "owner": "iOS", "note": "Swift owns editable agent settings and identity.", "sources": ["src/eigin_ios/Sources/Agent/Models/"]},
+      {"id": "pal", "name": "PAL", "owner": "Idea", "note": "Explore a declarative, editable agent layout. Its relationship to chat data is open.", "sources": ["https://code.eigin.ai/dev/eigin/-/issues/154"]},
+      {"id": "os-scheduling", "name": "OS scheduling", "owner": "Host", "note": "The device grants background execution time and delivers notifications.", "sources": ["src/eigin_ios/Sources/Agent/Services/BackgroundPromptScheduler.swift"]}
+    ]},
+    {"domain": "Content & voice", "items": [
+      {"id": "chat-blocks", "name": "Chat blocks", "owner": "Shared", "note": "Rust handles Markdown conversion and truncation. Swift splits streamed content into renderable blocks (#535).", "sources": ["src/eigin_sdk/crates/eigin_sdk/src/markdown/", "src/eigin_ios/Sources/Chat/Models/splitter/"]},
+      {"id": "attachments", "name": "Attachments", "owner": "Shared", "note": "Rust prepares references and image budgets. Swift imports and stores files.", "sources": ["src/eigin_sdk/crates/eigin_sdk/src/conversation/attachments.rs", "src/eigin_ios/Sources/Chat/Services/ChatAttachmentStore.swift"]},
+      {"id": "spoken-text", "name": "Spoken text", "owner": "iOS", "note": "Swift normalizes English and Danish text before synthesis (#536).", "sources": ["src/eigin_ios/Sources/Core/Audio/Utilities/SpokenTextNormalizer.swift"]},
+      {"id": "live-calls", "name": "Live calls", "owner": "iOS", "note": "Swift coordinates the call lifecycle and audio interaction.", "sources": ["src/eigin_ios/Sources/Chat/LiveCall/"]},
+      {"id": "audio-hardware", "name": "Audio hardware", "owner": "Host", "note": "Capture and playback remain device services.", "sources": ["src/eigin_ios/Sources/Core/Audio/"]},
+      {"id": "presentation", "name": "Presentation", "parts": [
+        {"id": "transcript-rendering", "name": "Transcript rendering", "owner": "Host"}
+      ], "note": "Hosts render the conversation and handle user interaction.", "sources": ["src/eigin_ios/Sources/Chat/Views/"]}
+    ]},
+    {"domain": "Foundation", "items": [
+      {"id": "diagnostics", "name": "Diagnostics", "owner": "SDK", "note": "Rust structures events and filters private fields. Hosts choose destinations.", "sources": ["src/eigin_sdk/crates/eigin_sdk/src/diagnostics/"]},
+      {"id": "relay-api", "name": "Relay API", "owner": "SDK", "note": "Rust implements the client for model health, credits, manifests and search.", "sources": ["src/eigin_sdk/crates/eigin_sdk/src/relay/"]},
+      {"id": "wallets", "name": "Wallets", "owner": "Shared", "note": "Rust handles credit requests and failover. Swift maintains wallets and coordinates purchases.", "sources": ["src/eigin_sdk/crates/eigin_sdk/src/inference/eigin_relay/", "src/eigin_ios/Sources/Relay/Credits/Services/"]},
+      {"id": "credentials", "name": "Credentials", "parts": [
+        {"id": "oauth-primitives", "name": "OAuth primitives", "owner": "SDK"},
+        {"id": "credential-refresh", "name": "Credential refresh", "owner": "iOS"},
+        {"id": "provider-settings", "name": "Provider settings", "owner": "iOS"}
+      ], "note": "Rust provides OAuth primitives. Swift resolves, refreshes and revokes provider credentials.", "sources": ["src/eigin_sdk/crates/eigin_sdk/src/oauth/", "src/eigin_ios/Sources/Provider/Services/Credentials/"]},
+      {"id": "persistence", "name": "Persistence", "owner": "iOS", "note": "SwiftData owns schemas and durable records. SDK storage and data migration remain open.", "sources": ["src/eigin_ios/Sources/Core/Persistence/"]},
+      {"id": "synchronization", "name": "Synchronization", "owner": "Idea", "note": "Evaluate CRDTs for records that must converge across devices.", "sources": ["https://code.eigin.ai/dev/eigin/-/issues/145"]},
+      {"id": "platform-services", "name": "Platform services", "parts": [
+        {"id": "secure-storage", "name": "Secure storage", "owner": "Host"}
+      ], "note": "Supply secure storage, native networking and purchase UI through host adapters.", "sources": ["src/eigin_sdk/crates/eigin_sdk/src/http/types.rs", "src/eigin_ios/Sources/Relay/Credits/Services/StoreKitPurchaseService.swift"]}
+    ]}
+  ],
+  "candidates": [
+    {
+      "id": "tools",
+      "name": "Tool runtime + MCP",
+      "benefit": "One permission path for remote tools",
+      "scope": "Large",
+      "wiring": "Medium",
+      "storage": "Low for pilot",
+      "title": "Share MCP tool execution.",
+      "payoff": "Start with one remote tool. Share the denial rule across hosts while leaving reusable grants in iOS.",
+      "service": "MCP tool execution",
+      "upstream": "turn-progression",
+      "downstream": "result-screening",
+      "before": "Swift supplies permission state and invokes the remote tool. Rust already runs the turn.",
+      "after": "Rust remembers denials for this turn and calls the server through a supplied transport. iOS presents the prompt.",
+      "native": "Approval UI · Keychain · URLSession",
+      "show": ["permissions.permission-evaluation", "permissions.denial-for-the-rest-of-the-turn", "mcp-client.remote-tool-invocation", "mcp-client.account-setup", "permissions.reusable-grant-storage", "device-access.approval-prompt"],
+      "toSDK": ["permissions.denial-for-the-rest-of-the-turn", "mcp-client.remote-tool-invocation"],
+      "related": ["tool-dispatch"]
+    },
+    {
+      "id": "skills",
+      "name": "Skill ranking",
+      "benefit": "Same matches without an embedder",
+      "scope": "Medium",
+      "wiring": "Low",
+      "storage": "None",
+      "title": "Share skill ranking across hosts.",
+      "payoff": "Move lexical scoring and fallback together. A smaller win than the tool runtime, but it needs only a batch of candidates and optional semantic scores.",
+      "service": "Skill retrieval",
+      "upstream": "system-hints",
+      "downstream": "tool-dispatch",
+      "before": "Rust selects eligible skills. Swift scores candidates and chooses which matches to return.",
+      "after": "Rust ranks matches. Without embeddings, only exact identities qualify. An unavailable search remains distinct from an empty result.",
+      "native": "Embedding runtime · Descriptor cache",
+      "show": ["skill-retrieval.eligible-skill-selection", "skill-retrieval.descriptor-embeddings", "skill-retrieval.lexical-scoring", "skill-retrieval.ranking-and-fallback", "skill-retrieval.activation"],
+      "toSDK": ["skill-retrieval.lexical-scoring", "skill-retrieval.ranking-and-fallback"],
+      "related": []
+    },
+    {
+      "id": "sessions",
+      "name": "Provider sessions",
+      "benefit": "Consistent credential retries",
+      "scope": "Large",
+      "wiring": "High",
+      "storage": "Medium",
+      "title": "Let Rust open provider sessions.",
+      "payoff": "Extend existing routing to one cloud provider. Resolve and refresh credentials without moving the provider database.",
+      "service": "Cloud inference",
+      "upstream": "model-routing",
+      "downstream": "diagnostics",
+      "before": "Rust selects an attempt. Swift resolves the credential and opens an inference session.",
+      "after": "Rust owns credential selection and session opening. Concurrent refreshes must respect revocation.",
+      "native": "Keychain · Sign-in UI · URLSession",
+      "show": ["model-routing.attempt-selection", "credentials.credential-refresh", "provider-sessions.session-opening", "platform-services.secure-storage", "credentials.provider-settings"],
+      "toSDK": ["credentials.credential-refresh", "provider-sessions.session-opening"],
+      "related": []
+    },
+    {
+      "id": "recovery",
+      "name": "Chat recovery",
+      "benefit": "Resume a conversation by ID",
+      "scope": "Very large",
+      "wiring": "High",
+      "storage": "High",
+      "title": "Move conversation recovery with storage.",
+      "payoff": "A new host could resume a turn without reconstructing the transcript. Doing this now risks building a temporary SwiftData API.",
+      "service": "Conversation recovery",
+      "upstream": "turn-progression",
+      "downstream": "compaction",
+      "before": "Rust produces checkpoints. Swift maps message identities and restores the saved paging state.",
+      "after": "With SDK storage, Rust can load stable identities and paging state together. First prove an interrupted import can recover.",
+      "native": "Filesystem · App lifecycle · Conversation UI",
+      "show": ["conversation-recovery.checkpoint-creation", "conversation-recovery.durable-message-identities", "conversation-recovery.paging-state-restoration", "presentation.transcript-rendering"],
+      "toSDK": ["conversation-recovery.durable-message-identities", "conversation-recovery.paging-state-restoration"],
+      "related": ["persistence"]
+    }
+  ]
+}
+</script>
+<script type="text/plain" id="insights">
+## Engineering insights & source issues
+
+Sources: Issue #145 (https://code.eigin.ai/dev/eigin/-/issues/145) · SDK milestone (https://code.eigin.ai/dev/eigin/-/milestones/2) · SDK guide (src/eigin_sdk/README.md)
+
+### Turn-scoped denial · proposed check
+
+Scope: A denial only needs to last for this turn. Swift currently supplies permission state to the SDK runner. Move that decision into Rust and keep the prompt native.
+Test: Deny a tool, then retry with different arguments. No second prompt or execution. Reusable grants are a separate storage decision.
+
+Sources: Execution (src/eigin_ios/Sources/Chat/Services/NativeToolExecution.swift) · #478 (https://code.eigin.ai/dev/eigin/-/issues/478) · Screening #546 (https://code.eigin.ai/dev/eigin/-/issues/546)
+
+### MCP portability · proposed check
+
+First integration: Supply one server configuration and a transport. Let Rust discover and call a tool under the same authorization rules. Verify that a headless client can do it too.
+Before expanding: Check browser support and OAuth. Return metadata updates to SwiftData while the SDK takes over session management.
+
+Sources: Manager (src/eigin_ios/Sources/Provider/MCP/Services/MCPServerManager.swift) · Proxy (src/eigin_ios/Sources/Provider/MCP/Tools/MCPToolProxy.swift)
+
+### Provider and recovery tradeoffs
+
+- Provider sessions: keep token refresh and revocation consistent across concurrent requests. Retry after revocation without reusing a rejected credential. Sources: src/eigin_ios/Sources/Inference/Attempts/InferenceRequestFactory.swift, src/eigin_sdk/crates/eigin_sdk/src/inference/.
+- Conversation recovery: Rust selects context; iOS still maps message identities and persists paging state across sessions. A full migration now risks a temporary SwiftData interface. Sources: src/eigin_ios/Sources/Chat/Services/ContextPagingSession.swift, docs/src/conversation/context-paging.md.
+
+### Structure and ownership
+
+- Extract a usable responsibility. Inspect callers, preserve supported behavior, wire the real app path, and remove the replaced implementation. A collection of disconnected utilities does not establish an SDK integration. Source: #145 (https://code.eigin.ai/dev/eigin/-/issues/145).
+
+- Keep domain behavior together. Provider-specific behavior belongs under its provider module; shared messages and events belong at the inference root. Promote shared code when two implementations need it, rather than designing a provider framework upfront. Sources: #332 (https://code.eigin.ai/dev/eigin/-/issues/332), #335 (https://code.eigin.ai/dev/eigin/-/issues/335).
+
+- Separate bindings from runtime adaptation. Generated bindings expose SDK types and operations. Independently testable Apple and browser packages adapt them to their runtimes. UI applications supply composition, lifecycle, permissions, and presentation. Sources: #330 (https://code.eigin.ai/dev/eigin/-/issues/330), #332 (https://code.eigin.ai/dev/eigin/-/issues/332).
+
+- Pass values and explicit capabilities. SDK operations should not depend on SwiftData objects, app containers, or implicit credentials. Move transient computation before deciding durable-storage ownership. Sources: #145 (https://code.eigin.ai/dev/eigin/-/issues/145), #332 (https://code.eigin.ai/dev/eigin/-/issues/332).
+
+- Publish validated snapshots after host saves. Immutable knowledge workspaces let the host discard failed edits without graph rollback. Serialize source selection, validation, save, and publication without suspension, or reject stale candidates explicitly. Failed authorization rebuilds must invalidate the old graph. Source: #503 (https://code.eigin.ai/dev/eigin/-/issues/503).
+
+- Model the capability the operation needs. A wallet collection can supply a spendable credential and record rejection. This keeps storage schemas, purchases, and balance refresh outside the inference contract; a generic secrets API is unnecessary for that boundary. Source: #335 (https://code.eigin.ai/dev/eigin/-/issues/335).
+
+- Keep provisional APIs visibly experimental. Low-level bindings may be retired as the app-facing boundary moves upward. Apple uses Experimental, CLI inference sits under experimental, and the browser package is experimental as a whole. External compatibility promises require a separate policy. Sources: #145 (https://code.eigin.ai/dev/eigin/-/issues/145), #335 (https://code.eigin.ai/dev/eigin/-/issues/335).
+
+- Separate source availability from section policy. Typed context and narrow acquisition contracts let hosts connect only the domains they support. Built-in section configuration selects and orders SDK policy without a plugin lifecycle. Those same records can later come from SDK-owned domains. Source: #508 (https://code.eigin.ai/dev/eigin/-/issues/508).
+
+### Naming and API shape
+
+- Name concrete implementations explicitly. OpenAiCompatibleStream and EiginRelayStream identify provider-specific handles. Reserve generic names for shared concepts and host-facing wrappers. Source: #335 (https://code.eigin.ai/dev/eigin/-/issues/335).
+- Use *SDKConversion for value mapping. Keep app-to-SDK conversion separate from legacy persisted-data decoding. Capability adapters that select credentials or update host state have behavior beyond conversion. Sources: #332 (https://code.eigin.ai/dev/eigin/-/issues/332), #335 (https://code.eigin.ai/dev/eigin/-/issues/335).
+- Keep sibling provider lifecycles consistent. Streams expose open, awaited next, and cancel. Opening validates the initial response; each next call waits for one event. A host wrapper can present both providers through the same consumption interface. Sources: #332 (https://code.eigin.ai/dev/eigin/-/issues/332), #335 (https://code.eigin.ai/dev/eigin/-/issues/335).
+- Reject missing required configuration at construction. Passing an error into an operation just to preserve a nonthrowing factory obscures validation. A fallible provider constructor makes the failure boundary explicit. Source: #335 (https://code.eigin.ai/dev/eigin/-/issues/335).
+- Separate cancellation mechanics from error translation. Task or signal cancellation is reusable across operations. Inference-specific error mapping belongs beside inference. Source: #335 (https://code.eigin.ai/dev/eigin/-/issues/335).
+
+### Async work and host boundaries
+
+- Forward cancellation explicitly across bindings. Cancelling a foreign task does not automatically cancel SDK work. Host wrappers must connect cancellation to the operation handle, including work waiting for headers or body data. Source: #332 (https://code.eigin.ai/dev/eigin/-/issues/332).
+
+- Guard one pending call per stream. An operation lease prevents overlapping open or next calls while allowing independent streams. Dropping an unfinished call cancels its work; a completed call returns its state for the next consumer call. Sources: #332 (https://code.eigin.ai/dev/eigin/-/issues/332), #335 (https://code.eigin.ai/dev/eigin/-/issues/335).
+
+- Use an explicit browser iterator when immediate interruption matters. An async generator queues return() behind a pending read. A custom iterator can cancel that read immediately. Source: #332 (https://code.eigin.ai/dev/eigin/-/issues/332).
+
+- Use binding-compatible host callbacks. UniFFI 0.31.0 async callback traits failed Swift 6 checks. Synchronous callbacks with single-use completion handles support async host HTTP without patching generated code. A callback named open generated invalid C; start_request avoids that generator problem. Source: #332 (https://code.eigin.ai/dev/eigin/-/issues/332).
+
+- Keep accelerated execution behind a host capability. Local inference can share cloud request/event values and stream consumption while the host owns model files, loading, native sessions, and hardware acceleration. Native runtimes may own internal tool rounds; expose request-scoped tool execution without claiming the SDK controls those rounds. Source: #456 (https://code.eigin.ai/dev/eigin/-/issues/456).
+
+- Cancel compute and callbacks together. Closing a local stream must stop native generation, wake pending SDK reads, and cancel inline tool work. Do not hold SDK locks across host callbacks: tool execution can re-enter SDK transcript or routing APIs. Binding tests cover cancellation during preparation, reading, and tool execution; device checks remain necessary for native runtime behavior. Source: #456 (https://code.eigin.ai/dev/eigin/-/issues/456).
+
+- Preserve host networking. Apple supplies URLSession; browsers supply Fetch. Native SDK HTTP owns its Tokio runtime so headless consumers need no ambient executor. Share the injected transport across provider attempts to retain host configuration and resource ownership. Sources: #332 (https://code.eigin.ai/dev/eigin/-/issues/332), #335 (https://code.eigin.ai/dev/eigin/-/issues/335).
+
+- Keep retry policy above transport. Relay wallet failover is allowed only after an initial HTTP 402. Network failures, cancellation, and errors after streaming starts must not trigger replay. Source: #335 (https://code.eigin.ai/dev/eigin/-/issues/335).
+
+- Bound failover independently of persistence. Track attempted credentials within each request. Whole-collection host stores can restore stale snapshots during concurrent writes; persisted rejection alone cannot prevent another attempt with the same credential. Source: #335 (https://code.eigin.ai/dev/eigin/-/issues/335).
+
+- Separate terminal diagnostics from live output admission. Cancellation closes presentation and tool callbacks. Synchronous request-report callbacks can still deliver timing without admitting output or waiting on cancelled work. Preserve explicit-stop and abandoned-work reporting behavior separately. Source: #455 (https://code.eigin.ai/dev/eigin/-/issues/455).
+
+- Keep callback lifecycle handling in the platform package. Moving callbacks into separate tasks changes cancellation observation. The Apple wrapper samples empty-reply cancellation after the completion callback and failure-path cancellation before it. It carries callback cancellation to the next appropriate check, scoped to the original operation; app hosts supply capabilities and explicit completion. Source: #455 (https://code.eigin.ai/dev/eigin/-/issues/455).
+
+### Testing and evidence
+
+- Test at three boundaries. SDK behavior tests exercise injected capabilities; binding contracts exercise language/runtime translation; host smoke tests exercise the assembled package. Keep UI tests focused on app integration. Sources: #356 (https://code.eigin.ai/dev/eigin/-/issues/356), #332 (https://code.eigin.ai/dev/eigin/-/issues/332).
+
+- Keep fixtures out of production exports. Test-only binding exports provide controlled pending work, typed failures, and callback delivery. Production wrappers need their own smoke tests. Source: #356 (https://code.eigin.ai/dev/eigin/-/issues/356).
+
+- Preserve decoder and error precedence semantics. A permissive JSON value parser can accept malformed events that a typed host decoder skipped. Carry terminal state such as refusal through later failures, and retain partial HTTP error bodies when reads fail. Source: #334 (https://code.eigin.ai/dev/eigin/-/issues/334).
+
+- Check observable behavior against the code. Comments can misdescribe fallback values. Capture the actual request or event at the HTTP boundary before porting it. Source: #333 (https://code.eigin.ai/dev/eigin/-/issues/333).
+
+- Characterize argument parser acceptance. Foundation accepts a leading UTF-8 BOM, trailing commas, and up to 512 nested containers. A default Serde parse rejects some of those inputs. Preserve raw tool arguments while testing validation acceptance across the Apple boundary. Source: #404 (https://code.eigin.ai/dev/eigin/-/issues/404).
+
+- Preserve state scope and await ordering. Retain one explicit SDK router handle across turns, with independent handles for isolated consumers. Capture retry demand before host health refreshes; retain separate request-start and decision timestamps where expiry changes route reasons. A stateful port must preserve observations across awaits as well as individual decisions. Source: #451 (https://code.eigin.ai/dev/eigin/-/issues/451).
+
+- Check callback ownership across replacement turns. A captured round can outlive stop and settlement while its callback writes through a mutable host output property. Test suspended execution across all three boundaries: stop, settlement, and a replacement run. The separately authorized #432 correction rejects stale output while still returning already-executed results to native generation. Sources: #432 (https://code.eigin.ai/dev/eigin/-/issues/432), #455 (https://code.eigin.ai/dev/eigin/-/issues/455).
+
+- Preserve error classification across adapter removal. Equivalent SDK HTTP errors can receive different routing classifications after provider-specific app conversion. Carry the established classification explicitly rather than inferring it from a shared status code. Responses HTTP failures currently bypass model replacement; preserve that behavior during extraction and address it separately. Sources: #455 (https://code.eigin.ai/dev/eigin/-/issues/455), #504 (https://code.eigin.ai/dev/eigin/-/issues/504).
+
+- Check language-level equality. Swift strings compare by canonical Unicode equivalence; Rust strings compare bytes. Preserve comparison semantics for tool IDs and duplicate payloads without rewriting outgoing content. Source: #403 (https://code.eigin.ai/dev/eigin/-/issues/403).
+
+- Preserve error-read stopping conditions. A byte cap and a completed-line cutoff return at different times when a server stalls. Test partial bodies, line endings, and read failures; document intentional safety bounds in the MR. Source: #333 (https://code.eigin.ai/dev/eigin/-/issues/333).
+
+- Fake the unavailable boundary. Provider tests inject HTTP responses. Wallet host tests use the real manager and store with a fake Keychain boundary. Avoid separate tests for trivial forwarding when the integrated behavior is covered. Sources: #332 (https://code.eigin.ai/dev/eigin/-/issues/332), #335 (https://code.eigin.ai/dev/eigin/-/issues/335).
+
+- Check suspended work, not just immediate success. Binding tests should cover wakeups, typed failures, independent operations, and cancellation while work is pending. Sources: #330 (https://code.eigin.ai/dev/eigin/-/issues/330), #356 (https://code.eigin.ai/dev/eigin/-/issues/356), #332 (https://code.eigin.ai/dev/eigin/-/issues/332).
+
+- Test cancellation at transitions. Exercise both sides of successful opening and replacement of an active attempt. A test that only cancels pending headers misses these races. Source: #335 (https://code.eigin.ai/dev/eigin/-/issues/335).
+
+- Prove streaming before completion. A controlled endpoint can hold the remainder of a response until the browser observes the first event. Assert delivered text, tool calls, and failures through the real SDK and host transport; keep protocol edge cases in SDK tests. Source: #335 (https://code.eigin.ai/dev/eigin/-/issues/335).
+
+- Isolate process-global test state. Tests that emit diagnostics must coordinate with tests that install a global receiver. Otherwise unrelated events can invalidate receiver assertions and poison test locks. Source: #335 (https://code.eigin.ai/dev/eigin/-/issues/335).
+
+- Audit parser dependencies separately from filesystem APIs. Firm can assemble supplied sources in memory, but Tree-sitter 0.25 lacked browser-target C headers. Upstream 0.27 support and a WASM-capable Clang solve that independently of storage. Exercise the actual parser and graph through browser bindings. Source: #503 (https://code.eigin.ai/dev/eigin/-/issues/503).
+
+- WASM compilation is one check. Browser-sensitive behavior needs runtime tests in Chromium, Firefox, and WebKit. Controlled endpoints establish host integration; deployed CORS, credentials, and endpoint access need separate evidence. Sources: #330 (https://code.eigin.ai/dev/eigin/-/issues/330), #332 (https://code.eigin.ai/dev/eigin/-/issues/332), #335 (https://code.eigin.ai/dev/eigin/-/issues/335).
+
+- Exercise a headless consumer. CLI process tests expose ambient-runtime and credential assumptions and verify process cancellation. Keep low-level test commands experimental rather than building a wallet-management product around them. Sources: #330 (https://code.eigin.ai/dev/eigin/-/issues/330), #335 (https://code.eigin.ai/dev/eigin/-/issues/335).
+
+- Capture platform output before replacing it. Swift diacritic folding preserves emoji variation selectors; enum descriptions can include case wrappers and module names. Golden fixtures and explicit display inputs preserve those boundaries while selection moves to Rust. Source: #508 (https://code.eigin.ai/dev/eigin/-/issues/508).
+
+- Distinguish acquisition failure from authorization loss. Withhold unverifiable knowledge without aborting otherwise valid context. Age retained entries through transient failures; clear them on confirmed revocation or disconnection, and validate the authorized snapshot before releasing output. Source: #508 (https://code.eigin.ai/dev/eigin/-/issues/508).
+
+### Diagnostics and packaging
+
+- Filter private values before host delivery. The SDK owns diagnostic structure, severity, and disclosure policy. Hosts own destinations and retention; private values require explicit opt-in. Source: #357 (https://code.eigin.ai/dev/eigin/-/issues/357).
+- Use compatible released binding tools together. UniFFI 0.31.0 and the released @ubjs / browser generator 0.31.0-6 work together through wasm2. Keep versions aligned and generated outputs behind host packages. Sources: #330 (https://code.eigin.ai/dev/eigin/-/issues/330), #356 (https://code.eigin.ai/dev/eigin/-/issues/356).
+- Isolate Apple runtime symbols. A dynamic SDK XCFramework avoids collisions with Firm's existing static Rust library. Keep Firm packaging separate until its boundary changes. Source: #330 (https://code.eigin.ai/dev/eigin/-/issues/330).
+- Treat TLS as a packaging dependency. Native TLS needs explicit Apple deployment targets and dependency notices. The SDK owns the shared notice inventory copied into host resources. Source: #332 (https://code.eigin.ai/dev/eigin/-/issues/332).
+- Use the existing build workflow. Generate bindings and artifacts through just generate sdk apple|web; exercise the SDK through just test sdk. Setup and toolchain requirements belong in the SDK development guide (src/eigin_sdk/README.md), rather than being copied into each extraction. Sources: #330 (https://code.eigin.ai/dev/eigin/-/issues/330), #356 (https://code.eigin.ai/dev/eigin/-/issues/356).
+
+### Decisions and evidence still needed
+
+These are open constraints, not established capabilities:
+
+- Durable state: storage engine, schemas, recovery, observation, and ownership between PAL and chat data. A coordinated user-data migration remains a goal. Sources: #145 (https://code.eigin.ai/dev/eigin/-/issues/145), #154 (https://code.eigin.ai/dev/eigin/-/issues/154).
+- Higher-level composition: complete turns now own request coordination and progression; reactive UI state and durable storage remain host-owned. Keep crate boundaries and the stable public surface open while retiring unused lower-level host APIs. Sources: #145 (https://code.eigin.ai/dev/eigin/-/issues/145), #455 (https://code.eigin.ai/dev/eigin/-/issues/455).
+- Host lifecycle and performance: foreground/background/resume, budget-expiry/checkpoint behavior, transport measurements, and release signing need explicit evidence. A device smoke check does not cover all of these. Source: #332 (https://code.eigin.ai/dev/eigin/-/issues/332).
+- Deployed browser access: controlled streaming tests do not prove production preflight policy or authenticated remote access. The relay source currently has no CORS layer. Source: #335 (https://code.eigin.ai/dev/eigin/-/issues/335).
+- Atomic wallet updates: the host store still rewrites the wallet collection. Request-local exclusions bound retries; atomic updates across purchases, refresh, and different wallets require a separate storage decision. Source: #335 (https://code.eigin.ai/dev/eigin/-/issues/335).
+
+### Compatibility decisions in #508
+
+- Keep the actual compact knowledge limit of three entries; the old comment said two.
+- Keep the compact general-information template's existing local-execution wording.
+- Add deterministic tie-breaks where Swift dictionary iteration left ordering unspecified.
+- Share section state across profiles, as required by the configured-section design. The old full/small lists constructed separate stateful sources.
+- Preserve instruction text and current formatting without adding general escaping, PII masking, or prompt-security policy.
+- Treat unverified knowledge as optional context rather than blocking inference. Fail closed for that section when current authorization cannot be checked.
+</script>
+<template id="maintenance">
+## Maintaining this record
+- Edit #migration-data here. Keep IDs stable. Use owner for a whole capability or parts for mixed ownership. Each source is a repository path or issue URL.
+- Candidates reference capability IDs and capability.part IDs. show lists the component context; toSDK is the proposed change. Retire completed moves and update recommended and its rationale together.
+- Verify paths, current Rust and host behavior, and GitLab status. The page checks internal consistency on load; it cannot inspect the checkout.
+- At planning and final MR review, add new reusable lessons and evidence under #insights. Reflect decisions and tradeoffs in the Human view too.
+</template>
+<script>
+  const human = document.querySelector('#human');
+  const agent = document.querySelector('#agent');
+  const record = document.querySelector('#record');
+  const views = document.querySelector('.views');
+  const buttons = views.querySelectorAll('button');
+  const statusLine = agent.querySelector('[role=status]');
+  const defaultStatus = statusLine.textContent;
+
+  const owners = ['SDK', 'Shared', 'iOS', 'Host', 'Idea'];
+  const capabilities = new Map();
+  const parts = new Map();
+  const scopeLevels = ['Small', 'Medium', 'Large', 'Very large'];
+  const costLevels = ['Low', 'Medium', 'High'];
+
+  function check(condition, message) {
+    if (!condition) throw new Error(message);
+  }
+
+  function register(index, id, item) {
+    check(id && !index.has(id), `Missing or duplicate ID: ${id}`);
+    index.set(id, item);
+  }
+
+  // Platform adapters do not make a completed SDK capability shared.
+  function ownership(items) {
+    const states = new Set(items.map(item => item.owner));
+    if (states.size > 1) states.delete('Host');
+    return states.size === 1 ? [...states][0] : 'Shared';
+  }
+
+  function readRecords() {
+    const data = JSON.parse(document.querySelector('#migration-data').textContent);
+    for (const domain of data.inventory) {
+      for (const item of domain.items) {
+        register(capabilities, item.id, item);
+        check(item.name && item.note && item.sources?.length && item.sources.every(path => /^(src\/|docs\/|https:\/\/)/.test(path)), `Missing evidence: ${item.id}`);
+        if (item.parts) {
+          check(!item.owner && item.parts.length, `Use either owner or parts: ${item.id}`);
+          for (const part of item.parts) {
+            check(part.id && part.name && [...owners, 'Open'].includes(part.owner), `Invalid component: ${item.id}`);
+            register(parts, `${item.id}.${part.id}`, part);
+          }
+          item.owner = ownership(item.parts);
+        }
+        check(owners.includes(item.owner), `Invalid owner: ${item.id}`);
+      }
+    }
+    const candidates = new Map();
+    for (const m of data.candidates) {
+      register(candidates, m.id, m);
+      check(scopeLevels.includes(m.scope) && costLevels.includes(m.wiring) &&
+        [...costLevels, 'None', 'Low for pilot'].includes(m.storage), `Invalid estimate: ${m.id}`);
+      check(new Set(m.show).size === m.show.length && new Set(m.toSDK).size === m.toSDK.length, `Repeated component in ${m.id}`);
+      for (const ref of m.show) check(parts.has(ref), `Unknown component: ${ref}`);
+      check(m.toSDK.length, `No changes left: ${m.id}`);
+      for (const ref of m.toSDK) {
+        check(m.show.includes(ref), `Missing from preview: ${ref}`);
+        check(!['SDK','Host'].includes(parts.get(ref).owner), `Retire or revise ${m.id}: ${ref} is already ${parts.get(ref).owner}`);
+      }
+      m.affected = new Set([...m.toSDK.map(ref => ref.split('.')[0]), ...m.related]);
+      for (const ref of [m.upstream, m.downstream, ...m.affected]) check(capabilities.has(ref), `Unknown capability: ${ref}`);
+      m.parts = m.show.map(ref => {
+        const part = parts.get(ref);
+        return [part.name, part.owner, m.toSDK.includes(ref) ? 'SDK' : null];
+      });
+    }
+    check(data.reason && data.revisit, 'Missing recommendation rationale');
+    check(candidates.has(data.recommended), 'Choose a current recommendation');
+    return { ...data, moves: Object.fromEntries(candidates) };
+  }
+
+  function element(tag, text) {
+    const node = document.createElement(tag);
+    node.textContent = text;
+    return node;
+  }
+
+  function renderDomain(group, index) {
+    const domain = document.createElement('div');
+    domain.className = 'domain';
+    domain.id = `domain-${index}`;
+    domain.append(element('h3', group.domain));
+    for (const item of group.items) {
+      const row = document.createElement('article');
+      row.dataset.state = item.owner;
+      row.dataset.id = item.id;
+      const links = document.createElement('small');
+      for (const path of item.sources) {
+        const external = path.startsWith('https://');
+        const label = external ? '#' + path.split('/').pop() : path.startsWith('src/eigin_sdk/') ? 'Rust' : 'Swift';
+        const link = element('a', label);
+        link.href = external ? path : '../../' + path;
+        links.append(link);
+      }
+      row.append(element('span', item.owner), element('strong', item.name), element('p', item.note), links);
+      domain.append(row);
+    }
+    document.querySelector('.inventory').append(domain);
+  }
+
+  function init() {
+    const { inventory, recommended, moves, reason, revisit } = readRecords();
+    document.querySelector('#reason').textContent = reason;
+    document.querySelector('#revisit').textContent = revisit;
+    inventory.forEach(renderDomain);
+    const domains = [...document.querySelectorAll('.domain')];
+    const rows = [...document.querySelectorAll('.domain article')];
+    const moveButtons = new Map();
+    const domainButtons = new Map();
+    const hero = document.querySelector('.hero');
+    const focusButton = hero.querySelector('.focus');
+
+    function openDomain(current, focused = false) {
+      document.querySelector('.inventory').classList.toggle('focused', focused);
+      for (const domain of domains) {
+        domain.hidden = focused ? !domain.querySelector('.impact') : domain !== current;
+        domainButtons.get(domain).setAttribute('aria-expanded', String(!domain.hidden));
+      }
+    }
+
+    // Count capabilities, not implementation size. Proposals never change these counts.
+    for (const state of owners) {
+      const badge = document.createElement('span');
+      badge.dataset.state = state;
+      const count = rows.filter(row => row.dataset.state === state).length;
+      badge.append(document.createElement('i'), `${count} ${state === 'Idea' && count !== 1 ? 'Ideas' : state}`);
+      document.querySelector('.domain-bar').append(badge);
+    }
+    for (const domain of domains) {
+      const button = document.createElement('button');
+      const tiles = document.createElement('span');
+      tiles.className = 'tiles';
+      for (const row of domain.querySelectorAll('article')) {
+        const tile = document.createElement('i');
+        tile.title = `${row.querySelector('strong').textContent}: ${row.dataset.state}`;
+        tile.dataset.state = row.dataset.state;
+        tile.dataset.id = row.dataset.id;
+        tiles.append(tile);
+      }
+      button.append(tiles, domain.querySelector('h3').textContent);
+      button.setAttribute('aria-controls', domain.id);
+      button.onclick = () => openDomain(domain.hidden || domain.closest('.focused') ? domain : null);
+      domainButtons.set(domain, button);
+      document.querySelector('.domains').append(button);
+    }
+    openDomain(null);
+
+    function renderArchitecture(move, after) {
+      const tree = document.querySelector('#architecture');
+      hero.querySelector('.explanation').textContent = after ? 'Proposed: ' + move.after : 'Today: ' + move.before;
+
+      function part(name, owner, proposed) {
+        const line = document.createElement('div');
+        line.className = 'part';
+        line.textContent = name;
+        if (proposed) line.classList.add('changes');
+        if (owner) {
+          const badge = document.createElement('small');
+          line.dataset.state = after && proposed ? proposed : owner;
+          badge.textContent = line.dataset.state;
+          line.append(badge);
+        }
+        return line;
+      }
+
+      function neighbor(id, relation) {
+        const item = capabilities.get(id);
+        return part(`${relation} · ${item.name}`, item.owner);
+      }
+
+      const service = part(move.service);
+      service.classList.add('service');
+      const branch = document.createElement('div');
+      branch.className = 'branch';
+      for (const component of move.parts) branch.append(part(...component));
+      tree.replaceChildren(neighbor(move.upstream, 'Context'), service, branch, neighbor(move.downstream, 'Related'));
+    }
+
+    function preview(key) {
+      const move = moves[key];
+      const affected = rows.filter(row => move.affected.has(row.dataset.id));
+      for (const row of rows) row.classList.toggle('impact', move.affected.has(row.dataset.id));
+      for (const tile of document.querySelectorAll('.tiles i')) tile.classList.toggle('affected', move.affected.has(tile.dataset.id));
+      for (const [id, button] of moveButtons) button.setAttribute('aria-pressed', String(id === key));
+      hero.querySelector('.eyebrow').textContent = (key === recommended ? 'Recommended · ' : 'Alternative · ') + move.name;
+      hero.querySelector('h1').textContent = move.title;
+      hero.querySelector('.payoff').textContent = move.payoff;
+      hero.querySelector('figcaption strong').textContent = 'Eigin / ' + affected[0].closest('.domain').querySelector('h3').textContent;
+      renderArchitecture(move, stages[1].getAttribute('aria-pressed') === 'true');
+      focusButton.onclick = () => {
+        const domain = affected[0].closest('.domain');
+        openDomain(null, !document.querySelector('.inventory').classList.contains('focused'));
+        domainButtons.get(domain).focus({preventScroll:true});
+        document.querySelector('.inventory').scrollIntoView();
+      };
+    }
+    function rating(label, value) {
+      const scale = label === 'Portable scope' ? scopeLevels : costLevels;
+      const level = scale.indexOf(value === 'Low for pilot' ? 'Low' : value) + 1;
+      const cell = document.createElement('span');
+      cell.className = 'rating';
+      cell.dataset.label = label;
+      cell.setAttribute('role', 'img');
+      cell.setAttribute('aria-label', `${label}: ${value}`);
+      const bars = document.createElement('span');
+      bars.className = 'bars';
+      for (let i = 0; i < scale.length; i++) {
+        const bar = document.createElement('i');
+        if (i < level) bar.className = 'filled';
+        bars.append(bar);
+      }
+      const tooltip = document.createElement('em');
+      tooltip.textContent = value;
+      cell.append(bars, tooltip);
+      return cell;
+    }
+
+    for (const [key, move] of Object.entries(moves)) {
+      const button = document.createElement('button');
+      button.className = 'compare';
+      button.setAttribute('aria-controls','preview');
+      const name = document.createElement('strong');
+      name.textContent = move.name;
+      const benefit = document.createElement('span');
+      benefit.textContent = move.benefit;
+      button.append(name, benefit, rating('Portable scope', move.scope),
+        rating('Host integration', move.wiring), rating('Storage need', move.storage));
+      button.onclick = () => {
+        openDomain(null);
+        preview(key);
+        hero.focus({preventScroll:true});
+        document.querySelector('.inventory').scrollIntoView();
+      };
+      document.querySelector('.options').append(button);
+      moveButtons.set(key, button);
+    }
+
+
+    // Export all options and evidence, independent of the selected preview.
+    function plainText() {
+      const source = human.cloneNode(true);
+      const map = inventory.map(group => [
+        '### ' + group.domain,
+        ...group.items.map(item => `- ${item.owner}: ${item.name} [${item.id}] — ${item.note} (${item.sources.join(', ')})`)
+      ].join('\n'));
+      source.querySelector('.inventory').replaceWith(['## Ownership today',
+        'iOS = still to migrate; Host = platform responsibility.', ...map].join('\n\n'));
+      source.querySelector('.hero').remove();
+      source.querySelector('#next + p').remove();
+      source.querySelector('.head').remove();
+      source.querySelector('.options').replaceWith(Object.entries(moves).map(([id,m]) => [
+        `### ${m.name} [${id}]${id === recommended ? ' (recommended)' : ''}`,
+        `${m.benefit}. Estimated scope: ${m.scope}; host integration: ${m.wiring}; storage: ${m.storage}.`,
+        m.title, m.payoff, `Context: ${m.upstream} / ${m.service} / ${m.downstream}`, `Affected: ${[...m.affected].join(', ')}`,
+        ...m.parts.map(([name,owner,proposed]) => `- ${name}: ${owner}${proposed ? ' → ' + proposed : ''}`),
+        'Today: ' + m.before, 'Proposed: ' + m.after, 'Platform dependencies: ' + m.native
+      ].join('\n')).join('\n\n'));
+      for (const question of source.querySelectorAll('.question strong')) question.append('\n');
+      for (const link of source.querySelectorAll('a')) {
+        const target = new URL(link.getAttribute('href'), 'https://repo.invalid/docs/plans/');
+        const path = target.hostname === 'repo.invalid' ? target.pathname.slice(1) : target.href;
+        link.replaceWith(`${link.textContent} (${path})`);
+      }
+      for (const group of source.querySelectorAll('.links')) {
+        group.replaceWith(`\nSources: ${Array.from(group.childNodes, node => node.textContent.trim()).filter(Boolean).join(' · ')}\n`);
+      }
+      for (const item of source.querySelectorAll('li')) item.prepend('- ');
+      for (const title of source.querySelectorAll('summary, h2')) {
+        title.prepend(title.closest('.why') ? '### ' : '## ');
+        title.append('\n');
+      }
+      return ['# Eigin / SDK migration', source.textContent.trim(), document.querySelector('#insights').textContent.trim(), document.querySelector('#maintenance').content.textContent.trim()]
+        .join('\n\n').replace(/^[ \t]+/gm, '').replace(/\n{3,}/g, '\n\n');
+    }
+
+    const architecture = document.querySelector('.switch');
+    const stages = architecture.querySelectorAll('button');
+    for (const button of stages) {
+      button.onclick = () => {
+        const active = [...moveButtons].find(([,option]) => option.getAttribute('aria-pressed') === 'true');
+        renderArchitecture(moves[active[0]], button === stages[1]);
+        for (const option of stages) option.setAttribute('aria-pressed', String(option === button));
+      };
+    }
+    preview(recommended);
+    architecture.hidden = false;
+
+    for (const button of buttons) {
+      button.onclick = () => {
+        const showAgent = button.getAttribute('aria-controls') === 'agent';
+        if (showAgent && !record.textContent) record.textContent = plainText();
+        human.hidden = showAgent;
+        agent.hidden = !showAgent;
+        statusLine.textContent = defaultStatus;
+        for (const option of buttons) option.setAttribute('aria-pressed', String(option === button));
+      };
+    }
+    document.querySelector('#copy').onclick = async () => {
+      try {
+        await navigator.clipboard.writeText(record.textContent);
+        statusLine.textContent = 'Copied the full record.';
+      } catch {
+        window.getSelection().selectAllChildren(record);
+        statusLine.textContent = 'Text selected. Press ⌘C or Ctrl+C to copy.';
+      }
+    };
+    views.hidden = false;
+  }
+
+  try {
+    init();
+  } catch (error) {
+    const alert = document.querySelector('#issue');
+    alert.textContent = `Migration record needs attention: ${error.message}`;
+    alert.hidden = false;
+    document.querySelector('main').hidden = true;
+  }
+</script>
+</body>
+</html>
