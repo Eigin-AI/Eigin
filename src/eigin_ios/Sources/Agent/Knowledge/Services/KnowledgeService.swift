@@ -31,6 +31,7 @@ protocol KnowledgeService: Sendable {
     ) async throws
         -> [FirmEntity]
     func addEntity(_ entity: FirmEntity, spaceID: UUID?, agentID: UUID?, chatID: UUID?) async throws
+    func validateEdits(_ ids: [String], spaceID: UUID?, agentID: UUID?) async throws
     func deleteEntity(type: String, id: String, spaceID: UUID?, agentID: UUID?) async throws
     func setExpired(
         type: String, id: String, expired: Bool, spaceID: UUID?, agentID: UUID?
@@ -85,6 +86,7 @@ extension KnowledgeService {
 }
 
 enum KnowledgeServiceError: LocalizedError {
+    case readOnlyScope
     case notBuilt
     case entityNotFound(type: String, id: String)
     case cannotDeleteBundled(type: String, id: String)
@@ -92,6 +94,8 @@ enum KnowledgeServiceError: LocalizedError {
 
     var errorDescription: String? {
         switch self {
+        case .readOnlyScope:
+            "Cannot edit this memory from this space. Save a separate memory here instead."
         case .notBuilt:
             "Knowledge workspace has not been built."
         case .entityNotFound(let type, let id):

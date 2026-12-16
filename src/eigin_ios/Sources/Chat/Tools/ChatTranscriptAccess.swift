@@ -15,6 +15,20 @@ enum ChatTranscriptAccess {
         }
     }
 
+    static func canRead(
+        _ chat: Chat,
+        agentID: UUID,
+        spaceID: UUID?,
+        context: ModelContext
+    ) -> Bool {
+        guard chat.agentID == agentID else { return false }
+        if let spaceID { return chat.spaceID == spaceID }
+        guard let id = chat.spaceID else { return true }
+        let spaces = FetchDescriptor<Space>(predicate: #Predicate { $0.id == id })
+        guard let space = try? context.fetch(spaces).first else { return false }
+        return space.agentID == agentID && !space.isPrivate
+    }
+
     static func execute(
         _ call: ToolCall,
         agent: Agent,
@@ -32,8 +46,7 @@ enum ChatTranscriptAccess {
             }
             let chatID = try requestedChatID(args, currentChatID: currentChatID)
             guard let chat = ChatLookup.find(chatID, in: context),
-                  chat.agentID == agent.id,
-                  spaceID == nil || chat.spaceID == spaceID,
+                  canRead(chat, agentID: agent.id, spaceID: spaceID, context: context),
                   accessPolicy?.canAccess(itemSpaceID: chat.spaceID) != false
             else {
                 throw AccessError.invalid("Chat not found")

@@ -1,6 +1,13 @@
 {
   "sourceLanguage": "en",
   "strings": {
+    "space.moveFailed": {
+      "comment": "Alert when moving a chat to another space fails.",
+      "localizations": {
+        "da": { "stringUnit": { "state": "translated", "value": "Chatten kunne ikke flyttes. Den er stadig på sin oprindelige placering." } },
+        "en": { "stringUnit": { "state": "translated", "value": "Couldn’t move the chat. It’s still in its original location." } }
+      }
+    },
     "chatLink.show": {
       "comment": "Chat link confirmation: show",
       "localizations": {

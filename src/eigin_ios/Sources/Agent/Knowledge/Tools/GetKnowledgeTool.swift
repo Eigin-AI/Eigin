@@ -195,14 +195,22 @@ struct GetKnowledgeTool: Tool {
                   spaceID: spaceID,
                   agentID: agentID
               ),
-              let chatID = source.chatID
+              let chatID = source.chatID,
+              let context = agent.modelContext,
+              let chat = ChatLookup.find(chatID, in: context),
+              ChatTranscriptAccess.canRead(
+                  chat,
+                  agentID: agent.id,
+                  spaceID: spaceID,
+                  context: context
+              )
         else { return [:] }
         var result = ["chat_id": chatID.uuidString]
         if let budget {
             result["surrounding_context"] = fetchSurroundingContext(
                 chatID: chatID,
                 anchor: source.createdAt,
-                agent: agent,
+                context: context,
                 budget: budget
             )
         }
@@ -211,21 +219,8 @@ struct GetKnowledgeTool: Tool {
 
     /// Fetch messages surrounding the entry's creation timestamp, within a character budget.
     @MainActor private func fetchSurroundingContext(
-        chatID: UUID, anchor: Date, agent: Agent, budget: Int
+        chatID: UUID, anchor: Date, context: ModelContext, budget: Int
     ) -> String? {
-        guard let context = agent.modelContext else { return nil }
-        // Verify the chat exists and belongs to this agent.
-        var chatDescriptor = FetchDescriptor<Chat>(
-            predicate: #Predicate { $0.id == chatID }
-        )
-        chatDescriptor.fetchLimit = 1
-
-        guard let chat = (try? context.fetch(chatDescriptor))?.first,
-              chat.agentID == agent.id
-        else {
-            return nil
-        }
-
         // Fetch user/assistant messages sorted by timestamp ascending.
         let fetchChatID = chatID
         let messageDescriptor = FetchDescriptor<Message>(

@@ -1192,10 +1192,12 @@ struct ChatViewModelTests {
         let vm = makeViewModel(chat: chat, container: container)
         vm.chat = chat
 
-        let spaceID = UUID()
-        vm.moveToSpace(spaceID)
+        let space = Space(agentID: chat.agentID)
+        container.mainContext.insert(space)
+        try container.mainContext.save()
+        vm.moveToSpace(space.id)
 
-        #expect(chat.spaceID == spaceID)
+        #expect(chat.spaceID == space.id)
     }
 
     @Test("moveToSpace with nil clears space")

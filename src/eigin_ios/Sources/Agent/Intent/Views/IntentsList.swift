@@ -65,8 +65,11 @@ struct IntentsList: View {
             Button(Localized.Ui.dismiss, role: .destructive) {
                 if let intent = intentToDismiss {
                     Task {
-                        do { try await intentService.dismiss(id: intent.id) }
-                        catch { showDismissError = true }
+                        do { try await intentService.dismiss(
+                            id: intent.id,
+                            agentID: intent.agentID,
+                            spaceID: intent.spaceID
+                        ) } catch { showDismissError = true }
                     }
                 }
             }

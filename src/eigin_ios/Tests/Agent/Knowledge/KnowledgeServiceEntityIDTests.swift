@@ -157,21 +157,205 @@ struct KnowledgeServiceEntityIDTests {
         )
     }
 
-    // MARK: - Scope: no forking
-
-    @Test func updateFromSpaceUpdatesGlobalRowInPlace() async throws {
+    private func scopedMemories(globalChat: Bool = false) throws
+        -> (DefaultKnowledgeService, Agent, Space, Chat)
+    {
         let service = try makeService()
+        let context = service.modelContainer.mainContext
+        let agent = Agent(name: "Test", providerID: UUID(), model: "test")
+        let space = Space(agentID: agent.id)
+        space.isPrivate = true
+        let chat = Chat(agentID: agent.id)
+        chat.spaceID = globalChat ? nil : space.id
+        context.insert(agent)
+        context.insert(space)
+        context.insert(chat)
+        let message = Message(role: "user", content: "confidential transcript")
+        message.chat = chat
+        context.insert(message)
+        try context.save()
+        try service.addEntity(
+            note("shared", content: "original"),
+            spaceID: nil,
+            agentID: agent.id, chatID: globalChat ? chat.id : nil
+        )
+        return (service, agent, space, chat)
+    }
+
+    @Test func privateEditCannotPublishContentOrChatLink() async throws {
+        let (service, agent, space, chat) = try scopedMemories()
+        let context = service.modelContainer.mainContext
+        await #expect(throws: KnowledgeServiceError.self) {
+            try await service.addEntity(
+                note("shared", content: "secret"),
+                spaceID: space.id,
+                agentID: agent.id,
+                chatID: chat.id
+            )
+        }
+        let tool = GetKnowledgeTool(knowledgeService: service, spaceID: nil, agentID: agent.id)
+        let call = ToolCall(id: "get", type: "function", function: .init(
+            name: "get_knowledge",
+            arguments: #"{"type":"note","id":"shared","include_context":true}"#
+        ))
+        let result = await tool.execute(call, agent: agent)
+        #expect(result.content.contains("original"))
+        #expect(!result.content.contains("secret"))
+        #expect(!result.content.contains("confidential transcript"))
+        #expect(!result.content.contains(chat.id.uuidString))
+
+        let row = try #require(context.fetch(FetchDescriptor<FirmSource>()).first)
+        #expect(row.chatID == nil)
+        row.chatID = chat.id
+        try context.save()
+        let fresh = DefaultKnowledgeService(modelContainer: service.modelContainer)
+        let legacy = GetKnowledgeTool(knowledgeService: fresh, spaceID: nil, agentID: agent.id)
+        let hidden = await legacy.execute(call, agent: agent)
+        #expect(!hidden.content.contains(chat.id.uuidString))
+        #expect(!hidden.content.contains("original"))
+        #expect(!hidden.content.contains("confidential transcript"))
+    }
+
+    @Test func privateChatCanReadSharedAndEditItsOwnMemory() async throws {
+        let (service, agent, space, chat) = try scopedMemories()
+        let shared = try await service.getEntity(
+            type: "note",
+            id: "shared",
+            spaceID: space.id,
+            agentID: agent.id
+        )
+        #expect(shared != nil)
+        await #expect(throws: KnowledgeServiceError.self) {
+            try await service.deleteEntity(
+                type: "note",
+                id: "shared",
+                spaceID: space.id,
+                agentID: agent.id
+            )
+        }
+        for content in ["first", "revised"] {
+            try await service.addEntity(
+                note("local", content: content),
+                spaceID: space.id,
+                agentID: agent.id,
+                chatID: chat.id
+            )
+        }
+        let tool = GetKnowledgeTool(knowledgeService: service, spaceID: space.id, agentID: agent.id)
+        let call = ToolCall(id: "get", type: "function", function: .init(
+            name: "get_knowledge",
+            arguments: #"{"type":"note","id":"local","include_context":true}"#
+        ))
+        let result = await tool.execute(call, agent: agent)
+        #expect(result.content.contains("revised"))
+        #expect(result.content.contains("confidential transcript"))
+        let outside = try await service.getEntity(
+            type: "note",
+            id: "local",
+            spaceID: nil,
+            agentID: agent.id
+        )
+        #expect(outside == nil)
+    }
+
+    @Test func sharedMemoryDoesNotGrantTranscriptAccessAndFollowsChatMove() async throws {
+        let (service, agent, space, chat) = try scopedMemories(globalChat: true)
+        let context = service.modelContainer.mainContext
+        let scoped = GetKnowledgeTool(
+            knowledgeService: service,
+            spaceID: space.id,
+            agentID: agent.id
+        )
+        let call = ToolCall(id: "get", type: "function", function: .init(
+            name: "get_knowledge",
+            arguments: #"{"type":"note","id":"shared"}"#
+        ))
+        let limited = await scoped.execute(call, agent: agent)
+        #expect(limited.content.contains("original"))
+        #expect(!limited.content.contains(chat.id.uuidString))
+
+        let global = GetKnowledgeTool(knowledgeService: service, spaceID: nil, agentID: agent.id)
+        let before = await global.execute(call, agent: agent)
+        #expect(before.content.contains(chat.id.uuidString))
+        try ChatMigration.moveChat(chat, toSpaceID: space.id, context: context)
+        let after = await global.execute(call, agent: agent)
+        #expect(after.isError)
+        #expect(!after.content.contains("original"))
+        let inside = await scoped.execute(call, agent: agent)
+        #expect(inside.content.contains(chat.id.uuidString))
+    }
+
+    @Test func mixedScopeReconciliationLeavesBothMemoriesUntouched() async throws {
+        let (service, agent, space, _) = try scopedMemories()
+        let context = service.modelContainer.mainContext
         try await service.addEntity(
-            note("meeting_notes", content: "global version"), spaceID: nil, agentID: nil
+            note("local", content: "private"),
+            spaceID: space.id,
+            agentID: agent.id
+        )
+        let cases: [(any Tool, String)] = [
+            (
+                MergeKnowledgeTool(
+                    knowledgeService: service,
+                    spaceID: space.id,
+                    agentID: agent.id,
+                    chatID: nil
+                ),
+                #"{"into":"note.local","from":["note.shared"]}"#
+            ),
+            (
+                SupersedeKnowledgeTool(
+                    knowledgeService: service,
+                    spaceID: space.id,
+                    agentID: agent.id,
+                    chatID: nil
+                ),
+                #"{"new":"note.local","old":"note.shared"}"#
+            ),
+            (
+                ContestKnowledgeTool(
+                    knowledgeService: service,
+                    spaceID: space.id,
+                    agentID: agent.id
+                ),
+                #"{"ids":["note.local","note.shared"]}"#
+            ),
+        ]
+        let before = try context.fetch(FetchDescriptor<FirmSource>())
+        let initial = Dictionary(uniqueKeysWithValues: before.map { ($0.id, $0.content) })
+        for (tool, arguments) in cases {
+            let call = ToolCall(
+                id: "check",
+                type: "function",
+                function: .init(name: tool.name, arguments: arguments)
+            )
+            let result = await tool.execute(call, agent: agent)
+            #expect(result.isError)
+            let rows = try ModelContext(service.modelContainer).fetch(FetchDescriptor<FirmSource>())
+            #expect(rows.count == 2)
+            #expect(rows
+                .allSatisfy { !$0.expired && !$0.contested && initial[$0.id] == $0.content })
+        }
+    }
+
+    @Test func updateFromPublicSpaceUpdatesGlobalRowInPlace() async throws {
+        let service = try makeService()
+        let agent = UUID()
+        try await service.addEntity(
+            note("meeting_notes", content: "global version"), spaceID: nil, agentID: agent
         )
 
-        let space = UUID()
+        let publicSpace = Space(agentID: agent)
+        publicSpace.isPrivate = false
+        service.modelContainer.mainContext.insert(publicSpace)
+        try service.modelContainer.mainContext.save()
+        let space = publicSpace.id
         try await service.addEntity(
-            note("meeting_notes", content: "edited from space"), spaceID: space, agentID: nil
+            note("meeting_notes", content: "edited from space"), spaceID: space, agentID: agent
         )
 
         // The edit landed on the global row — no space-scoped fork was created.
-        let rows = try await service.allVisibleSources(spaceID: space, agentID: nil)
+        let rows = try await service.allVisibleSources(spaceID: space, agentID: agent)
             .filter { $0.path.contains("meeting_notes") }
         let row = try #require(
             rows.count == 1 ? rows[0] : nil,

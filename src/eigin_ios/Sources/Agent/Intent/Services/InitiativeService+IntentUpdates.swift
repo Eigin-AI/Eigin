@@ -4,7 +4,8 @@ import SwiftData
 extension InitiativeService {
     /// Saves intent edits and their notification changes through one validated transaction.
     @discardableResult func updateIntent(
-        id: UUID, content: String?, tasks: [IntentTask]?, events: [IntentEvent]?,
+        id: UUID, agentID: UUID, spaceID: UUID?, content: String?, tasks: [IntentTask]?,
+        events: [IntentEvent]?,
         schedules: [IntentSchedule]
     ) async throws -> [NotificationSpacingWarning] {
         guard !working else { throw InitiativeError.busy }
@@ -13,8 +14,12 @@ extension InitiativeService {
         let context = ModelContext(modelContainer)
         context.autosaveEnabled = false
         defer { context.rollback() }
-        guard let intent = try context.fetch(FetchDescriptor<Intent>())
-            .first(where: { $0.id == id })
+        guard let intent = try DefaultIntentService.fetch(
+            id: id,
+            agentID: agentID,
+            spaceID: spaceID,
+            in: context
+        )
         else {
             throw IntentServiceError.notFound(id: id)
         }
@@ -28,20 +33,18 @@ extension InitiativeService {
             else { return true }
             return !NotificationSpacingSchedule.sameTiming(previous, next)
         }
-        if !rescheduled.isEmpty {
-            for agreement in rescheduled {
-                guard let schedule = schedules.first(where: { $0.id == agreement.scheduleID })
-                else { continue }
-                _ = try InitiativeRecurrenceCompiler.compile([
-                    InitiativeSchedule(
-                        initiativeID: agreement.id,
-                        intentID: id,
-                        agentID: intent.agentID,
-                        spaceID: intent.spaceID,
-                        schedule: schedule
-                    ),
-                ], availableRequestCount: 7)
-            }
+        for agreement in rescheduled {
+            guard let schedule = schedules.first(where: { $0.id == agreement.scheduleID })
+            else { continue }
+            _ = try InitiativeRecurrenceCompiler.compile([
+                InitiativeSchedule(
+                    initiativeID: agreement.id,
+                    intentID: id,
+                    agentID: intent.agentID,
+                    spaceID: intent.spaceID,
+                    schedule: schedule
+                ),
+            ], availableRequestCount: 7)
         }
         if let content { intent.content = content }
         if let tasks { intent.tasks = tasks }

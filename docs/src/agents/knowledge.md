@@ -66,6 +66,10 @@ Entries can be scoped to [spaces](../conversation/spaces.md):
 
 When an entity exists in multiple scopes, the most specific wins: a space-scoped entry shadows its global counterpart, and deleting the override reveals the global version again. Entries in a private space are never visible from outside it.
 
+A private chat can read shared memories, but it can create or change memories only in its own space. Editing a shared memory is refused. Save a separate private memory under a different ID instead. Public chats can still edit global memories in place.
+
+Source chat IDs and excerpts require transcript access. Older shared entries linked to a private chat may also contain private text. The agent excludes these entries from retrieval without deleting them. A missing link cannot establish where the text came from; the agent omits unavailable chat references.
+
 ## Permissions
 
 - **Read** (`search_knowledge`, `get_knowledge`): default **always**.

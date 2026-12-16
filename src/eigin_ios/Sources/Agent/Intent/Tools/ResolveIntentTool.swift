@@ -27,7 +27,10 @@ struct ResolveIntentTool: Tool {
         .always
     }
 
-    init(intentService: any IntentService = PreviewIntentService()) {
+    let spaceID: UUID?
+
+    init(intentService: any IntentService = PreviewIntentService(), spaceID: UUID? = nil) {
+        self.spaceID = spaceID
         self.intentService = intentService
     }
 
@@ -69,7 +72,7 @@ struct ResolveIntentTool: Tool {
         }
 
         do {
-            try await intentService.resolve(id: intentID)
+            try await intentService.resolve(id: intentID, agentID: agent.id, spaceID: spaceID)
             return ToolResult(
                 toolCallID: id,
                 content: ToolHelpers.output(result: [

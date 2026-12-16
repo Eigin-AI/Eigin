@@ -93,6 +93,7 @@ struct SearchKnowledgeTool: Tool {
                 return try await overviewResult(callID: callID, typeFilter: typeFilter)
             } else {
                 return try await searchResult(
+                    agent: agent,
                     callID: callID,
                     query: query,
                     typeFilter: typeFilter,
@@ -190,7 +191,8 @@ struct SearchKnowledgeTool: Tool {
 
     // MARK: - Ranked search (with query)
 
-    private func searchResult(
+    @MainActor private func searchResult(
+        agent: Agent,
         callID: String,
         query: String,
         typeFilter: String?,
@@ -214,7 +216,15 @@ struct SearchKnowledgeTool: Tool {
                 "summary": knowledgeSummary(for: result.entity),
                 "score": Double(String(format: "%.4f", result.score))!,
             ]
-            if let chatID = result.chatID {
+            if let chatID = result.chatID, let context = agent.modelContext,
+               let chat = ChatLookup.find(chatID, in: context),
+               ChatTranscriptAccess.canRead(
+                   chat,
+                   agentID: agent.id,
+                   spaceID: spaceID,
+                   context: context
+               )
+            {
                 entry["has_context"] = true
                 entry["chat_id"] = chatID.uuidString
             }

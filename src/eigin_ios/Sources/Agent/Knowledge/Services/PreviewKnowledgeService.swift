@@ -52,6 +52,8 @@ struct PreviewKnowledgeService: KnowledgeService {
         agentID: UUID?,
         chatID: UUID? = nil
     ) async throws {}
+    func validateEdits(_ ids: [String], spaceID: UUID?, agentID: UUID?) async throws {}
+
     func deleteEntity(type: String, id: String, spaceID: UUID?, agentID: UUID?) async throws {}
     func setExpired(
         type: String, id: String, expired: Bool, spaceID: UUID?, agentID: UUID?

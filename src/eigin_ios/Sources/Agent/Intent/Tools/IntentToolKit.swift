@@ -30,13 +30,13 @@ enum IntentToolKit: ToolKit {
                 spaceID: context.spaceID,
                 chatID: context.chatID
             ),
-            UpdateIntentTool(intentService: intentService),
+            UpdateIntentTool(intentService: intentService, spaceID: context.spaceID),
             ListIntentsTool(
                 intentService: intentService,
                 accessPolicy: context.accessPolicy,
                 initiativeService: Container.shared.initiativeService()
             ),
-            ResolveIntentTool(intentService: intentService),
+            ResolveIntentTool(intentService: intentService, spaceID: context.spaceID),
             ListInitiativesTool(
                 service: Container.shared.initiativeService(),
                 spaceID: context.spaceID

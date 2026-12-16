@@ -18,8 +18,13 @@ struct ReflectionContextTests {
         let container = try store()
         let context = container.mainContext
         let agentID = UUID()
-        let publicID = UUID()
-        let privateID = UUID()
+        let publicSpace = Space(agentID: agentID)
+        let privateSpace = Space(agentID: agentID)
+        privateSpace.isPrivate = true
+        context.insert(publicSpace)
+        context.insert(privateSpace)
+        let publicID = publicSpace.id
+        let privateID = privateSpace.id
         let now = Date.now
         for index in 0 ..< 30 {
             let chat = Chat(agentID: agentID, spaceID: privateID, title: "PRIVATE CHAT")
@@ -670,6 +675,11 @@ struct ReflectionContextTests {
         context.insert(provider)
         context.insert(agent)
         context.insert(privateSpace)
+        let globalChat = Chat(agentID: agent.id)
+        let globalMessage = Message(role: "user", content: "Global source chat excerpt")
+        globalMessage.chat = globalChat
+        context.insert(globalChat)
+        context.insert(globalMessage)
         let sourceChat = Chat(agentID: agent.id, spaceID: privateSpace.id)
         let sourceMessage = Message(role: "user", content: "Private source chat excerpt")
         sourceMessage.chat = sourceChat
@@ -703,7 +713,7 @@ struct ReflectionContextTests {
                 ),
                 spaceID: scope,
                 agentID: agentID,
-                chatID: sourceChat.id
+                chatID: scope == nil ? globalChat.id : sourceChat.id
             )
         }
         let prior = try await knowledge.getEntity(
@@ -737,6 +747,10 @@ struct ReflectionContextTests {
         #expect(globalResult.contains("Global reflection claim"))
         #expect(!globalResult.contains("Private source chat excerpt"))
         #expect(!globalResult.contains(sourceChat.id.uuidString))
+        #expect(!globalResult.contains(globalChat.id.uuidString))
+        #expect(!globalResult.contains("Global source chat excerpt"))
+        #expect(!privateResult.contains(sourceChat.id.uuidString))
+        #expect(!privateResult.contains("Private source chat excerpt"))
         let readTool = try #require(model.capturedEventTools?
             .first { $0.function.name == "get_knowledge" })
         #expect(readTool.function.parameters.properties?["include_context"] == nil)

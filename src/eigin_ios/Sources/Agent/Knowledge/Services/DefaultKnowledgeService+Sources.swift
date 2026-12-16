@@ -25,7 +25,7 @@ extension DefaultKnowledgeService {
         context.autosaveEnabled = false
         let allSources = try context
             .fetch(FetchDescriptor<FirmSource>(sortBy: [SortDescriptor(\.createdAt)]))
-        return visibleSources(
+        return try visibleSources(
             from: allSources,
             spaceID: spaceID,
             agentID: agentID,
@@ -57,6 +57,10 @@ extension DefaultKnowledgeService {
         defer { stateLock.unlock() }
         let context = ModelContext(modelContainer)
         context.autosaveEnabled = false
+        let accessPolicy = try currentPolicy(
+            spaceID: accessPolicy.currentSpaceID,
+            limiting: accessPolicy
+        )
         var descriptor = FetchDescriptor<FirmSource>(
             predicate: #Predicate { $0.agentID == nil || $0.agentID == agentID },
             sortBy: [SortDescriptor(\.createdAt), SortDescriptor(\.id)]
@@ -66,10 +70,15 @@ extension DefaultKnowledgeService {
         var winners: [String: FirmSource] = [:]
         while true {
             let page = try context.fetch(descriptor)
-            for source in page where accessPolicy.canAccess(itemSpaceID: source.spaceID) {
+            for source in try visibleSources(
+                from: page,
+                spaceID: nil,
+                agentID: agentID,
+                accessPolicy: accessPolicy
+            ) {
                 let key = entityKey(for: source.path)
                 if let previous = winners[key],
-                   visibleSources(
+                   try visibleSources(
                        from: [previous, source],
                        spaceID: nil,
                        agentID: agentID,
@@ -105,7 +114,7 @@ extension DefaultKnowledgeService {
         let allSources = try context.fetch(
             FetchDescriptor<FirmSource>(sortBy: [SortDescriptor(\.createdAt)])
         )
-        let visible = visibleSources(
+        let visible = try visibleSources(
             from: allSources,
             spaceID: spaceID,
             agentID: agentID,

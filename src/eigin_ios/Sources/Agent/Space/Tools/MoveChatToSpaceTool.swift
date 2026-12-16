@@ -67,17 +67,9 @@ struct MoveChatToSpaceTool: Tool {
             )
         }
 
-        let args = ToolHelpers.parseArguments(toolCall.function.arguments)
-        let spaceIDString = args?["space_id"] as? String
-
-        // Fetch the chat
-        let targetChatID = chatID
-        var chatDescriptor = FetchDescriptor<Chat>(
-            predicate: #Predicate { $0.id == targetChatID }
-        )
-        chatDescriptor.fetchLimit = 1
-
-        guard let chat = (try? context.fetch(chatDescriptor))?.first else {
+        guard let chat = ChatLookup.find(chatID, in: context),
+              chat.agentID == agent.id
+        else {
             return ToolResult(
                 toolCallID: id,
                 content: ToolHelpers.output(errors: ["Chat not found"]),
@@ -85,34 +77,32 @@ struct MoveChatToSpaceTool: Tool {
             )
         }
 
-        // Remove from space
-        guard let spaceIDString, let spaceUUID = UUID(uuidString: spaceIDString) else {
-            ChatMigration.moveChat(chat, toSpaceID: nil, context: context)
+        let denied = ToolResult(toolCallID: id, content: ToolHelpers.output(errors: [
+            "Cannot move this chat. Private chats require a user move. Active initiatives must stay in their original space.",
+        ]), isError: true)
+
+        guard let args = ToolHelpers.parseArguments(toolCall.function.arguments)
+        else { return denied }
+        let destination: Space?
+        if let value = args["space_id"], !(value is NSNull) {
+            guard let text = value as? String,
+                  let id = UUID(uuidString: text) else { return denied }
+            let descriptor = FetchDescriptor<Space>(predicate: #Predicate { $0.id == id })
+            guard let space = try? context.fetch(descriptor).first,
+                  space.agentID == agent.id else { return denied }
+            destination = space
+        } else {
+            destination = nil
+        }
+        do { try ChatMigration.moveChat(chat, toSpaceID: destination?.id, context: context) }
+        catch { return denied }
+
+        guard let space = destination else {
             return ToolResult(toolCallID: id, content: ToolHelpers.output(result: [
                 "status": "OK",
                 "message": "Chat removed from space. Data from this chat was migrated.",
             ]), isError: false)
         }
-
-        // Validate the space exists and belongs to this agent
-        let agentID = agent.id
-        let targetSpaceID = spaceUUID
-        var spaceDescriptor = FetchDescriptor<Space>(
-            predicate: #Predicate { $0.id == targetSpaceID && $0.agentID == agentID }
-        )
-        spaceDescriptor.fetchLimit = 1
-
-        guard let space = (try? context.fetch(spaceDescriptor))?.first else {
-            return ToolResult(
-                toolCallID: id,
-                content: ToolHelpers
-                    .output(errors: ["Space not found or does not belong to this agent"]),
-                isError: true
-            )
-        }
-
-        ChatMigration.moveChat(chat, toSpaceID: space.id, context: context)
-
         var note = "Data from this chat was migrated."
         if space.isPrivate {
             note += " This is a private space. Its existing data will not be available until your next turn — if you need to access it, end your turn and it will become available when the user sends their next message."

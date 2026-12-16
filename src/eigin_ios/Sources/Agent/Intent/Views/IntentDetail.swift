@@ -81,7 +81,11 @@ struct IntentDetail: View {
                 Task {
                     defer { isDismissing = false }
                     do {
-                        try await intentService.dismiss(id: intent.id)
+                        try await intentService.dismiss(
+                            id: intent.id,
+                            agentID: intent.agentID,
+                            spaceID: intent.spaceID
+                        )
                         dismiss()
                     } catch { showDismissError = true }
                 }

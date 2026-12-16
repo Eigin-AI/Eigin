@@ -10,21 +10,18 @@ extension DefaultKnowledgeService {
     ) async throws -> EiginSDK.Experimental.Knowledge.AuthorizedSnapshot? {
         try withTransaction {
             if refreshAuthorization {
-                let context = ModelContext(modelContainer)
-                let publicSpaces = try context.fetch(FetchDescriptor<Space>(
-                    predicate: #Predicate { $0.isPrivate == false }
-                ))
-                let currentPublic = Set(publicSpaces.map(\.id))
-                let allowedPublic = activeAccessPolicy.map {
-                    $0.publicSpaceIDs.intersection(currentPublic)
-                } ?? currentPublic
-                try rebuild(spaceID: spaceID, agentID: agentID, accessPolicy: SpaceAccessPolicy(
-                    currentSpaceID: spaceID, publicSpaceIDs: allowedPublic
+                try rebuild(spaceID: spaceID, agentID: agentID, accessPolicy: currentPolicy(
+                    spaceID: spaceID, limiting: activeAccessPolicy
                 ))
             } else {
                 try ensureBuilt(spaceID: spaceID, agentID: agentID)
             }
             let sources = try allVisibleSources(spaceID: spaceID, agentID: agentID)
+            let chats = try linkedChats(for: sources).filter { _, chat in
+                guard chat.agentID == agentID else { return false }
+                if let spaceID { return chat.spaceID == spaceID }
+                return activeAccessPolicy?.canAccess(itemSpaceID: chat.spaceID) == true
+            }
             let metadata = sources.map { source in
                 EiginSDK.Experimental.Knowledge.SnapshotMetadata(
                     qualifiedId: entityKey(for: source.path),
@@ -33,7 +30,7 @@ extension DefaultKnowledgeService {
                         accessCount: source.accessCount,
                         lastAccessedAt: source.lastAccessedAt?.timeIntervalSince1970,
                         importance: source.importance, expired: source.expired,
-                        chatId: source.chatID?.uuidString
+                        chatId: source.chatID.flatMap { chats[$0]?.id.uuidString }
                     )
                 )
             }

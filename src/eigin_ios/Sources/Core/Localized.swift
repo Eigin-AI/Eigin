@@ -5971,6 +5971,11 @@ enum Localized {
             Localized.get("space.deleteWarning")
         }
 
+        /// Alert when moving a chat to another space fails.
+        static var moveFailed: String {
+            Localized.get("space.moveFailed")
+        }
+
         /// A button label that allows a user to remove their active chat from a space.
         static var removeFromSpace: String {
             Localized.get("space.removeFromSpace")
