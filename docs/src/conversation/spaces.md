@@ -14,6 +14,10 @@ Spaces group chats by context: a "Work" space, a "Personal" space, a "Project X"
 
 Knowledge created in a private space is only accessible there. Knowledge created anywhere else is accessible everywhere. See [Knowledge: Scoping](../agents/knowledge.md#scoping).
 
+A private chat can read global memories. Its edits stay in its own space. Intent changes and scheduled initiatives require the same agent and space as the intent.
+
+Moving a chat moves its own memories, intents and associated follow-ups. A chat with an active scheduled initiative or unfinished initiative conversation must stay in its current space. A link to a record in another scope does not move that record. Only a direct user action can move a chat out of a private space. Moving it to a public space or removing it from its space makes the moved content available outside the private space.
+
 ### Creating a space
 
 Spaces can be created from a normal conversation or a dedicated setup conversation. Either way, the agent interviews the user about the space's purpose, picks a name and symbol, sets instructions, and creates it via a tool call.

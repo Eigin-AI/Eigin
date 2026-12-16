@@ -30,7 +30,10 @@ struct UpdateIntentTool: Tool {
         .always
     }
 
-    init(intentService: any IntentService = PreviewIntentService()) {
+    let spaceID: UUID?
+
+    init(intentService: any IntentService = PreviewIntentService(), spaceID: UUID? = nil) {
+        self.spaceID = spaceID
         self.intentService = intentService
     }
 
@@ -59,7 +62,7 @@ struct UpdateIntentTool: Tool {
         )
     }
 
-    @MainActor func execute(_ toolCall: ToolCall, agent _: Agent) async -> ToolResult {
+    @MainActor func execute(_ toolCall: ToolCall, agent: Agent) async -> ToolResult {
         let id = toolCall.id
 
         guard let args = ToolHelpers.parseArguments(toolCall.function.arguments) else {
@@ -82,7 +85,7 @@ struct UpdateIntentTool: Tool {
         do {
             let schedules = try IntentArguments.schedules(from: args["schedules"])
             let warnings = try await intentService.update(
-                id: intentID,
+                id: intentID, agentID: agent.id, spaceID: spaceID,
                 content: (args["content"] as? String).flatMap { $0.isEmpty ? nil : $0 },
                 tasks: IntentArguments.tasks(from: args["tasks"]),
                 events: IntentArguments.events(from: args["events"]),

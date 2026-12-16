@@ -115,6 +115,8 @@ final class FakeKnowledgeService: KnowledgeService, @unchecked Sendable {
         entities[entity.id] = entity
     }
 
+    func validateEdits(_ ids: [String], spaceID: UUID?, agentID: UUID?) async throws {}
+
     func deleteEntity(type: String, id: String, spaceID: UUID?, agentID: UUID?) async throws {
         record(spaceID: spaceID, agentID: agentID)
         if throwOnDeleteEntity { throw NSError(domain: "FakeKnowledgeService", code: 2) }

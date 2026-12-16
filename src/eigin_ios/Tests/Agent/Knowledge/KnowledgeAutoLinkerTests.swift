@@ -63,6 +63,8 @@ struct KnowledgeAutoLinkerTests {
             agentID: UUID?,
             chatID: UUID?
         ) async throws {}
+        func validateEdits(_ ids: [String], spaceID: UUID?, agentID: UUID?) async throws {}
+
         func deleteEntity(type: String, id: String, spaceID: UUID?, agentID: UUID?) async throws {}
         func isBundled(path: String) -> Bool {
             false

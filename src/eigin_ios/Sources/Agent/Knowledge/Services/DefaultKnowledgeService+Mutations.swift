@@ -32,24 +32,10 @@ extension DefaultKnowledgeService {
 
         let context = ModelContext(modelContainer)
         context.autosaveEnabled = false
-        let userSources = try context.fetch(
-            FetchDescriptor<FirmSource>(sortBy: [SortDescriptor(\.createdAt)])
+        let (visible, existing) = try writeTarget(
+            type: entity.entityType, id: shortID, key: targetKey, chatID: chatID,
+            spaceID: spaceID, agentID: agentID, context: context
         )
-
-        // Mutations target the normalized shadow-winning row.
-        let visible = visibleSources(
-            from: userSources,
-            spaceID: spaceID,
-            agentID: agentID,
-            accessPolicy: activeAccessPolicy
-        )
-        let existing = visible.first { entityKey(for: $0.path) == targetKey }
-        // Bundled seeds are protected separately from SwiftData rows.
-        if existing == nil, isBundledEntity(type: entity.entityType, id: shortID) {
-            throw KnowledgeServiceError.cannotModifyBundled(
-                type: entity.entityType, id: shortID
-            )
-        }
 
         let sourceID = existing?.id ?? UUID()
         let replacement = SDK.Source(
@@ -106,7 +92,7 @@ extension DefaultKnowledgeService {
 
         let allSources = try context
             .fetch(FetchDescriptor<FirmSource>(sortBy: [SortDescriptor(\.createdAt)]))
-        let remaining = visibleSources(
+        let remaining = try visibleSources(
             from: allSources.filter { $0.id != source.id }, spaceID: spaceID,
             agentID: agentID, accessPolicy: activeAccessPolicy
         )
@@ -143,7 +129,7 @@ extension DefaultKnowledgeService {
         let allSources = try context.fetch(
             FetchDescriptor<FirmSource>(sortBy: [SortDescriptor(\.createdAt)])
         )
-        let visible = visibleSources(
+        let visible = try visibleSources(
             from: allSources, spaceID: spaceID, agentID: agentID,
             accessPolicy: activeAccessPolicy
         )
@@ -155,7 +141,84 @@ extension DefaultKnowledgeService {
             }
             throw KnowledgeServiceError.entityNotFound(type: type, id: id)
         }
+        try requireWritable(source, spaceID: spaceID, agentID: agentID, context: context)
         return (context, source)
+    }
+
+    /// Resolve and authorize the row before changing the workspace or persistence.
+    private func writeTarget(
+        type: String, id: String, key: String, chatID: UUID?, spaceID: UUID?,
+        agentID: UUID?, context: ModelContext
+    ) throws -> ([FirmSource], FirmSource?) {
+        let sources = try context.fetch(
+            FetchDescriptor<FirmSource>(sortBy: [SortDescriptor(\.createdAt)])
+        )
+        let visible = try visibleSources(
+            from: sources,
+            spaceID: spaceID,
+            agentID: agentID,
+            accessPolicy: activeAccessPolicy
+        )
+        let existing = visible.first { entityKey(for: $0.path) == key }
+        if let existing {
+            try requireWritable(existing, spaceID: spaceID, agentID: agentID, context: context)
+        } else if isBundledEntity(type: type, id: id) {
+            throw KnowledgeServiceError.cannotModifyBundled(type: type, id: id)
+        }
+        if existing == nil {
+            try validateScope(spaceID, agentID: agentID, context: context)
+        }
+        if let chatID {
+            guard let chat = try context.fetch(FetchDescriptor<Chat>(
+                predicate: #Predicate { $0.id == chatID }
+            )).first, chat.agentID == agentID, chat.spaceID == spaceID else {
+                throw KnowledgeServiceError.readOnlyScope
+            }
+        }
+        return (visible, existing)
+    }
+
+    private func validateScope(_ spaceID: UUID?, agentID: UUID?, context: ModelContext) throws {
+        guard let spaceID else { return }
+        guard let agentID, try context.fetch(FetchDescriptor<Space>(
+            predicate: #Predicate { $0.id == spaceID && $0.agentID == agentID }
+        )).first != nil else { throw KnowledgeServiceError.readOnlyScope }
+    }
+
+    func requireWritable(
+        _ source: FirmSource,
+        spaceID: UUID?,
+        agentID: UUID?,
+        context: ModelContext
+    ) throws {
+        guard source.agentID == agentID else { throw KnowledgeServiceError.readOnlyScope }
+        try validateScope(spaceID, agentID: agentID, context: context)
+        if source.spaceID == spaceID { return }
+        try validateScope(source.spaceID, agentID: agentID, context: context)
+        let spaces = try context.fetch(FetchDescriptor<Space>(
+            predicate: #Predicate { !$0.isPrivate }
+        ))
+        let policy = SpaceAccessPolicy(
+            currentSpaceID: spaceID,
+            publicSpaceIDs: Set(spaces.map(\.id))
+        )
+        guard policy.canWrite(itemSpaceID: source.spaceID) else {
+            throw KnowledgeServiceError.readOnlyScope
+        }
+    }
+
+    @concurrent
+    func validateEdits(_ ids: [String], spaceID: UUID?, agentID: UUID?) async throws {
+        for id in ids {
+            guard let parsed = parseQualifiedKnowledgeID(id)
+            else { throw KnowledgeServiceError.readOnlyScope }
+            _ = try resolveSource(
+                type: parsed.type,
+                id: parsed.id,
+                spaceID: spaceID,
+                agentID: agentID
+            )
+        }
     }
 
     /// Whether a bundled seed entity exists for `(type, id)`, compared by

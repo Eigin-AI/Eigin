@@ -275,6 +275,47 @@ struct IntentToolTests {
         #expect(intents.isEmpty) // nothing persisted on rejection
     }
 
+    @Test @MainActor func privateIntentRequiresItsOwnSpaceForEditsAndResolution() async throws {
+        let (agent, service) = try makeFixture()
+        let spaceID = UUID()
+        let id = try await service.create(
+            content: "Private",
+            agentID: agent.id,
+            spaceID: spaceID,
+            chatID: nil,
+            tasks: [],
+            events: [],
+            schedules: []
+        )
+        let edit = makeCall(
+            name: "update_intent",
+            arguments:
+            #"{"id":"\#(id.uuidString)","content":"Edited"}"#
+        )
+        let resolve = makeCall(name: "resolve_intent", arguments: #"{"id":"\#(id.uuidString)"}"#)
+        let outside = await UpdateIntentTool(intentService: service).execute(edit, agent: agent)
+        let other = await ResolveIntentTool(intentService: service, spaceID: UUID()).execute(
+            resolve,
+            agent: agent
+        )
+        #expect(outside.isError)
+        #expect(other.isError)
+        let stored = try await service.activeIntents(
+            agentID: agent.id,
+            limit: 10,
+            accessPolicy: .init(
+                currentSpaceID: spaceID,
+                publicSpaceIDs: []
+            )
+        )
+        #expect(stored.first?.content == "Private")
+        let inside = await UpdateIntentTool(intentService: service, spaceID: spaceID).execute(
+            edit,
+            agent: agent
+        )
+        #expect(!inside.isError)
+    }
+
     // MARK: - update_intent
 
     @Test @MainActor func updateIntentCompletesTask() async throws {

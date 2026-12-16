@@ -63,12 +63,13 @@ extension DefaultKnowledgeService {
         let allSources = try context.fetch(
             FetchDescriptor<FirmSource>(sortBy: [SortDescriptor(\.createdAt)])
         )
-        let visible = visibleSources(
+        let visible = try visibleSources(
             from: allSources, spaceID: spaceID, agentID: agentID,
             accessPolicy: activeAccessPolicy
         )
         let now = Date()
         for source in visible where targets.contains(entityKey(for: source.path)) {
+            try requireWritable(source, spaceID: spaceID, agentID: agentID, context: context)
             source.lastReviewedAt = now
         }
         try save(context)
@@ -160,7 +161,11 @@ extension DefaultKnowledgeService {
         }
 
         for row in rows {
-            guard let delta = deltas[entityKey(for: row.path)] else { continue }
+            guard (
+                try? requireWritable(row, spaceID: spaceID, agentID: agentID, context: context)
+            ) !=
+                nil,
+                let delta = deltas[entityKey(for: row.path)] else { continue }
             row.accessCount += delta
             row.lastAccessedAt = now
         }

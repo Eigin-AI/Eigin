@@ -98,6 +98,11 @@ func appendKnowledgeRelation(
     agentID: UUID?,
     chatID: UUID?
 ) async throws {
+    try await knowledgeService.validateEdits(
+        targets + [entity.id],
+        spaceID: spaceID,
+        agentID: agentID
+    )
     var fields = entity.fields
     var existing: [FirmFieldValue] = []
     if let field = fields.first(where: { $0.name == relation }),

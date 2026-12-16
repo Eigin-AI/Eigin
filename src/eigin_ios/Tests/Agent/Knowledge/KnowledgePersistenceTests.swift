@@ -135,16 +135,82 @@ struct KnowledgePersistenceTests {
         #expect(row.accessCount == 2)
     }
 
+    private func persistSpace(
+        _ container: ModelContainer,
+        agent: UUID,
+        isPrivate: Bool = true
+    ) throws -> Space {
+        let space = Space(agentID: agent)
+        space.isPrivate = isPrivate
+        container.mainContext.insert(space)
+        try container.mainContext.save()
+        return space
+    }
+
+    @Test func privacyChangeHidesLinkedGlobalContentFromWarmWorkspace() throws {
+        let container = try container()
+        let agent = UUID()
+        let space = try persistSpace(container, agent: agent, isPrivate: false)
+        let chat = Chat(agentID: agent)
+        chat.spaceID = space.id
+        container.mainContext.insert(chat)
+        try container.mainContext.save()
+        let service = DefaultKnowledgeService(modelContainer: container)
+        try service.addEntity(note("shared", "original"), spaceID: nil, agentID: agent)
+        try service.addEntity(
+            note("shared", "updated"),
+            spaceID: space.id,
+            agentID: agent,
+            chatID: chat.id
+        )
+        #expect(try service
+            .getEntity(type: "note", id: "shared", spaceID: nil, agentID: agent) != nil)
+        space.isPrivate = true
+        try container.mainContext.save()
+        #expect(try service
+            .getEntity(type: "note", id: "shared", spaceID: nil, agentID: agent) == nil)
+        #expect(try service.allVisibleSources(spaceID: nil, agentID: agent).isEmpty)
+    }
+
+    @Test func missingAndForeignSpacesRejectCreationAndExistingRowChanges() throws {
+        let container = try container()
+        let service = DefaultKnowledgeService(modelContainer: container)
+        let agent = UUID()
+        let foreign = try persistSpace(container, agent: UUID(), isPrivate: false)
+        for id in [foreign.id, UUID()] {
+            #expect(throws: KnowledgeServiceError.self) {
+                try service.addEntity(note("new", "denied"), spaceID: id, agentID: agent)
+            }
+            container.mainContext.insert(FirmSource(
+                path: "knowledge/note/shared.firm",
+                content: "note shared { content = \"saved\" }",
+                spaceID: id,
+                agentID: agent
+            ))
+            try container.mainContext.save()
+            #expect(throws: KnowledgeServiceError.self) {
+                try service.addEntity(note("shared", "denied"), spaceID: id, agentID: agent)
+            }
+        }
+        #expect(throws: KnowledgeServiceError.self) {
+            try service.addEntity(note("shared", "foreign public"), spaceID: nil, agentID: agent)
+        }
+        let rows = try ModelContext(container).fetch(FetchDescriptor<FirmSource>())
+        #expect(rows.count == 2)
+        #expect(rows.allSatisfy { $0.content.contains("saved") })
+    }
+
     @Test func deletingScopedWinnerPublishesGlobalFallback() throws {
         let container = try container()
         let context = ModelContext(container)
-        let space = UUID()
+        let agent = UUID()
+        let space = try persistSpace(container, agent: agent).id
         let path = "knowledge/note/shared.firm"
         context.insert(FirmSource(path: path, content: "note shared { content = \"global\" }"))
         context.insert(FirmSource(
             path: path,
             content: "note shared { content = \"scoped\" }",
-            spaceID: space
+            spaceID: space, agentID: agent
         ))
         try context.save()
         let service = DefaultKnowledgeService(modelContainer: container)
@@ -152,14 +218,14 @@ struct KnowledgePersistenceTests {
             type: "note",
             id: "shared",
             spaceID: space,
-            agentID: nil
+            agentID: agent
         )) == "scoped")
-        try service.deleteEntity(type: "note", id: "shared", spaceID: space, agentID: nil)
+        try service.deleteEntity(type: "note", id: "shared", spaceID: space, agentID: agent)
         #expect(try content(service.getEntity(
             type: "note",
             id: "shared",
             spaceID: space,
-            agentID: nil
+            agentID: agent
         )) == "global")
         #expect(try ModelContext(container).fetch(FetchDescriptor<FirmSource>()).count == 1)
     }
@@ -167,7 +233,7 @@ struct KnowledgePersistenceTests {
     @Test func failedPolicyRebuildCannotServePreviouslyAuthorizedGraph() throws {
         let container = try container()
         let context = ModelContext(container)
-        let space = UUID()
+        let space = try persistSpace(container, agent: UUID(), isPrivate: false).id
         context.insert(FirmSource(
             path: "knowledge/note/secret.firm",
             content: "note secret { content = \"secret\" }",
@@ -213,16 +279,20 @@ struct KnowledgePersistenceTests {
         let container = try container()
         let concrete = DefaultKnowledgeService(modelContainer: container)
         let service: any KnowledgeService = concrete
-        let inputs = (0 ..< 8).map { index in (UUID(), note("shared", "scope \(index)")) }
+        let agent = UUID()
+        let inputs = try (0 ..< 8).map { index in try (
+            persistSpace(container, agent: agent).id,
+            note("shared", "scope \(index)")
+        ) }
         try await withThrowingTaskGroup(of: Void.self) { group in
             for (space, entity) in inputs {
                 group.addTask {
-                    try await service.addEntity(entity, spaceID: space, agentID: nil, chatID: nil)
+                    try await service.addEntity(entity, spaceID: space, agentID: agent, chatID: nil)
                     let actual = try await service.getEntity(
                         type: "note",
                         id: "shared",
                         spaceID: space,
-                        agentID: nil
+                        agentID: agent
                     )
                     #expect(actual == entity)
                 }
@@ -232,14 +302,14 @@ struct KnowledgePersistenceTests {
         #expect(try ModelContext(container).fetch(FetchDescriptor<FirmSource>()).count == inputs
             .count)
         #expect(try await concrete
-            .getEntity(type: "note", id: "shared", spaceID: nil, agentID: nil) == nil)
+            .getEntity(type: "note", id: "shared", spaceID: nil, agentID: agent) == nil)
     }
 
     @Test func sourceLookupCannotFallBackToPrivateOrOtherAgentRows() throws {
         let container = try container()
         let service = DefaultKnowledgeService(modelContainer: container)
-        let privateSpace = UUID()
         let privateAgent = UUID()
+        let privateSpace = try persistSpace(container, agent: privateAgent).id
         try service.addEntity(
             note("secret", "private"),
             spaceID: privateSpace,

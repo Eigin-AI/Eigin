@@ -869,9 +869,22 @@ final class ChatViewModel {
 
     // MARK: - Helpers
 
+    var moveFailed = false
+
     func moveToSpace(_ spaceID: UUID?) {
         if let chat {
-            ChatMigration.moveChat(chat, toSpaceID: spaceID, context: modelContext)
+            do {
+                try ChatMigration.moveChat(
+                    chat,
+                    toSpaceID: spaceID,
+                    context: modelContext,
+                    userInitiated: true
+                )
+            } catch {
+                moveFailed = true
+                Haptics.error()
+                return
+            }
         }
         Haptics.medium()
     }

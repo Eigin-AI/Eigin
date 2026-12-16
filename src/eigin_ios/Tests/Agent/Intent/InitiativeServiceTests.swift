@@ -174,7 +174,7 @@ struct InitiativeServiceTests {
         schedule.hour = 9
         await #expect(throws: NotificationSpacingConflict.self) {
             try await f.service.updateIntent(
-                id: f.intent.id,
+                id: f.intent.id, agentID: f.agent.id, spaceID: nil,
                 content: nil,
                 tasks: nil,
                 events: nil,
@@ -226,6 +226,109 @@ struct InitiativeServiceTests {
             .first?["status"] == "scheduled")
     }
 
+    @Test(arguments: [true, false])
+    @MainActor func scheduledIntentBlocksMoveWithoutChangingDelivery(opened: Bool) async throws {
+        let f = try fixture()
+        let context = f.container.mainContext
+        let chat = Chat(agentID: f.agent.id)
+        let space = Space(agentID: f.agent.id)
+        space.isPrivate = true
+        context.insert(chat)
+        context.insert(space)
+        f.intent.chatID = chat.id
+        try context.save()
+        _ = try await f.apply()
+        let registrations = f.center.requests.map(\.identifier)
+        try WaitingInitiativeStore.reconcile(
+            context: context,
+            now: Date.now.addingTimeInterval(90000)
+        )
+        let invitation = try #require(context.fetch(FetchDescriptor<WaitingInitiative>()).first)
+        let id = invitation.id
+        let target: Chat
+        if opened {
+            let openedID = try WaitingInitiativeStore.open(id: id, context: context)
+            target = try #require(ChatLookup.find(openedID, in: context))
+        } else {
+            target = chat
+        }
+        #expect(throws: ChatMigration.MoveError.self) {
+            try ChatMigration.moveChat(
+                target,
+                toSpaceID: space.id,
+                context: context,
+                userInitiated: true
+            )
+        }
+        #expect(target.spaceID == nil)
+        #expect(f.center.requests.map(\.identifier) == registrations)
+        let fresh = ModelContext(f.container)
+        let start = try WaitingInitiativeStore.open(id: id, context: fresh)
+        #expect(try InitiativeConversationService.claimStart(chatID: start, context: fresh))
+    }
+
+    @Test @MainActor func unauthorizedChangesLeaveScheduledIntentUntouched() async throws {
+        let f = try fixture()
+        let results = try await f.apply()
+        let text = try #require(results.first?["id"])
+        let agreement = try #require(UUID(uuidString: text))
+        let requests = f.center.requests
+        #expect(!requests.isEmpty)
+        func checkRegistrations() {
+            #expect(f.center.requests.map(\.identifier) == requests.map(\.identifier))
+            #expect(f.center.requests.map(\.trigger) == requests.map(\.trigger))
+            #expect(f.center.requests.map(ObjectIdentifier.init) == requests
+                .map(ObjectIdentifier.init))
+        }
+        let intents = DefaultIntentService(
+            modelContainer: f.container,
+            onChange: { await f.service.reconcile() }
+        )
+        let original = f.intent.content
+        for (agent, space) in [(UUID(), nil as UUID?), (f.agent.id, UUID())] {
+            await #expect(throws: IntentServiceError.self) {
+                try await intents.update(
+                    id: f.intent.id,
+                    agentID: agent,
+                    spaceID: space,
+                    content: "changed",
+                    tasks: nil,
+                    events: nil,
+                    schedules: nil
+                )
+            }
+            checkRegistrations()
+            await #expect(throws: IntentServiceError.self) {
+                try await f.service.updateIntent(
+                    id: f.intent.id,
+                    agentID: agent,
+                    spaceID: space,
+                    content: "changed",
+                    tasks: nil,
+                    events: nil,
+                    schedules: []
+                )
+            }
+            checkRegistrations()
+            await #expect(throws: IntentServiceError.self) {
+                try await intents.resolve(id: f.intent.id, agentID: agent, spaceID: space)
+            }
+            checkRegistrations()
+            await #expect(throws: IntentServiceError.self) {
+                try await intents.dismiss(id: f.intent.id, agentID: agent, spaceID: space)
+            }
+            checkRegistrations()
+            await #expect(throws: (any Error).self) {
+                try await f.service.cancel(id: agreement, agentID: agent, spaceID: space)
+            }
+            checkRegistrations()
+        }
+        let stored = try #require(ModelContext(f.container).fetch(FetchDescriptor<Intent>()).first)
+        #expect(stored.content == original)
+        #expect(stored.intentStatus == .active)
+        #expect(!stored.schedules.isEmpty)
+    }
+
     @Test @MainActor func resolveAndCancelRemoveNotifications() async throws {
         let f = try fixture()
         let results = try await f.apply()
@@ -238,7 +341,7 @@ struct InitiativeServiceTests {
             modelContainer: f.container,
             onChange: { await f.service.reconcile() }
         )
-        try await intents.resolve(id: f.intent.id)
+        try await intents.resolve(id: f.intent.id, agentID: f.agent.id, spaceID: nil)
         #expect(f.center.requests.isEmpty)
     }
 

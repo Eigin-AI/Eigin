@@ -74,6 +74,16 @@ struct ContestKnowledgeTool: Tool {
             )
         }
 
+        do {
+            try await knowledgeService.validateEdits(raw, spaceID: spaceID, agentID: agentID)
+        } catch {
+            return ToolResult(
+                toolCallID: callID,
+                content: ToolHelpers.output(errors: [error.localizedDescription]),
+                isError: true
+            )
+        }
+
         var flagged: [String] = []
         for entry in parsed {
             do {

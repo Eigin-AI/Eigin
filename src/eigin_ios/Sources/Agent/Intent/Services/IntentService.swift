@@ -54,14 +54,14 @@ protocol IntentService: Sendable {
     /// Updates an intent in place. Non-nil collections fully replace the
     /// existing ones; nil leaves a field untouched. Touches `updatedAt`.
     @discardableResult func update(
-        id: UUID,
+        id: UUID, agentID: UUID, spaceID: UUID?,
         content: String?,
         tasks: [IntentTask]?,
         events: [IntentEvent]?,
         schedules: [IntentSchedule]?
     ) async throws -> [NotificationSpacingWarning]
-    func resolve(id: UUID) async throws
-    func dismiss(id: UUID) async throws
+    func resolve(id: UUID, agentID: UUID, spaceID: UUID?) async throws
+    func dismiss(id: UUID, agentID: UUID, spaceID: UUID?) async throws
 }
 
 /// Default implementation backed by SwiftData.
@@ -130,6 +130,13 @@ final class DefaultIntentService: IntentService, @unchecked Sendable {
         schedules: [IntentSchedule] = []
     ) async throws -> UUID {
         let context = ModelContext(modelContainer)
+        if let chatID {
+            guard let chat = try context.fetch(FetchDescriptor<Chat>(
+                predicate: #Predicate { $0.id == chatID }
+            )).first, chat.agentID == agentID, chat.spaceID == spaceID else {
+                throw IntentServiceError.notFound(id: chatID)
+            }
+        }
         let intent = Intent(
             agentID: agentID,
             content: content,
@@ -145,7 +152,7 @@ final class DefaultIntentService: IntentService, @unchecked Sendable {
     }
 
     @discardableResult func update(
-        id: UUID,
+        id: UUID, agentID: UUID, spaceID: UUID?,
         content: String?,
         tasks: [IntentTask]?,
         events: [IntentEvent]?,
@@ -153,7 +160,7 @@ final class DefaultIntentService: IntentService, @unchecked Sendable {
     ) async throws -> [NotificationSpacingWarning] {
         if let schedules, let service = await initiativeUpdates() {
             return try await service.updateIntent(
-                id: id,
+                id: id, agentID: agentID, spaceID: spaceID,
                 content: content,
                 tasks: tasks,
                 events: events,
@@ -161,7 +168,8 @@ final class DefaultIntentService: IntentService, @unchecked Sendable {
             )
         }
         let context = ModelContext(modelContainer)
-        guard let intent = try fetch(id: id, in: context) else {
+        guard let intent = try Self.fetch(id: id, agentID: agentID, spaceID: spaceID, in: context)
+        else {
             throw IntentServiceError.notFound(id: id)
         }
         if let content { intent.content = content }
@@ -174,17 +182,23 @@ final class DefaultIntentService: IntentService, @unchecked Sendable {
         return []
     }
 
-    func resolve(id: UUID) async throws {
-        try await setStatus(.resolved, for: id)
+    func resolve(id: UUID, agentID: UUID, spaceID: UUID?) async throws {
+        try await setStatus(.resolved, for: id, agentID: agentID, spaceID: spaceID)
     }
 
-    func dismiss(id: UUID) async throws {
-        try await setStatus(.dismissed, for: id)
+    func dismiss(id: UUID, agentID: UUID, spaceID: UUID?) async throws {
+        try await setStatus(.dismissed, for: id, agentID: agentID, spaceID: spaceID)
     }
 
-    private func setStatus(_ status: IntentStatus, for id: UUID) async throws {
+    private func setStatus(
+        _ status: IntentStatus,
+        for id: UUID,
+        agentID: UUID,
+        spaceID: UUID?
+    ) async throws {
         let context = ModelContext(modelContainer)
-        guard let intent = try fetch(id: id, in: context) else {
+        guard let intent = try Self.fetch(id: id, agentID: agentID, spaceID: spaceID, in: context)
+        else {
             throw IntentServiceError.notFound(id: id)
         }
         intent.intentStatus = status
@@ -192,8 +206,16 @@ final class DefaultIntentService: IntentService, @unchecked Sendable {
         await onChange()
     }
 
-    private func fetch(id: UUID, in context: ModelContext) throws -> Intent? {
-        try context.fetch(FetchDescriptor<Intent>(predicate: #Predicate { $0.id == id })).first
+    static func fetch(
+        id: UUID,
+        agentID: UUID,
+        spaceID: UUID?,
+        in context: ModelContext
+    ) throws -> Intent? {
+        try context
+            .fetch(FetchDescriptor<Intent>(predicate: #Predicate {
+                $0.id == id && $0.agentID == agentID && $0.spaceID == spaceID
+            })).first
     }
 }
 
@@ -239,7 +261,7 @@ struct PreviewIntentService: IntentService {
     }
 
     @discardableResult func update(
-        id: UUID,
+        id: UUID, agentID: UUID, spaceID: UUID?,
         content: String?,
         tasks: [IntentTask]?,
         events: [IntentEvent]?,
@@ -248,6 +270,6 @@ struct PreviewIntentService: IntentService {
         []
     }
 
-    func resolve(id: UUID) async throws {}
-    func dismiss(id: UUID) async throws {}
+    func resolve(id: UUID, agentID: UUID, spaceID: UUID?) async throws {}
+    func dismiss(id: UUID, agentID: UUID, spaceID: UUID?) async throws {}
 }

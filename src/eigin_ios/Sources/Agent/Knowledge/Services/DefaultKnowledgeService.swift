@@ -99,9 +99,10 @@ final class DefaultKnowledgeService: KnowledgeService, @unchecked Sendable {
         spaceID: UUID?,
         agentID: UUID?,
         accessPolicy: SpaceAccessPolicy?
-    ) -> [FirmSource] {
+    ) throws -> [FirmSource] {
         stateLock.lock()
         defer { stateLock.unlock() }
+        let linked = try linkedChats(for: sources)
         let visible = sources.filter { source in
             let spaceMatch: Bool = if let accessPolicy {
                 accessPolicy.canAccess(itemSpaceID: source.spaceID)
@@ -109,7 +110,12 @@ final class DefaultKnowledgeService: KnowledgeService, @unchecked Sendable {
                 source.spaceID == nil || source.spaceID == spaceID
             }
             let agentMatch = source.agentID == nil || source.agentID == agentID
-            return spaceMatch && agentMatch
+            guard spaceMatch, agentMatch else { return false }
+            guard let id = source.chatID else { return true }
+            guard let chat = linked[id] else { return true }
+            return chat.agentID == agentID &&
+                (source.spaceID == chat.spaceID || chat.spaceID == nil ||
+                    chat.spaceID.map { accessPolicy?.publicSpaceIDs.contains($0) == true } == true)
         }
 
         let winners = Set(SDK.selectSourceIDs(
@@ -125,15 +131,45 @@ final class DefaultKnowledgeService: KnowledgeService, @unchecked Sendable {
         return visible.filter { winners.contains($0.id.uuidString) }
     }
 
-    /// Build the graph if not already built, or rebuild if the scope changed.
+    /// Resolve legacy references in batches before selecting shadow winners.
+    func linkedChats(for sources: [FirmSource]) throws -> [UUID: Chat] {
+        let ids = Array(Set(sources.compactMap(\.chatID)))
+        guard !ids.isEmpty else { return [:] }
+        let context = ModelContext(modelContainer)
+        var descriptor = FetchDescriptor<Chat>(predicate: #Predicate { ids.contains($0.id) })
+        descriptor.propertiesToFetch = [\.id, \.spaceID, \.agentID]
+        let chats = try context.fetch(descriptor)
+        return Dictionary(chats.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
+    }
+
+    /// Moves invalidate cached workspaces across active turns.
+    static let migrationRevision = OSAllocatedUnfairLock(initialState: 0)
+    private var builtRevision = 0
+
     func ensureBuilt(spaceID: UUID?, agentID: UUID?) throws {
         stateLock.lock()
         defer { stateLock.unlock() }
-        if isBuilt, activeSpaceID == spaceID, activeAgentID == agentID { return }
-        let policy = activeAccessPolicy.map {
-            SpaceAccessPolicy(currentSpaceID: spaceID, publicSpaceIDs: $0.publicSpaceIDs)
-        }
+        let policy = try currentPolicy(spaceID: spaceID, limiting: activeAccessPolicy)
+        if isBuilt, activeAccessPolicy == policy,
+           builtRevision == Self.migrationRevision.withLock({ $0 }),
+           activeSpaceID == spaceID, activeAgentID == agentID { return }
         try rebuild(spaceID: spaceID, agentID: agentID, accessPolicy: policy)
+    }
+
+    /// A cached turn policy cannot keep a newly private space readable.
+    func currentPolicy(
+        spaceID: UUID?,
+        limiting policy: SpaceAccessPolicy?
+    ) throws -> SpaceAccessPolicy {
+        let publicSpaces = try ModelContext(modelContainer).fetch(FetchDescriptor<Space>(
+            predicate: #Predicate { $0.isPrivate == false }
+        ))
+        let persisted = Set(publicSpaces.map(\.id))
+        return SpaceAccessPolicy(
+            currentSpaceID: spaceID,
+            publicSpaceIDs: policy?.publicSpaceIDs
+                .intersection(persisted) ?? persisted
+        )
     }
 
     /// Reload all sources and rebuild the graph for the given space/agent scope.
@@ -147,6 +183,7 @@ final class DefaultKnowledgeService: KnowledgeService, @unchecked Sendable {
         defer { stateLock.unlock() }
 
         built = false
+        builtRevision = Self.migrationRevision.withLock { $0 }
         clearVisibleSourcesCache()
         if let accessPolicy { activeAccessPolicy = accessPolicy }
         let spaceLabel = spaceID.map { String($0.uuidString.prefix(8)) } ?? "nil"
@@ -167,22 +204,9 @@ final class DefaultKnowledgeService: KnowledgeService, @unchecked Sendable {
             category: .general
         )
 
-        // Bind visibility to the requested scope while retaining known public spaces.
-        let effectivePolicy: SpaceAccessPolicy
-        if let accessPolicy {
-            effectivePolicy = accessPolicy
-        } else {
-            let publicSpaces = (try? context.fetch(FetchDescriptor<Space>(
-                predicate: #Predicate { $0.isPrivate == false }
-            ))) ?? []
-            effectivePolicy = SpaceAccessPolicy(
-                currentSpaceID: spaceID,
-                publicSpaceIDs: Set(publicSpaces.map(\.id))
-            )
-        }
-
+        let effectivePolicy = try currentPolicy(spaceID: spaceID, limiting: accessPolicy)
         activeAccessPolicy = effectivePolicy
-        let deduped = visibleSources(
+        let deduped = try visibleSources(
             from: userSources,
             spaceID: spaceID,
             agentID: agentID,

@@ -388,6 +388,9 @@ struct ChatView: View {
                 }
             )
         }
+        .alert(Localized.Space.moveFailed, isPresented: $viewModel.moveFailed) {
+            Button(Localized.Common.Actions.ok, role: .cancel) {}
+        }
         .onAppear {
             viewModel.setUp(modelContext: modelContext)
             viewModel.loadChat(agents: agents)
