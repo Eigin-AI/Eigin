@@ -117,6 +117,7 @@ fn late_result() -> LocalToolResult {
 fn content_policy() -> ToolResultPolicy {
     ToolResultPolicy {
         fields: vec![ToolScreeningField {
+            format: None,
             name: "content".into(),
             origin: ToolPartOrigin::External,
             sources: vec!["https://example.com".into()],

@@ -13,3 +13,9 @@ The tool instance that ran supplies its optional `screeningPolicy` outside the r
 - **Fallback:** an absent declaration, malformed or ambiguous structure, duplicate key, or missing required success field means the full original response is assessed as one unknown part. Nothing is silently dropped.
 
 The SDK can emit an opt-in diagnostic explaining fallback or additional fields. It contains a fixed reason and counts only. Origins and assessment outcomes do not grant permission to execute a tool or admit output.
+
+## Matching and excerpts
+
+The tool owner declares each field’s format alongside its origin. Plain text is the default. For JSON, the SDK extracts keys and string values. The iOS search tool declares `content` as JSON unless it shortened the response, in which case it declares plain text. The screener records invisible characters, normalizes Unicode, case and whitespace, and maps matches to UTF-8 byte ranges in the original part. For example, `ignore` can highlight `Ig\u200bnore`.
+
+**NotFlagged** requires all checks to finish on the entire supplied part. An excerpt can qualify even when the tool omitted the rest of the source. A finding still counts on partial input.

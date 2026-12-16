@@ -5,12 +5,20 @@ use unicode_segmentation::UnicodeSegmentation;
 #[uniffi::export]
 pub fn truncate_markdown(mut markdown: String, limit: u32) -> MarkdownOutput {
     let mut warnings = Vec::new();
-    if let Some((end, _)) = markdown.grapheme_indices(true).nth(limit as usize) {
+    let cutoff = markdown
+        .grapheme_indices(true)
+        .nth(limit as usize)
+        .map(|(end, _)| end);
+    if let Some(end) = cutoff {
         markdown.truncate(end);
         trim_to_boundary(&mut markdown);
         warnings.push(format!("Content truncated to {limit} characters."));
     }
-    MarkdownOutput { markdown, warnings }
+    MarkdownOutput {
+        markdown,
+        warnings,
+        was_truncated: cutoff.is_some(),
+    }
 }
 
 fn trim_to_boundary(markdown: &mut String) {

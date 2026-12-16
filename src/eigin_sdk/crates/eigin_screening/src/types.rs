@@ -12,6 +12,9 @@ pub enum Outcome {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum StopReason {
     PolicySkip,
+    InputLimit,
+    InvalidFormat,
+    Unreadable,
     UnsupportedInput,
     Unimplemented,
 }

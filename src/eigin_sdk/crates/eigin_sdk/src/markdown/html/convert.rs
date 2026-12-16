@@ -29,6 +29,7 @@ pub fn html_to_markdown(
         Some(n) => truncate_markdown(markdown, n),
         None => MarkdownOutput {
             markdown,
+            was_truncated: false,
             warnings: vec![],
         },
     }

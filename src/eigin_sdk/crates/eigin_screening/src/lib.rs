@@ -15,11 +15,13 @@
 //! ```
 
 mod assessment;
+mod canonical;
 mod part;
 mod screen;
 mod types;
 
 pub use assessment::Assessment;
+pub use canonical::MAX_PART_BYTES;
 pub use part::{Candidate, Identity, Input, Origin, Part, Provenance, relay_source};
 pub use screen::{policy_skip, screen, screen_part};
 pub use types::{Check, CheckState, Coverage, Finding, InvalidSpan, Outcome, StopReason};

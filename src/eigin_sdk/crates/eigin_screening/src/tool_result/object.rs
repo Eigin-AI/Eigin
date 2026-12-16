@@ -6,7 +6,10 @@ use serde::{
 use serde_json::value::RawValue;
 use std::{collections::BTreeMap, fmt};
 
-pub(super) type Members<'a> = BTreeMap<String, &'a RawValue>;
+const MAX_JSON_DEPTH: usize = 64;
+
+/// Unique keys and their original JSON values.
+pub type Members<'a> = BTreeMap<String, &'a RawValue>;
 struct Object<'a>(Members<'a>);
 
 impl<'de> Deserialize<'de> for Object<'de> {
@@ -31,7 +34,8 @@ impl<'de> Deserialize<'de> for Object<'de> {
     }
 }
 
-pub(super) fn members(text: &str) -> Result<Members<'_>, &'static str> {
+/// Parse an object without losing duplicate keys or raw value locations.
+pub fn members(text: &str) -> Result<Members<'_>, &'static str> {
     serde_json::from_str::<Object>(text)
         .map(|object| object.0)
         .map_err(|error| {
@@ -44,8 +48,8 @@ pub(super) fn members(text: &str) -> Result<Members<'_>, &'static str> {
 }
 
 /// Check nested extra members before forwarding their original JSON as text.
-pub(super) fn validate(value: &RawValue, depth: usize) -> Result<(), &'static str> {
-    if depth >= 64 {
+pub fn validate(value: &RawValue, depth: usize) -> Result<(), &'static str> {
+    if depth >= MAX_JSON_DEPTH {
         return Err("nesting_limit");
     }
     match value.get().as_bytes().first() {

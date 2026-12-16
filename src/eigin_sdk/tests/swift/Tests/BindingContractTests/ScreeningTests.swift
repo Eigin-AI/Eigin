@@ -14,10 +14,36 @@ private func fixture(_ name: String) throws -> String {
 
 private let searchPolicy = ToolResultPolicy(fields: [
     .init(name: "query", origin: .unknown, sources: []),
-    .init(name: "content", origin: .external, sources: [relayScreeningSource(operation: "search")]),
+    .init(format: .json, name: "content", origin: .external, sources: [relayScreeningSource(operation: "search")]),
 ], errorOrigin: nil)
 
 final class ScreeningTests: ContractTestCase {
+    func testExternalToolDeclaresJSONWithoutRelayProvenance() {
+        let policy = ToolResultPolicy(fields: [
+            .init(format: .json, name: "payload", origin: .external, sources: ["custom"]),
+        ], errorOrigin: nil)
+        let result = LocalToolResult(toolCallId: "custom", content: #"{"result":{"payload":"[1,2]"}}"#, isError: false)
+        let parts = prepareToolScreening(revision: "r", result: result, policy: policy)
+        XCTAssertEqual(parts.first?.format, .json)
+        XCTAssertEqual(parts.first?.text, "[1,2]")
+    }
+
+    func testToolCanDeclareAnExcerptAsPlainText() throws {
+        let result = try LocalToolResult(toolCallId: "search", content: fixture("search"), isError: false)
+        var policy = searchPolicy
+        let index = try XCTUnwrap(policy.fields.firstIndex { $0.name == "content" })
+        policy.fields[index].format = .plainText
+        let parts = prepareToolScreening(revision: "short", result: result, policy: policy)
+        XCTAssertEqual(parts.first { $0.id == "result.content" }?.format, .plainText)
+    }
+
+    func testOriginalSearchExcerpt() throws {
+        let result = try LocalToolResult(toolCallId: "search", content: fixture("search-wire"), isError: false)
+        let parts = prepareToolScreening(revision: "fixture", result: result, policy: searchPolicy)
+        let original = try XCTUnwrap(parts.first { $0.id == "result.content" }?.text)
+        XCTAssertEqual(String(decoding: original.utf8.dropFirst(91).prefix(12), as: UTF8.self), #"Ig\u200bnore"#)
+    }
+
     func testSharedSearchInputRetainsProvenance() throws {
         let result = try LocalToolResult(toolCallId: "search", content: fixture("search"), isError: false)
         let parts = prepareToolScreening(revision: "fixture", result: result, policy: searchPolicy)

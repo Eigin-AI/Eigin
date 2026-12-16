@@ -117,6 +117,7 @@ impl ChatTurnHost for Host {
             let fields = [("query", Unknown), ("content", External)]
                 .into_iter()
                 .map(|(key, origin)| ToolScreeningField {
+                    format: None,
                     name: key.into(),
                     origin,
                     sources: if key == "content" {

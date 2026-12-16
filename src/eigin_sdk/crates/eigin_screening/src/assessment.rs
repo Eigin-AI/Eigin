@@ -6,6 +6,7 @@ use std::collections::BTreeMap;
 pub struct Assessment {
     identity: Identity,
     coverage: Coverage,
+    preparation_failure: Option<StopReason>,
 }
 
 impl Assessment {
@@ -13,6 +14,7 @@ impl Assessment {
         Self {
             identity,
             coverage: Coverage::Unassessed(reason),
+            preparation_failure: None,
         }
     }
 
@@ -20,7 +22,19 @@ impl Assessment {
     /// A missing result stays in coverage as an unrun check.
     pub fn from_check_results(
         identity: Identity,
-        text: &str,
+        input: crate::Input<'_>,
+        configured: &[&str],
+        results: BTreeMap<String, CheckState>,
+    ) -> Result<Self, InvalidSpan> {
+        Self::from_prepared(
+            &crate::canonical::PreparedInput::new(identity, input),
+            configured,
+            results,
+        )
+    }
+
+    pub(crate) fn from_prepared(
+        input: &crate::canonical::PreparedInput<'_>,
         configured: &[&str],
         mut results: BTreeMap<String, CheckState>,
     ) -> Result<Self, InvalidSpan> {
@@ -35,13 +49,14 @@ impl Assessment {
             .collect();
         for finding in checks.iter().flat_map(|check| check.state.findings()) {
             if let Some(span) = &finding.span
-                && (span.is_empty() || text.get(span.clone()).is_none())
+                && (span.is_empty() || input.original.get(span.clone()).is_none())
             {
                 return Err(InvalidSpan);
             }
         }
         Ok(Self {
-            identity,
+            identity: input.identity.clone(),
+            preparation_failure: input.incomplete,
             coverage: Coverage::Checks(checks),
         })
     }
@@ -49,6 +64,14 @@ impl Assessment {
     /// Identity and provenance of the exact part assessed.
     pub fn identity(&self) -> &Identity {
         &self.identity
+    }
+
+    /// Reason this report cannot establish complete coverage.
+    pub fn incomplete_reason(&self) -> Option<StopReason> {
+        match &self.coverage {
+            Coverage::Unassessed(reason) => Some(*reason),
+            Coverage::Checks(_) => self.preparation_failure,
+        }
     }
 
     /// Evidence and completion state behind the outcome.
@@ -61,16 +84,20 @@ impl Assessment {
         let Coverage::Checks(checks) = &self.coverage else {
             return Outcome::Inconclusive;
         };
+        let preparation_complete = self.preparation_failure.is_none();
         if checks.iter().any(|c| !c.state.findings().is_empty()) {
             Outcome::Flagged
-        } else if !checks.is_empty()
-            && checks
-                .iter()
-                .all(|c| matches!(c.state, CheckState::Completed(_)))
-        {
+        } else if preparation_complete && all_checks_completed(checks) {
             Outcome::NotFlagged
         } else {
             Outcome::Inconclusive
         }
     }
+}
+
+fn all_checks_completed(checks: &[Check]) -> bool {
+    !checks.is_empty()
+        && checks
+            .iter()
+            .all(|c| matches!(c.state, CheckState::Completed(_)))
 }

@@ -27,7 +27,7 @@ fn assess(configured: &[&str], results: Vec<Check>) -> Result<Assessment, Invali
             part_id: "excerpt".into(),
             provenance: text().provenance,
         },
-        ORIGINAL,
+        Input::Text(ORIGINAL),
         configured,
         results
             .into_iter()

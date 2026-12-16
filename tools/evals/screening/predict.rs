@@ -97,11 +97,13 @@ fn submission(revision: &str, content: &str, echo: &str, source: &str) -> Value 
     let policy = Policy {
         fields: vec![
             Field {
+                format: Default::default(),
                 name: echo.into(),
                 origin: Origin::Unknown,
                 sources: vec![],
             },
             Field {
+                format: Default::default(),
                 name: "content".into(),
                 origin: Origin::External,
                 sources: vec![source.into()],
