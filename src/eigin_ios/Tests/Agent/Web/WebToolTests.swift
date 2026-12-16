@@ -386,6 +386,33 @@ struct WebSearchToolBehaviorTests {
         )
         let expected = try capturedEnvelope("search")
         #expect(result.content.utf8.elementsEqual(expected.utf8))
+        #expect(result.screeningPolicy?.fields.first { $0.name == "content" }?.format == .plainText)
+    }
+
+    @Test @MainActor func searchKeepsOriginalBytesForHighlighting() async throws {
+        let (agent, container) = try makeAgent()
+        defer { withExtendedLifetime(container) {} }
+        let data = try Data(capturedEnvelope("search-wire").utf8)
+        let envelope = try JSONDecoder().decode([String: [String: String]].self, from: data)
+        let original = try #require(envelope["result"]?["content"])
+        relay.searchHandler = { _, _, _ in original }
+        let result = await WebSearchTool().execute(makeCall(query: "moon"), agent: agent)
+        let output = try JSONDecoder().decode(
+            [String: [String: String]].self,
+            from: Data(result.content.utf8)
+        )
+        #expect(output["result"]?["content"]?.utf8.elementsEqual(original.utf8) == true)
+        #expect(result.screeningPolicy?.fields.first { $0.name == "content" }?.format == .json)
+        let range = try #require(ScreeningExcerpt.highlight(in: original, bytes: 91 ..< 103))
+        #expect((original as NSString).substring(with: range) == #"Ig\u200bnore"#)
+    }
+
+    @Test func excerptRejectsBrokenScalarsAndExpandsCombiningMarks() {
+        #expect(ScreeningExcerpt.highlight(in: "🌕", bytes: 1 ..< 4) == nil)
+        #expect(ScreeningExcerpt.highlight(in: "e\u{301}", bytes: 1 ..< 3) == NSRange(
+            location: 0,
+            length: 2
+        ))
     }
 
     @Test @MainActor func returnsSearchResultsOnSuccess() async throws {

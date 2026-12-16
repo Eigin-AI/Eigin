@@ -1,4 +1,4 @@
-use crate::{Assessment, Candidate, Input, Part, StopReason};
+use crate::{Assessment, Candidate, Part, StopReason, canonical::PreparedInput};
 
 /// Screen all parts of one revision in input order. The stub performs no detection or I/O.
 pub fn screen(candidate: Candidate<'_>) -> Vec<Assessment> {
@@ -11,11 +11,10 @@ pub fn screen(candidate: Candidate<'_>) -> Vec<Assessment> {
 
 /// Screen a single part from the given revision.
 pub fn screen_part(revision_id: &str, part: Part<'_>) -> Assessment {
-    let reason = match part.input {
-        Input::Text(_) => StopReason::Unimplemented,
-        Input::Unsupported => StopReason::UnsupportedInput,
-    };
-    Assessment::unassessed(part.into_identity(revision_id), reason)
+    let input = part.input;
+    let prepared = PreparedInput::new(part.into_identity(revision_id), input);
+    let reason = prepared.incomplete.unwrap_or(StopReason::Unimplemented);
+    Assessment::unassessed(prepared.identity, reason)
 }
 
 /// Record the host's decision to skip screening this part.

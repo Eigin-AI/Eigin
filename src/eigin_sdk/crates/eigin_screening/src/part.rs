@@ -34,6 +34,10 @@ pub struct Identity {
 #[derive(Clone, Copy, Debug)]
 pub enum Input<'a> {
     Text(&'a str),
+    /// The original envelope could not be split reliably.
+    Fallback(&'a str),
+    /// JSON text declared by the tool owner, with its original spelling.
+    Json(&'a str),
     Unsupported,
 }
 

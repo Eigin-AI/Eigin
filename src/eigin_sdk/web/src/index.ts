@@ -86,6 +86,7 @@ export * from "./conversation";
 export {
   prepareToolScreening,
   relayScreeningSource,
+  ToolFieldFormat,
   ToolPartOrigin,
   ToolResultPolicy,
 } from "./generated";

@@ -1,11 +1,20 @@
 //! Preparation of the host's `{result?, errors?, warnings?}` text envelope.
 use crate::{Assessment, Input, Origin, Part, Provenance, screen_part};
-mod object;
+pub(crate) mod object;
 use object::{Members, members};
 use serde_json::value::RawValue;
+/// Encoding declared by the owner of the tool.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum FieldFormat {
+    #[default]
+    PlainText,
+    Json,
+}
+
 /// An ordered field declaration supplied by the executing tool instance.
 #[derive(Clone, Debug)]
 pub struct Field {
+    pub format: FieldFormat,
     pub name: String,
     pub origin: Origin,
     /// Opaque host-supplied references; never extracted from returned text.
@@ -22,12 +31,24 @@ pub struct Policy {
 /// Original decoded field text, or the untouched full response on fallback.
 #[derive(Debug)]
 pub struct PreparedPart {
+    pub format: FieldFormat,
     pub id: String,
     pub text: String,
     pub provenance: Provenance,
+    fallback: bool,
 }
 
 impl PreparedPart {
+    pub(crate) fn input(&self) -> Input<'_> {
+        if self.fallback {
+            return Input::Fallback(&self.text);
+        }
+        match self.format {
+            FieldFormat::PlainText => Input::Text(&self.text),
+            FieldFormat::Json => Input::Json(&self.text),
+        }
+    }
+
     /// Assess this part against the completed execution's revision.
     pub fn assess(&self, revision: &str) -> Assessment {
         screen_part(
@@ -35,7 +56,7 @@ impl PreparedPart {
             Part {
                 part_id: self.id.clone(),
                 provenance: self.provenance.clone(),
-                input: Input::Text(&self.text),
+                input: self.input(),
             },
         )
     }
@@ -67,17 +88,16 @@ fn part(id: String, text: String, origin: Origin, sources: Vec<String>) -> Prepa
         id,
         text,
         provenance: Provenance { origin, sources },
+        format: FieldFormat::PlainText,
+        fallback: false,
     }
 }
 
 fn entire(content: &str, reason: &'static str) -> Preparation {
+    let mut fallback = part("result".into(), content.into(), Origin::Unknown, vec![]);
+    fallback.fallback = true;
     Preparation {
-        parts: vec![part(
-            "result".into(),
-            content.into(),
-            Origin::Unknown,
-            vec![],
-        )],
+        parts: vec![fallback],
         reason: Some(reason),
         unexpected: 0,
     }
@@ -124,12 +144,14 @@ impl Preparation {
         for field in fields {
             let raw = result.remove(&field.name).ok_or("invalid_result")?;
             let text = serde_json::from_str(raw.get()).map_err(|_| "invalid_result")?;
-            self.parts.push(part(
+            let mut prepared = part(
                 format!("result.{}", field.name),
                 text,
                 field.origin,
                 field.sources.clone(),
-            ));
+            );
+            prepared.format = field.format;
+            self.parts.push(prepared);
         }
         self.add_unknown(result, "result")
     }

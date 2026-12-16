@@ -5,7 +5,7 @@ use crate::{
 };
 use eigin_screening::{
     Origin,
-    tool_result::{self, Field, Policy, Preparation, PreparedPart},
+    tool_result::{self, Field, FieldFormat, Policy, Preparation, PreparedPart},
 };
 
 /// Where a host says the text originated. Never an authorization decision.
@@ -45,9 +45,19 @@ pub fn relay_screening_source(operation: String) -> String {
     eigin_screening::relay_source(&operation)
 }
 
+/// The tool owner chooses how to interpret the returned field.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, uniffi::Enum)]
+pub enum ToolFieldFormat {
+    PlainText,
+    Json,
+}
+
 /// A text field under `result` and its host-supplied sources.
 #[derive(Clone, uniffi::Record)]
 pub struct ToolScreeningField {
+    /// Omitted declarations use plain text.
+    #[uniffi(default = None)]
+    pub format: Option<ToolFieldFormat>,
     pub name: String,
     pub origin: ToolPartOrigin,
     pub sources: Vec<String>,
@@ -67,6 +77,10 @@ impl From<ToolResultPolicy> for Policy {
                 .fields
                 .into_iter()
                 .map(|f| Field {
+                    format: match f.format {
+                        Some(ToolFieldFormat::Json) => FieldFormat::Json,
+                        _ => FieldFormat::PlainText,
+                    },
                     name: f.name,
                     origin: f.origin.into(),
                     sources: f.sources,
@@ -80,6 +94,7 @@ impl From<ToolResultPolicy> for Policy {
 /// One exact text input and its host provenance.
 #[derive(Debug, uniffi::Record)]
 pub struct ToolScreeningPart {
+    pub format: ToolFieldFormat,
     pub revision: String,
     pub id: String,
     pub text: String,
@@ -89,6 +104,10 @@ pub struct ToolScreeningPart {
 
 fn binding_part(revision: &str, part: PreparedPart) -> ToolScreeningPart {
     ToolScreeningPart {
+        format: match part.format {
+            FieldFormat::Json => ToolFieldFormat::Json,
+            FieldFormat::PlainText => ToolFieldFormat::PlainText,
+        },
         revision: revision.into(),
         id: part.id,
         text: part.text,
@@ -168,6 +187,45 @@ mod tests {
     use super::*;
     use crate::diagnostics::*;
     use std::sync::{Arc, Mutex};
+
+    #[test]
+    fn tool_declaration_selects_format_independently_of_source() {
+        use eigin_screening::StopReason;
+        let result = LocalToolResult {
+            tool_call_id: "custom".into(),
+            content: r#"{"result":{"payload":"plain text"}}"#.into(),
+            is_error: false,
+        };
+        for (format, source, expected) in [
+            (None, "relay:search", StopReason::Unimplemented),
+            (
+                Some(ToolFieldFormat::Json),
+                "external:custom",
+                StopReason::InvalidFormat,
+            ),
+            (
+                Some(ToolFieldFormat::PlainText),
+                "external:custom",
+                StopReason::Unimplemented,
+            ),
+        ] {
+            let policy = ToolResultPolicy {
+                fields: vec![ToolScreeningField {
+                    name: "payload".into(),
+                    format,
+                    origin: ToolPartOrigin::External,
+                    sources: vec![source.into()],
+                }],
+                error_origin: None,
+            };
+            let parts = prepare(&result, Some(policy)).parts;
+            assert_eq!(
+                parts[0].assess("revision").incomplete_reason(),
+                Some(expected)
+            );
+            assert_eq!(parts[0].text, "plain text");
+        }
+    }
 
     struct Capture(std::thread::ThreadId, Arc<Mutex<Vec<DiagnosticEvent>>>);
     impl DiagnosticReceiver for Capture {

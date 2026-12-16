@@ -1,6 +1,7 @@
 import EiginSDKBindings
 
 public extension EiginSDK.Experimental.Agent {
+    typealias FieldFormat = ToolFieldFormat
     typealias ScreeningField = ToolScreeningField
     typealias ResultPolicy = ToolResultPolicy
     typealias PartOrigin = ToolPartOrigin

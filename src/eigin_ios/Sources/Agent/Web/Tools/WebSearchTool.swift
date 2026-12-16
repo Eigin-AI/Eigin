@@ -33,9 +33,20 @@ struct WebSearchTool: Tool {
     }
 
     func screeningPolicy(for call: ToolCall) -> EiginSDK.Experimental.Agent.ResultPolicy? {
+        Self.policy(contentFormat: .json)
+    }
+
+    private static func policy(contentFormat: EiginSDK.Experimental.Agent.FieldFormat) -> EiginSDK
+        .Experimental.Agent.ResultPolicy
+    {
         .init(fields: [
             .init(name: "query", origin: .unknown, sources: []),
-            .init(name: "content", origin: .external, sources: WebScreeningSources.relay(.search)),
+            .init(
+                format: contentFormat,
+                name: "content",
+                origin: .external,
+                sources: WebScreeningSources.relay(.search)
+            ),
         ], errorOrigin: .system)
     }
 
@@ -116,16 +127,14 @@ struct WebSearchTool: Tool {
             )
         }
 
-        var content = json
         let limit = isSmallContext ? Self.smallContextOutputLength : HTMLSanitizer
             .maxOutputLength
-        let outcome = EiginSDK.Markdown.truncate(content, limit: limit)
-        content = outcome.markdown
+        let outcome = EiginSDK.Markdown.truncate(json, limit: limit)
         let warnings = outcome.warnings
 
         let result: [String: Any] = [
             "query": query,
-            "content": content,
+            "content": outcome.markdown,
         ]
         return ToolResult(
             toolCallID: id,
@@ -133,7 +142,8 @@ struct WebSearchTool: Tool {
                 result: result,
                 warnings: warnings.isEmpty ? nil : warnings
             ),
-            isError: false
+            isError: false,
+            screeningPolicy: Self.policy(contentFormat: outcome.wasTruncated ? .plainText : .json)
         )
     }
 

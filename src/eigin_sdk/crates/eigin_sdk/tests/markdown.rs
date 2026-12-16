@@ -55,6 +55,7 @@ fn character_limits_and_warnings() {
     ] {
         let out = truncate_markdown(input.into(), limit);
         assert_eq!(out.markdown, expected);
+        assert_eq!(out.was_truncated, cut);
         assert_eq!(
             out.warnings,
             if cut {

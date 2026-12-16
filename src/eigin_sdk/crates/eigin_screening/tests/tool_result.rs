@@ -10,11 +10,13 @@ fn fields(key: &str, source: &str) -> Policy {
     Policy {
         fields: vec![
             Field {
+                format: Default::default(),
                 name: key.into(),
                 origin: Origin::Unknown,
                 sources: vec![],
             },
             Field {
+                format: Default::default(),
                 name: "content".into(),
                 origin: Origin::External,
                 sources: vec![source.into()],
@@ -56,6 +58,10 @@ fn assert_preparation(
 
 fn assert_fallback(input: &str, is_error: bool, policy: Option<&Policy>, reason: &str) {
     let prepared = prepare(input, is_error, policy);
+    assert_eq!(
+        prepared.parts[0].assess("r").incomplete_reason(),
+        Some(eigin_screening::StopReason::InvalidFormat)
+    );
     assert_preparation(
         &prepared,
         Some(reason),

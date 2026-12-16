@@ -10,6 +10,10 @@ struct MarkdownTests {
         let limit = first.count + 3
         let page = EiginSDK.Markdown.convert(html, baseURL: base, limit: limit)
         #expect(page.markdown == first)
+        #expect(page.wasTruncated)
+        #expect(!EiginSDK.Markdown.convert(html, baseURL: base, limit: nil).wasTruncated)
+        #expect(!EiginSDK.Markdown.truncate("a👩🏽‍💻b", limit: 3).wasTruncated)
+        #expect(EiginSDK.Markdown.truncate("a👩🏽‍💻b", limit: 2).wasTruncated)
         #expect(page.warnings == ["Content truncated to \(limit) characters."])
         #expect(EiginSDK.Markdown.truncate("a👩🏽‍💻b", limit: 2).markdown == "a👩🏽‍💻")
     }

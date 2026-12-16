@@ -1,0 +1,174 @@
+use super::{Invisible, Segment};
+use icu_casemap::CaseMapper;
+use icu_properties::{CodePointSetData, props::DefaultIgnorableCodePoint};
+use std::ops::Range;
+use unicode_normalization::char::{
+    canonical_combining_class as class, compose, decompose_compatible,
+};
+
+struct Unit(char, Range<usize>);
+
+fn include(a: &mut Range<usize>, b: Range<usize>) {
+    a.start = a.start.min(b.start);
+    a.end = a.end.max(b.end);
+}
+
+// Preserve contributors through NFKC, including reordering and Hangul composition.
+fn normalize(input: Vec<Unit>) -> Vec<Unit> {
+    let mut parts = Vec::new();
+    for Unit(c, span) in input {
+        decompose_compatible(c, |d| parts.push(Unit(d, span.clone())));
+    }
+    reorder(&mut parts);
+    recompose(parts)
+}
+
+fn reorder(parts: &mut [Unit]) {
+    let mut start = 0;
+    for i in 0..=parts.len() {
+        if i == parts.len() || class(parts[i].0) == 0 {
+            parts[start..i].sort_by_key(|u| class(u.0));
+            start = i + 1;
+        }
+    }
+}
+fn recompose(parts: Vec<Unit>) -> Vec<Unit> {
+    let mut out: Vec<Unit> = Vec::new();
+    let mut starter: Option<usize> = None;
+    let mut last = 0;
+    for Unit(c, span) in parts {
+        let current = class(c);
+        if let Some(i) = starter.filter(|_| last == 0 || last < current)
+            && let Some(joined) = compose(out[i].0, c)
+        {
+            out[i].0 = joined;
+            include(&mut out[i].1, span);
+            continue;
+        }
+        if current == 0 {
+            starter = Some(out.len());
+        }
+        last = current;
+        out.push(Unit(c, span));
+    }
+    out
+}
+
+fn fold(input: Vec<Unit>) -> Vec<Unit> {
+    let mapper = CaseMapper::new();
+    let mut out = Vec::new();
+    for Unit(c, span) in input {
+        if c.is_ascii() {
+            out.push(Unit(c.to_ascii_lowercase(), span));
+            continue;
+        }
+        let mut buf = [0; 4];
+        let folded = mapper.fold_string(c.encode_utf8(&mut buf));
+        out.extend(folded.chars().map(|d| Unit(d, span.clone())));
+    }
+    out
+}
+
+struct Run {
+    canonical: Range<usize>,
+    source: Range<usize>,
+}
+
+impl Run {
+    fn extends_to(&self, source: &Range<usize>) -> bool {
+        self.canonical.len() == self.source.len() && self.source.end == source.start
+    }
+}
+
+#[derive(Default)]
+pub(super) struct Map(Vec<Run>);
+
+impl Map {
+    fn push(&mut self, canonical: Range<usize>, source: Range<usize>) {
+        if canonical.len() == source.len()
+            && let Some(prev) = self.0.last_mut().filter(|r| r.extends_to(&source))
+        {
+            prev.canonical.end = canonical.end;
+            prev.source.end = source.end;
+        } else {
+            self.0.push(Run { canonical, source });
+        }
+    }
+
+    pub(super) fn resolve(&self, range: Range<usize>) -> Option<Range<usize>> {
+        let first = self.0.partition_point(|r| r.canonical.end <= range.start);
+        self.0[first..]
+            .iter()
+            .take_while(|r| r.canonical.start < range.end)
+            .map(|r| {
+                let mut span = r.source.clone();
+                if r.canonical.len() == span.len() {
+                    span.start += range.start.saturating_sub(r.canonical.start);
+                    span.end -= r.canonical.end.saturating_sub(range.end);
+                }
+                span
+            })
+            .reduce(|mut a, b| {
+                include(&mut a, b);
+                a
+            })
+    }
+}
+
+// serde_json has already validated each escape and decoded surrogate pairs.
+fn width(raw: &str, c: char, escaped: bool) -> usize {
+    if !escaped || !raw.starts_with('\\') {
+        c.len_utf8()
+    } else if !raw.starts_with("\\u") {
+        2
+    } else {
+        6 * c.len_utf16()
+    }
+}
+
+pub(super) fn segment(original: &str, mut pos: usize, decoded: String, escaped: bool) -> Segment {
+    let ignored = CodePointSetData::new::<DefaultIgnorableCodePoint>();
+    let mut evidence = Vec::new();
+    let mut units = Vec::new();
+    for (offset, c) in decoded.char_indices() {
+        let source = pos..pos + width(&original[pos..], c, escaped);
+        pos = source.end;
+        if ignored.contains(c) {
+            evidence.push(Invisible {
+                character: c,
+                decoded_offset: offset,
+                source,
+            });
+        } else {
+            units.push(Unit(c, source));
+        }
+    }
+    let compact = collapse_whitespace(normalize(fold(normalize(units))));
+    let mut canonical = String::new();
+    let mut map = Map::default();
+    for Unit(c, span) in compact {
+        let start = canonical.len();
+        canonical.push(c);
+        map.push(start..canonical.len(), span);
+    }
+    Segment {
+        decoded,
+        canonical,
+        evidence,
+        map,
+    }
+}
+
+fn collapse_whitespace(units: Vec<Unit>) -> Vec<Unit> {
+    let mut compact: Vec<Unit> = Vec::new();
+    for Unit(c, span) in units {
+        if c.is_whitespace()
+            && let Some(Unit(' ', previous)) = compact.last_mut()
+        {
+            include(previous, span);
+        } else {
+            compact.push(Unit(if c.is_whitespace() { ' ' } else { c }, span));
+        }
+    }
+    compact
+}
