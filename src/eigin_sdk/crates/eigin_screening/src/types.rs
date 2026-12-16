@@ -16,7 +16,7 @@ pub enum StopReason {
     InvalidFormat,
     Unreadable,
     UnsupportedInput,
-    Unimplemented,
+    Timeout,
 }
 
 /// A qualifying finding. No span means the finding applies to the whole part.

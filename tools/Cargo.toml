@@ -42,5 +42,9 @@ tempfile = "3"
 name = "screening-predict"
 path = "evals/screening/predict.rs"
 
+[[example]]
+name = "screening-bench"
+path = "evals/screening/bench.rs"
+
 [profile.dev]
 debug = "line-tables-only"

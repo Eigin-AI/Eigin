@@ -28,8 +28,8 @@ def output(*args):
 def check_swiftformat(local):
     """Use the installed formatter locally; verify the hosted image pin in CI."""
     version = output("swiftformat", "--version")
-    if not local and version != "0.64.5":
-        raise RuntimeError(f"Expected SwiftFormat 0.64.5 in macos-medium; found {version}")
+    if not local and version != "0.64.8":
+        raise RuntimeError(f"Expected SwiftFormat 0.64.8 in macos-medium; found {version}")
     print(f"SwiftFormat {version}", flush=True)
 
 

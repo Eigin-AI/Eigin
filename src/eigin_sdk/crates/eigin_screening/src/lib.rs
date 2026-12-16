@@ -11,16 +11,19 @@
 //!         input: Input::Text("Today's weather"),
 //!     }],
 //! };
-//! assert_eq!(screen(candidate)[0].outcome(), Outcome::Inconclusive);
+//! assert_eq!(screen(candidate)[0].outcome(), Outcome::NotFlagged);
 //! ```
 
 mod assessment;
+mod budget;
 mod canonical;
 mod part;
+mod rules;
 mod screen;
 mod types;
 
 pub use assessment::Assessment;
+pub use budget::Budget;
 pub use canonical::MAX_PART_BYTES;
 pub use part::{Candidate, Identity, Input, Origin, Part, Provenance, relay_source};
 pub use screen::{policy_skip, screen, screen_part};

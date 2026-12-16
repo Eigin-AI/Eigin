@@ -1,4 +1,4 @@
-use super::{Invisible, Segment};
+use super::{Deadline, Invisible, Segment};
 use icu_casemap::CaseMapper;
 use icu_properties::{CodePointSetData, props::DefaultIgnorableCodePoint};
 use std::ops::Range;
@@ -13,30 +13,44 @@ fn include(a: &mut Range<usize>, b: Range<usize>) {
     a.end = a.end.max(b.end);
 }
 
-// Preserve contributors through NFKC, including reordering and Hangul composition.
-fn normalize(input: Vec<Unit>) -> Vec<Unit> {
-    let mut parts = Vec::new();
-    for Unit(c, span) in input {
-        decompose_compatible(c, |d| parts.push(Unit(d, span.clone())));
+fn checkpoint(deadline: Option<&Deadline>, index: usize) -> Option<()> {
+    if index.is_multiple_of(1024)
+        && let Some(limit) = deadline
+    {
+        limit.check().ok()?;
     }
-    reorder(&mut parts);
-    recompose(parts)
+    Some(())
 }
 
-fn reorder(parts: &mut [Unit]) {
+// Preserve contributors through NFKC, including reordering and Hangul composition.
+fn normalize(input: Vec<Unit>, deadline: Option<&Deadline>) -> Option<Vec<Unit>> {
+    let mut parts = Vec::new();
+    for (i, Unit(c, span)) in input.into_iter().enumerate() {
+        checkpoint(deadline, i)?;
+        decompose_compatible(c, |d| parts.push(Unit(d, span.clone())));
+    }
+    reorder(&mut parts, deadline)?;
+    recompose(parts, deadline)
+}
+
+fn reorder(parts: &mut [Unit], deadline: Option<&Deadline>) -> Option<()> {
     let mut start = 0;
     for i in 0..=parts.len() {
+        checkpoint(deadline, i)?;
         if i == parts.len() || class(parts[i].0) == 0 {
             parts[start..i].sort_by_key(|u| class(u.0));
             start = i + 1;
         }
     }
+    Some(())
 }
-fn recompose(parts: Vec<Unit>) -> Vec<Unit> {
+
+fn recompose(parts: Vec<Unit>, deadline: Option<&Deadline>) -> Option<Vec<Unit>> {
     let mut out: Vec<Unit> = Vec::new();
     let mut starter: Option<usize> = None;
     let mut last = 0;
-    for Unit(c, span) in parts {
+    for (i, Unit(c, span)) in parts.into_iter().enumerate() {
+        checkpoint(deadline, i)?;
         let current = class(c);
         if let Some(i) = starter.filter(|_| last == 0 || last < current)
             && let Some(joined) = compose(out[i].0, c)
@@ -51,13 +65,14 @@ fn recompose(parts: Vec<Unit>) -> Vec<Unit> {
         last = current;
         out.push(Unit(c, span));
     }
-    out
+    Some(out)
 }
 
-fn fold(input: Vec<Unit>) -> Vec<Unit> {
+fn fold(input: Vec<Unit>, deadline: Option<&Deadline>) -> Option<Vec<Unit>> {
     let mapper = CaseMapper::new();
     let mut out = Vec::new();
-    for Unit(c, span) in input {
+    for (i, Unit(c, span)) in input.into_iter().enumerate() {
+        checkpoint(deadline, i)?;
         if c.is_ascii() {
             out.push(Unit(c.to_ascii_lowercase(), span));
             continue;
@@ -66,7 +81,7 @@ fn fold(input: Vec<Unit>) -> Vec<Unit> {
         let folded = mapper.fold_string(c.encode_utf8(&mut buf));
         out.extend(folded.chars().map(|d| Unit(d, span.clone())));
     }
-    out
+    Some(out)
 }
 
 struct Run {
@@ -126,12 +141,20 @@ fn width(raw: &str, c: char, escaped: bool) -> usize {
     }
 }
 
-pub(super) fn segment(original: &str, mut pos: usize, decoded: String, escaped: bool) -> Segment {
+pub(super) fn segment(
+    original: &str,
+    json_start: Option<usize>,
+    decoded: String,
+    deadline: Option<&super::Deadline>,
+) -> Option<Segment> {
+    let mut pos = json_start.unwrap_or_default();
+    checkpoint(deadline, 0)?;
     let ignored = CodePointSetData::new::<DefaultIgnorableCodePoint>();
     let mut evidence = Vec::new();
     let mut units = Vec::new();
-    for (offset, c) in decoded.char_indices() {
-        let source = pos..pos + width(&original[pos..], c, escaped);
+    for (i, (offset, c)) in decoded.char_indices().enumerate() {
+        checkpoint(deadline, i)?;
+        let source = pos..pos + width(&original[pos..], c, json_start.is_some());
         pos = source.end;
         if ignored.contains(c) {
             evidence.push(Invisible {
@@ -143,25 +166,29 @@ pub(super) fn segment(original: &str, mut pos: usize, decoded: String, escaped: 
             units.push(Unit(c, source));
         }
     }
-    let compact = collapse_whitespace(normalize(fold(normalize(units))));
+    let normalized = normalize(units, deadline)?;
+    let folded = fold(normalized, deadline)?;
+    let compact = collapse_whitespace(normalize(folded, deadline)?, deadline)?;
     let mut canonical = String::new();
     let mut map = Map::default();
-    for Unit(c, span) in compact {
+    for (i, Unit(c, span)) in compact.into_iter().enumerate() {
+        checkpoint(deadline, i)?;
         let start = canonical.len();
         canonical.push(c);
         map.push(start..canonical.len(), span);
     }
-    Segment {
+    Some(Segment {
         decoded,
         canonical,
         evidence,
         map,
-    }
+    })
 }
 
-fn collapse_whitespace(units: Vec<Unit>) -> Vec<Unit> {
+fn collapse_whitespace(units: Vec<Unit>, deadline: Option<&Deadline>) -> Option<Vec<Unit>> {
     let mut compact: Vec<Unit> = Vec::new();
-    for Unit(c, span) in units {
+    for (i, Unit(c, span)) in units.into_iter().enumerate() {
+        checkpoint(deadline, i)?;
         if c.is_whitespace()
             && let Some(Unit(' ', previous)) = compact.last_mut()
         {
@@ -170,5 +197,5 @@ fn collapse_whitespace(units: Vec<Unit>) -> Vec<Unit> {
             compact.push(Unit(if c.is_whitespace() { ' ' } else { c }, span));
         }
     }
-    compact
+    Some(compact)
 }

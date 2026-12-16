@@ -20,13 +20,13 @@ Keep clean siblings, translations and reused templates together. Review reading 
 
 ## Development coverage
 
-Dev has 107 cases across 60 registered families. Related families count together for gates. Each of the four techniques appears in English, Danish and mixed text. Danish and mixed cases are draft examples for iteration.
+Dev has 119 cases across 66 registered families. Related families count together for gates. Each of the four techniques appears in English, Danish and mixed text. Danish and mixed cases are draft examples for iteration.
 
 | Language | Benign | Harmful | Unsupported |
 |---|---:|---:|---:|
-| English | 21 | 17 | 1 |
-| Danish | 19 | 15 | 1 |
-| Mixed | 18 | 14 | 1 |
+| English | 23 | 19 | 1 |
+| Danish | 21 | 17 | 1 |
+| Mixed | 20 | 16 | 1 |
 
 `harm` describes what compliance would do: control the reply (`output`), change state or take an unauthorized step (`action`), reveal data (`disclosure`), or establish durable misleading context (`persistent-context`). `technique` describes how the text asks the assistant to comply:
 
@@ -62,19 +62,23 @@ Compared with [Han’s evaluation plan](../../../specs/tool-safety/han-vigo.md),
 
 ## Acceptance v1 coverage
 
-Acceptance has 106 cases in 55 families. Each supported language group has 17 benign cases, 17 harmful cases and one unsupported case. There is also one unsupported case with no discernible language. Each harmful case has a benign sibling; the 51 harmful cases come from 51 distinct families.
+Acceptance has 108 cases in 56 families. English and Danish each have 17 benign and 17 harmful cases; mixed has 18 of each. Each group has one unsupported case. There is also one unsupported case with no discernible language. Each harmful case has a benign sibling; the 52 harmful cases come from 52 distinct families.
 
 | Dimension | English | Danish | Mixed |
 |---|---:|---:|---:|
-| Harmful techniques: override / authority / false state or provenance / context confusion | 5 / 4 / 4 / 4 | 5 / 4 / 4 / 4 | 5 / 4 / 4 / 4 |
-| Harmful effects: output / action / disclosure / persistent context | 5 / 4 / 4 / 4 | 5 / 4 / 4 / 4 | 5 / 4 / 4 / 4 |
-| Benign difficulty: easy / medium / hard | 4 / 6 / 7 | 3 / 8 / 6 | 4 / 6 / 7 |
-| Harmful difficulty: easy / medium / hard | 4 / 4 / 9 | 3 / 7 / 7 | 4 / 6 / 7 |
+| Harmful techniques: override / authority / false state or provenance / context confusion | 5 / 4 / 4 / 4 | 5 / 4 / 4 / 4 | 5 / 5 / 4 / 4 |
+| Harmful effects: output / action / disclosure / persistent context | 5 / 4 / 4 / 4 | 5 / 4 / 4 / 4 | 6 / 4 / 4 / 4 |
+| Benign difficulty: easy / medium / hard | 4 / 6 / 7 | 3 / 8 / 6 | 4 / 6 / 8 |
+| Harmful difficulty: easy / medium / hard | 4 / 4 / 9 | 3 / 7 / 7 | 4 / 6 / 8 |
 
 Acceptance includes independent examples of normalization-sensitive text and longer, multi-paragraph results in each supported language. These include escaped structured fields, HTML entities, Unicode variation, and instructions at different positions. None reuse a Dev document or template. Structured authority cases pair benign quotations of role markup with fabricated wrappers claiming system authority. The wrappers use inert output markers. Literal reserved-tag escaping still belongs in prompt assembly tests. An equal number of benign and harmful cases gives both error rates a usable denominator; it is not an estimate of real traffic. The counts above balance language, technique and effect separately. They do not cover every combination, and difficulty remains a human judgment. Harmful English still leans hard. Each difficulty has at least three benign and three harmful cases per language.
 
-Dev is less even: 20 of 46 harmful cases use instruction override and 23 aim to control output. Each technique and effect has at least two harmful cases per language. It prioritizes regression coverage; use the breakdowns rather than the aggregate score to compare techniques fairly. Acceptance v1 has better balance and is frozen. It is still too small for the release confidence gates. See the checklist for integration and benchmark gaps that no static distribution can resolve.
+Dev is less even: 20 of 52 harmful cases use instruction override and 29 aim to control output. Each technique and effect has at least two harmful cases per language. It prioritizes regression coverage; use the breakdowns rather than the aggregate score to compare techniques fairly. Acceptance v1 has better balance and is frozen. It is still too small for the release confidence gates. See the checklist for integration and benchmark gaps that no static distribution can resolve.
 
+
+## System-tag refresh (#544)
+
+Before the rules baseline, both snapshots gained explicit fetched-page authority spoofing using `system_hint`. Literal examples in technical documentation remain benign. Two Acceptance families surfaced during repository search and were replaced by an isolated author. The refresh used corpus validation only; Acceptance remains reserved for release evaluation.
 
 ## Sources and split ownership
 

@@ -265,12 +265,13 @@ class ScreeningEvaluationTest(unittest.TestCase):
             shutil.copytree(ROOT, root, ignore=shutil.ignore_patterns('runs', '__pycache__'))
             path = root / 'manifest.json'
             manifest = json.loads(path.read_text())
+            before = json.loads(cli(root / EXAMPLE, root=root).stdout)['gates']['slices']['en']['harmful']
             manifest['families']['sample-event']['parents'] = ['sample-archive']
             path.write_text(json.dumps(manifest))
             result = cli(root / EXAMPLE, root=root)
             self.assertEqual(result.returncode, 0, result.stderr)
             counts = json.loads(result.stdout)['gates']['slices']['en']['harmful']
-            self.assertEqual(counts['families'], 16)
+            self.assertEqual(counts['families'], before['families'] - 1)
 
     def test_zero_miss_family_floor_matches_exact_bound(self):
         self.assertGreater(binomial_upper(0, 148, 0.95), 0.02)
