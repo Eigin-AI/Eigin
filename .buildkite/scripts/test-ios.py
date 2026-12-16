@@ -100,6 +100,8 @@ def main(local_xcode=False):
             (directory / "runtimes.json").write_text(json.dumps(runtime_data, indent=2) + "\n")
             (directory / "toolchain.txt").write_text(output("xcodebuild", "-version") + "\n" + output("rustc", "--version") + "\n")
             simulator = output("xcrun", "simctl", "create", "Eigin CI", DEVICE, RUNTIME)
+            # Cached SwiftPM state can satisfy a missing pin even with strict resolution.
+            (cache / "swift-packages/workspace-state.json").unlink(missing_ok=True)
             os.environ.update(IOS_TEST_DESTINATION=f"platform=iOS Simulator,id={simulator}",
                               IOS_TEST_RESULT_BUNDLE=str(bundle), IOS_TEST_AD_HOC_SIGNING="true",
                               IOS_TEST_PACKAGES=str(cache / "swift-packages"),
