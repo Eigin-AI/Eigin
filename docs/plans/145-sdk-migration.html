@@ -218,7 +218,7 @@
         <div class="links"><a href="../../src/eigin_sdk/crates/eigin_sdk/src/agent/chat_turn/types.rs">Host contract</a><a href="../../src/eigin_ios/Sources/Chat/Services/ChatTurnHost.swift">iOS adapter</a></div>
         <p><strong>Long-term boundary.</strong> The SDK manages credentials and persistence. Hosts present the UI and supply platform capabilities such as Keychain, networking and ML runtimes.</p>
         <div class="links"><a href="../src/sdk/turn-progression.md">Turn integration</a><a href="../../src/eigin_sdk/crates/eigin_sdk/src/http/types.rs">HTTP interface</a></div>
-        <p><strong>In progress at <a href="https://code.eigin.ai/dev/eigin/-/commit/686cf77c">686cf77c</a>:</strong> <a href="https://code.eigin.ai/dev/eigin/-/issues/535">chat blocks #535</a> and <a href="https://code.eigin.ai/dev/eigin/-/issues/536">speech normalization #536</a>. Both transform text without stored records.</p>
+        <p><strong>Content &amp; voice at <a href="https://code.eigin.ai/dev/eigin/-/commit/94bd099a">94bd099a</a>:</strong> <a href="https://code.eigin.ai/dev/eigin/-/issues/536">speech preparation #536</a> moved to Rust in <a href="https://code.eigin.ai/dev/eigin/-/merge_requests/417">!417</a>. <a href="https://code.eigin.ai/dev/eigin/-/issues/535">Chat block parsing #535</a> remains in progress.</p>
         <details><summary>Smaller candidates to group with larger work</summary>
         <ul>
       <li><a href="https://code.eigin.ai/dev/eigin/-/issues/532">#532 Recurrence</a> — evaluate alongside scheduling, spacing and <a href="https://code.eigin.ai/dev/eigin/-/issues/416">canonical tool inputs</a>. Keep notification registration native.</li>
@@ -308,9 +308,9 @@
       {"id": "os-scheduling", "name": "OS scheduling", "owner": "Host", "note": "The device grants background execution time and delivers notifications.", "sources": ["src/eigin_ios/Sources/Agent/Services/BackgroundPromptScheduler.swift"]}
     ]},
     {"domain": "Content & voice", "items": [
-      {"id": "chat-blocks", "name": "Chat blocks", "owner": "Shared", "note": "Rust handles Markdown conversion and truncation. Swift splits streamed content into renderable blocks (#535).", "sources": ["src/eigin_sdk/crates/eigin_sdk/src/markdown/", "src/eigin_ios/Sources/Chat/Models/splitter/"]},
+      {"id": "chat-blocks", "name": "Chat blocks", "owner": "Shared", "note": "Rust handles Markdown conversion and truncation. Swift splits streamed content into renderable blocks (#535).", "sources": ["src/eigin_sdk/crates/eigin_sdk/src/text/markdown/", "src/eigin_ios/Sources/Chat/Models/splitter/"]},
       {"id": "attachments", "name": "Attachments", "owner": "Shared", "note": "Rust prepares references and image budgets. Swift imports and stores files.", "sources": ["src/eigin_sdk/crates/eigin_sdk/src/conversation/attachments.rs", "src/eigin_ios/Sources/Chat/Services/ChatAttachmentStore.swift"]},
-      {"id": "spoken-text", "name": "Spoken text", "owner": "iOS", "note": "Swift normalizes English and Danish text before synthesis (#536).", "sources": ["src/eigin_ios/Sources/Core/Audio/Utilities/SpokenTextNormalizer.swift"]},
+      {"id": "spoken-text", "name": "Speech preparation", "owner": "SDK", "note": "Rust prepares Markdown for speech in US English and Danish. iOS uses it for complete messages and streaming utterances, and still handles chunking, voice selection and playback.", "sources": ["src/eigin_sdk/crates/eigin_sdk/src/text/spoken/api.rs", "src/eigin_ios/Sources/Core/Audio/Services/SpeechService.swift"]},
       {"id": "live-calls", "name": "Live calls", "owner": "iOS", "note": "Swift coordinates the call lifecycle and audio interaction.", "sources": ["src/eigin_ios/Sources/Chat/LiveCall/"]},
       {"id": "audio-hardware", "name": "Audio hardware", "owner": "Host", "note": "Capture and playback remain device services.", "sources": ["src/eigin_ios/Sources/Core/Audio/"]},
       {"id": "presentation", "name": "Presentation", "parts": [
@@ -456,6 +456,8 @@ Sources: Manager (src/eigin_ios/Sources/Provider/MCP/Services/MCPServerManager.s
 - Separate source availability from section policy. Typed context and narrow acquisition contracts let hosts connect only the domains they support. Built-in section configuration selects and orders SDK policy without a plugin lifecycle. Those same records can later come from SDK-owned domains. Source: #508 (https://code.eigin.ai/dev/eigin/-/issues/508).
 
 ### Naming and API shape
+
+- Expose the operation both hosts need. In !417, Markdown cleanup and pronunciation moved together into prepare_for_speech. Check parity at that public boundary against both original input sets, including streaming utterances. The Rust import moved to eigin_sdk::text::markdown in SDK 0.3; Apple and browser Markdown APIs stayed stable. Source: https://code.eigin.ai/dev/eigin/-/merge_requests/417.
 
 - Name concrete implementations explicitly. OpenAiCompatibleStream and EiginRelayStream identify provider-specific handles. Reserve generic names for shared concepts and host-facing wrappers. Source: #335 (https://code.eigin.ai/dev/eigin/-/issues/335).
 - Use *SDKConversion for value mapping. Keep app-to-SDK conversion separate from legacy persisted-data decoding. Capability adapters that select credentials or update host state have behavior beyond conversion. Sources: #332 (https://code.eigin.ai/dev/eigin/-/issues/332), #335 (https://code.eigin.ai/dev/eigin/-/issues/335).
