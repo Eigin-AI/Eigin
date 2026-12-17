@@ -39,3 +39,8 @@ await initialize();
 In Swift, use `EiginSDK.Diagnostics.setReceiver`; in Rust, use `set_diagnostic_receiver`.
 
 Private field values are withheld unless you opt in. Keep callbacks short, never throw, and avoid SDK calls; native callbacks may arrive concurrently.
+
+## Upgrading to SDK 0.3
+
+Rust callers: replace `eigin_sdk::markdown` imports with `eigin_sdk::text::markdown`.
+Apple and browser Markdown APIs are unchanged.

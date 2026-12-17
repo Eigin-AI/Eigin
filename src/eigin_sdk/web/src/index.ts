@@ -1,3 +1,4 @@
+export { prepareForSpeech, SpokenTextLocale } from "./generated";
 export {
   htmlToMarkdown,
   truncateMarkdown,

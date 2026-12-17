@@ -1,6 +1,6 @@
 [package]
 name = "eigin_sdk"
-version = "0.2.0"
+version = "0.3.0"
 license-file = "../../../../LICENSE"
 edition = "2024"
 publish = false
@@ -13,6 +13,9 @@ crate-type = ["lib", "cdylib"]
 binding-tests = []
 
 [dependencies]
+n2words = "0.1.3"
+regex = "1"
+pulldown-cmark = { version = "0.13", default-features = false }
 eigin_screening = { path = "../eigin_screening" }
 eigin_prompt_template = { path = "../eigin_prompt_template" }
 # Experimental knowledge engine; keep core and language revisions aligned.

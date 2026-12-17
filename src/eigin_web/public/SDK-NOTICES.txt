@@ -793,11 +793,36 @@ Source: https://github.com/tokio-rs/mio
 LICENSE: see license text 60 below.
 
 ================================================================
+n2words 0.1.3 (Cargo)
+License: MIT
+Source: https://github.com/forzagreen/n2words-rs
+
+LICENSE: see license text 61 below.
+
+================================================================
 new_debug_unreachable 1.0.6 (Cargo)
 License: MIT
 Source: https://github.com/mbrubeck/rust-debug-unreachable
 
-LICENSE-MIT: see license text 61 below.
+LICENSE-MIT: see license text 62 below.
+
+================================================================
+num-bigint 0.5.1 (Cargo)
+License: MIT OR Apache-2.0
+Source: https://github.com/rust-num/num-bigint
+
+Selected license: MIT
+
+LICENSE-MIT: see license text 11 below.
+
+================================================================
+num-integer 0.1.47 (Cargo)
+License: MIT OR Apache-2.0
+Source: https://github.com/rust-num/num-integer
+
+Selected license: MIT
+
+LICENSE-MIT: see license text 11 below.
 
 ================================================================
 num-traits 0.2.19 (Cargo)
@@ -851,7 +876,7 @@ Source: https://github.com/danreeves/path-clean
 
 Selected license: MIT
 
-LICENSE-MIT: see license text 62 below.
+LICENSE-MIT: see license text 63 below.
 
 ================================================================
 percent-encoding 2.3.2 (Cargo)
@@ -887,21 +912,21 @@ Source: https://github.com/petgraph/petgraph
 
 Selected license: MIT
 
-LICENSE-MIT: see license text 63 below.
+LICENSE-MIT: see license text 64 below.
 
 ================================================================
 phf 0.14.0 (Cargo)
 License: MIT
 Source: https://github.com/rust-phf/rust-phf
 
-LICENSE: see license text 64 below.
+LICENSE: see license text 65 below.
 
 ================================================================
 phf_shared 0.14.0 (Cargo)
 License: MIT
 Source: https://github.com/rust-phf/rust-phf
 
-LICENSE: see license text 64 below.
+LICENSE: see license text 65 below.
 
 ================================================================
 pin-project-lite 0.2.17 (Cargo)
@@ -924,7 +949,7 @@ precomputed-hash 0.1.1 (Cargo)
 License: MIT
 Source: https://github.com/emilio/precomputed-hash
 
-LICENSE: see license text 65 below.
+LICENSE: see license text 66 below.
 
 ================================================================
 psm 0.1.32 (Cargo)
@@ -933,7 +958,14 @@ Source: https://github.com/rust-lang/stacker/
 
 Selected license: MIT
 
-LICENSE-MIT: see license text 66 below.
+LICENSE-MIT: see license text 67 below.
+
+================================================================
+pulldown-cmark 0.13.6 (Cargo)
+License: MIT
+Source: https://github.com/raphlinus/pulldown-cmark
+
+LICENSE: see license text 68 below.
 
 ================================================================
 regex 1.13.2 (Cargo)
@@ -969,14 +1001,14 @@ Source: https://github.com/seanmonstar/reqwest
 
 Selected license: MIT
 
-LICENSE-MIT: see license text 67 below.
+LICENSE-MIT: see license text 69 below.
 
 ================================================================
 rust_decimal 1.43.0 (Cargo)
 License: MIT
 Source: https://github.com/paupino/rust-decimal
 
-LICENSE: see license text 68 below.
+LICENSE: see license text 70 below.
 
 ================================================================
 rustc-hash 2.1.3 (Cargo)
@@ -985,7 +1017,7 @@ Source: https://github.com/rust-lang/rustc-hash
 
 Selected license: MIT
 
-LICENSE-MIT: see license text 69 below.
+LICENSE-MIT: see license text 71 below.
 
 ================================================================
 rustix 1.1.6 (Cargo)
@@ -1042,7 +1074,7 @@ rustls-native-certs 0.8.5 (Cargo)
 License: Apache-2.0 OR ISC OR MIT
 Source: https://github.com/rustls/rustls-native-certs
 
-LICENSE: see license text 70 below.
+LICENSE: see license text 72 below.
 LICENSE-APACHE: see license text 33 below.
 LICENSE-ISC: see license text 45 below.
 LICENSE-MIT: see license text 46 below.
@@ -1054,7 +1086,7 @@ Source: https://github.com/rustls/pki-types
 
 Selected license: MIT
 
-LICENSE-MIT: see license text 71 below.
+LICENSE-MIT: see license text 73 below.
 
 ================================================================
 rustls-platform-verifier 0.7.1 (Cargo)
@@ -1063,14 +1095,14 @@ Source: https://github.com/rustls/rustls-platform-verifier
 
 Selected license: MIT
 
-LICENSE-MIT: see license text 72 below.
+LICENSE-MIT: see license text 74 below.
 
 ================================================================
 rustls-webpki 0.103.16 (Cargo)
 License: ISC
 Source: https://github.com/rustls/webpki
 
-LICENSE: see license text 73 below.
+LICENSE: see license text 75 below.
 
 ================================================================
 scopeguard 1.2.0 (Cargo)
@@ -1079,14 +1111,14 @@ Source: https://github.com/bluss/scopeguard
 
 Selected license: MIT
 
-LICENSE-MIT: see license text 74 below.
+LICENSE-MIT: see license text 76 below.
 
 ================================================================
 scraper 0.29.0 (Cargo)
 License: ISC
 Source: https://github.com/rust-scraper/scraper
 
-LICENSE: see license text 75 below.
+LICENSE: see license text 77 below.
 
 ================================================================
 security-framework 3.7.0 (Cargo)
@@ -1095,7 +1127,7 @@ Source: https://github.com/kornelski/rust-security-framework
 
 Selected license: MIT
 
-LICENSE-MIT: see license text 76 below.
+LICENSE-MIT: see license text 78 below.
 
 ================================================================
 security-framework-sys 2.17.0 (Cargo)
@@ -1104,7 +1136,7 @@ Source: https://github.com/kornelski/rust-security-framework
 
 Selected license: MIT
 
-LICENSE-MIT: see license text 76 below.
+LICENSE-MIT: see license text 78 below.
 
 ================================================================
 selectors 0.41.0 (Cargo)
@@ -1162,7 +1194,7 @@ Source: https://github.com/toml-rs/toml
 
 Selected license: MIT
 
-LICENSE-MIT: see license text 77 below.
+LICENSE-MIT: see license text 79 below.
 
 ================================================================
 servo_arc 0.5.0 (Cargo)
@@ -1180,7 +1212,7 @@ Source: https://github.com/RustCrypto/hashes
 
 Selected license: MIT
 
-LICENSE-MIT: see license text 78 below.
+LICENSE-MIT: see license text 80 below.
 
 ================================================================
 siphasher 1.0.4 (Cargo)
@@ -1189,15 +1221,15 @@ Source: https://github.com/jedisct1/rust-siphash
 
 Selected license: MIT
 
-COPYING: see license text 79 below.
-LICENSE-MIT: see license text 80 below.
+COPYING: see license text 81 below.
+LICENSE-MIT: see license text 82 below.
 
 ================================================================
 slab 0.4.12 (Cargo)
 License: MIT
 Source: https://github.com/tokio-rs/slab
 
-LICENSE: see license text 81 below.
+LICENSE: see license text 83 below.
 
 ================================================================
 smallvec 1.16.5 (Cargo)
@@ -1206,7 +1238,7 @@ Source: https://github.com/servo/rust-smallvec
 
 Selected license: MIT
 
-LICENSE-MIT: see license text 82 below.
+LICENSE-MIT: see license text 84 below.
 
 ================================================================
 socket2 0.6.5 (Cargo)
@@ -1224,7 +1256,7 @@ Source: https://github.com/storyyeller/stable_deref_trait
 
 Selected license: MIT
 
-LICENSE-MIT: see license text 83 below.
+LICENSE-MIT: see license text 85 below.
 
 ================================================================
 stacker 0.1.25 (Cargo)
@@ -1242,7 +1274,7 @@ Source: https://github.com/nvzqz/static-assertions-rs
 
 Selected license: MIT
 
-LICENSE-MIT: see license text 84 below.
+LICENSE-MIT: see license text 86 below.
 
 ================================================================
 streaming-iterator 0.1.9 (Cargo)
@@ -1251,7 +1283,7 @@ Source: https://github.com/sfackler/streaming-iterator
 
 Selected license: MIT
 
-LICENSE-MIT: see license text 85 below.
+LICENSE-MIT: see license text 87 below.
 
 ================================================================
 string_cache 0.11.0 (Cargo)
@@ -1267,14 +1299,14 @@ subtle 2.6.1 (Cargo)
 License: BSD-3-Clause
 Source: https://github.com/dalek-cryptography/subtle
 
-LICENSE: see license text 86 below.
+LICENSE: see license text 88 below.
 
 ================================================================
 sync_wrapper 1.0.2 (Cargo)
 License: Apache-2.0
 Source: https://github.com/Actyx/sync_wrapper
 
-LICENSE: see license text 87 below.
+LICENSE: see license text 89 below.
 
 ================================================================
 tempfile 3.27.0 (Cargo)
@@ -1283,7 +1315,7 @@ Source: https://github.com/Stebalien/tempfile
 
 Selected license: MIT
 
-LICENSE-MIT: see license text 88 below.
+LICENSE-MIT: see license text 90 below.
 
 ================================================================
 tendril 0.5.1 (Cargo)
@@ -1292,7 +1324,7 @@ Source: https://github.com/servo/html5ever
 
 Selected license: MIT
 
-LICENSE-MIT: see license text 89 below.
+LICENSE-MIT: see license text 91 below.
 
 ================================================================
 thiserror 2.0.21 (Cargo)
@@ -1315,16 +1347,16 @@ tinyvec 1.13.3 (Cargo)
 License: Zlib OR Apache-2.0 OR MIT
 Source: https://github.com/Lokathor/tinyvec
 
-LICENSE-APACHE.md: see license text 90 below.
-LICENSE-MIT.md: see license text 91 below.
-LICENSE-ZLIB.md: see license text 92 below.
+LICENSE-APACHE.md: see license text 92 below.
+LICENSE-MIT.md: see license text 93 below.
+LICENSE-ZLIB.md: see license text 94 below.
 
 ================================================================
 tokio 1.54.1 (Cargo)
 License: MIT
 Source: https://github.com/tokio-rs/tokio
 
-LICENSE: see license text 93 below.
+LICENSE: see license text 95 below.
 
 ================================================================
 tokio-rustls 0.26.6 (Cargo)
@@ -1333,14 +1365,14 @@ Source: https://github.com/rustls/tokio-rustls
 
 Selected license: MIT
 
-LICENSE-MIT: see license text 94 below.
+LICENSE-MIT: see license text 96 below.
 
 ================================================================
 tokio-util 0.7.20 (Cargo)
 License: MIT
 Source: https://github.com/tokio-rs/tokio
 
-LICENSE: see license text 93 below.
+LICENSE: see license text 95 below.
 
 ================================================================
 toml 0.9.12+spec-1.1.0 (Cargo)
@@ -1349,7 +1381,7 @@ Source: https://github.com/toml-rs/toml
 
 Selected license: MIT
 
-LICENSE-MIT: see license text 77 below.
+LICENSE-MIT: see license text 79 below.
 
 ================================================================
 toml_datetime 0.7.5+spec-1.1.0 (Cargo)
@@ -1358,7 +1390,7 @@ Source: https://github.com/toml-rs/toml
 
 Selected license: MIT
 
-LICENSE-MIT: see license text 77 below.
+LICENSE-MIT: see license text 79 below.
 
 ================================================================
 toml_parser 1.1.5+spec-1.1.0 (Cargo)
@@ -1367,7 +1399,7 @@ Source: https://github.com/toml-rs/toml
 
 Selected license: MIT
 
-LICENSE-MIT: see license text 77 below.
+LICENSE-MIT: see license text 79 below.
 
 ================================================================
 toml_writer 1.1.3+spec-1.1.0 (Cargo)
@@ -1376,56 +1408,56 @@ Source: https://github.com/toml-rs/toml
 
 Selected license: MIT
 
-LICENSE-MIT: see license text 77 below.
+LICENSE-MIT: see license text 79 below.
 
 ================================================================
 tower 0.5.3 (Cargo)
 License: MIT
 Source: https://github.com/tower-rs/tower
 
-LICENSE: see license text 95 below.
+LICENSE: see license text 97 below.
 
 ================================================================
 tower-http 0.6.11 (Cargo)
 License: MIT
 Source: https://github.com/tower-rs/tower-http
 
-LICENSE: see license text 96 below.
+LICENSE: see license text 98 below.
 
 ================================================================
 tower-layer 0.3.3 (Cargo)
 License: MIT
 Source: https://github.com/tower-rs/tower
 
-LICENSE: see license text 95 below.
+LICENSE: see license text 97 below.
 
 ================================================================
 tower-service 0.3.3 (Cargo)
 License: MIT
 Source: https://github.com/tower-rs/tower
 
-LICENSE: see license text 95 below.
+LICENSE: see license text 97 below.
 
 ================================================================
 tracing 0.1.44 (Cargo)
 License: MIT
 Source: https://github.com/tokio-rs/tracing
 
-LICENSE: see license text 97 below.
+LICENSE: see license text 99 below.
 
 ================================================================
 tracing-core 0.1.36 (Cargo)
 License: MIT
 Source: https://github.com/tokio-rs/tracing
 
-LICENSE: see license text 97 below.
+LICENSE: see license text 99 below.
 
 ================================================================
 tree-sitter 0.27.2 (Cargo)
 License: MIT
 Source: https://github.com/tree-sitter/tree-sitter
 
-LICENSE: see license text 98 below.
+LICENSE: see license text 100 below.
 
 ================================================================
 tree-sitter-firm 0.1.0 (Cargo)
@@ -1439,14 +1471,14 @@ tree-sitter-language 0.1.9 (Cargo)
 License: MIT
 Source: https://github.com/tree-sitter/tree-sitter
 
-LICENSE: see license text 98 below.
+LICENSE: see license text 100 below.
 
 ================================================================
 try-lock 0.2.5 (Cargo)
 License: MIT
 Source: https://github.com/seanmonstar/try-lock
 
-LICENSE: see license text 99 below.
+LICENSE: see license text 101 below.
 
 ================================================================
 typenum 1.20.1 (Cargo)
@@ -1455,8 +1487,8 @@ Source: https://github.com/paholg/typenum
 
 Selected license: MIT
 
-LICENSE: see license text 100 below.
-LICENSE-MIT: see license text 101 below.
+LICENSE: see license text 102 below.
+LICENSE-MIT: see license text 103 below.
 
 ================================================================
 ucd-trie 0.1.8 (Cargo)
@@ -1468,13 +1500,22 @@ Selected license: MIT
 LICENSE-MIT: see license text 2 below.
 
 ================================================================
+unicase 2.10.0 (Cargo)
+License: MIT OR Apache-2.0
+Source: https://github.com/seanmonstar/unicase
+
+Selected license: MIT
+
+LICENSE-MIT: see license text 104 below.
+
+================================================================
 unicode-ident 1.0.27 (Cargo)
 License: (MIT OR Apache-2.0) AND Unicode-3.0
 Source: https://github.com/dtolnay/unicode-ident
 
-LICENSE-APACHE: see license text 102 below.
+LICENSE-APACHE: see license text 105 below.
 LICENSE-MIT: see license text 4 below.
-LICENSE-UNICODE: see license text 103 below.
+LICENSE-UNICODE: see license text 106 below.
 
 ================================================================
 unicode-normalization 0.1.26 (Cargo)
@@ -1493,7 +1534,7 @@ according to those terms.
 
 LICENSE-APACHE: see license text 33 below.
 LICENSE-MIT: see license text 39 below.
-LICENSE-UNICODE: see license text 103 below.
+LICENSE-UNICODE: see license text 106 below.
 
 ================================================================
 unicode-segmentation 1.13.3 (Cargo)
@@ -1571,7 +1612,7 @@ untrusted 0.9.0 (Cargo)
 License: ISC
 Source: https://github.com/briansmith/untrusted
 
-LICENSE.txt: see license text 104 below.
+LICENSE.txt: see license text 107 below.
 
 ================================================================
 url 2.5.9 (Cargo)
@@ -1634,7 +1675,7 @@ licensed under the Apache License, Version 2.0 <LICENSE-APACHE> or
 <LICENSE-MIT> or <http://opensource.org/licenses/MIT>, at your option.
 
 
-LICENSE-MIT: see license text 105 below.
+LICENSE-MIT: see license text 108 below.
 
 ================================================================
 utf_types 1.0.0 (Cargo)
@@ -1666,7 +1707,7 @@ Test code is dedicated to the Public Domain when so designated (see
 the individual files for PD/CC0-dedicated sections).
 
 
-LICENSE-MIT: see license text 105 below.
+LICENSE-MIT: see license text 108 below.
 
 ================================================================
 uuid 1.29.2 (Cargo)
@@ -1675,14 +1716,14 @@ Source: https://github.com/uuid-rs/uuid
 
 Selected license: MIT
 
-LICENSE-MIT: see license text 106 below.
+LICENSE-MIT: see license text 109 below.
 
 ================================================================
 want 0.3.2 (Cargo)
 License: MIT
 Source: https://github.com/seanmonstar/want
 
-LICENSE: see license text 107 below.
+LICENSE: see license text 110 below.
 
 ================================================================
 wasm-bindgen 0.2.130 (Cargo)
@@ -1709,7 +1750,7 @@ Source: https://github.com/daxpedda/web-time
 
 Selected license: MIT
 
-LICENSE-MIT: see license text 108 below.
+LICENSE-MIT: see license text 111 below.
 
 ================================================================
 web_atoms 0.3.0 (Cargo)
@@ -1727,7 +1768,7 @@ Source: https://github.com/microsoft/windows-rs
 
 Selected license: MIT
 
-license-mit: see license text 109 below.
+license-mit: see license text 112 below.
 
 ================================================================
 windows-sys 0.61.2 (Cargo)
@@ -1736,21 +1777,21 @@ Source: https://github.com/microsoft/windows-rs
 
 Selected license: MIT
 
-license-mit: see license text 109 below.
+license-mit: see license text 112 below.
 
 ================================================================
 winnow 0.7.15 (Cargo)
 License: MIT
 Source: https://github.com/winnow-rs/winnow
 
-LICENSE-MIT: see license text 110 below.
+LICENSE-MIT: see license text 113 below.
 
 ================================================================
 winnow 1.0.4 (Cargo)
 License: MIT
 Source: https://github.com/winnow-rs/winnow
 
-LICENSE-MIT: see license text 110 below.
+LICENSE-MIT: see license text 113 below.
 
 ================================================================
 writeable 0.6.4 (Cargo)
@@ -1780,7 +1821,7 @@ Source: https://github.com/RustCrypto/utils
 
 Selected license: MIT
 
-LICENSE-MIT: see license text 111 below.
+LICENSE-MIT: see license text 114 below.
 
 ================================================================
 zerotrie 0.2.5 (Cargo)
@@ -5523,6 +5564,32 @@ THE SOFTWARE.
 ================================================================
 License text 61
 
+MIT License
+
+Copyright (c) 2026 Wael TELLAT
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+
+
+================================================================
+License text 62
+
 Copyright (c) 2015 Jonathan Reem
 
 Permission is hereby granted, free of charge, to any
@@ -5551,7 +5618,7 @@ DEALINGS IN THE SOFTWARE.
 
 
 ================================================================
-License text 62
+License text 63
 
 Copyright (c) 2018 Dan Reeves
 
@@ -5574,7 +5641,7 @@ OUT OF OR IN
 
 
 ================================================================
-License text 63
+License text 64
 
 Copyright (c) 2015
 
@@ -5604,7 +5671,7 @@ DEALINGS IN THE SOFTWARE.
 
 
 ================================================================
-License text 64
+License text 65
 
 The MIT License (MIT)
 
@@ -5629,7 +5696,7 @@ CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 
 
 ================================================================
-License text 65
+License text 66
 
 MIT License
 
@@ -5655,7 +5722,7 @@ SOFTWARE.
 
 
 ================================================================
-License text 66
+License text 67
 
 Copyright © 2018, Simonas Kazlauskas
 
@@ -5676,7 +5743,33 @@ OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWA
 
 
 ================================================================
-License text 67
+License text 68
+
+The MIT License
+
+Copyright 2015 Google Inc. All rights reserved.
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in
+all copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
+THE SOFTWARE.
+
+
+================================================================
+License text 69
 
 Copyright (c) 2016-2026 Sean McArthur
 
@@ -5701,7 +5794,7 @@ THE SOFTWARE.
 
 
 ================================================================
-License text 68
+License text 70
 
 MIT License
 
@@ -5727,7 +5820,7 @@ SOFTWARE.
 
 
 ================================================================
-License text 69
+License text 71
 
 Permission is hereby granted, free of charge, to any
 person obtaining a copy of this software and associated
@@ -5754,7 +5847,7 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 
 ================================================================
-License text 70
+License text 72
 
 Rustls is distributed under the following three licenses:
 
@@ -5769,7 +5862,7 @@ of these licenses, at your option.
 
 
 ================================================================
-License text 71
+License text 73
 
 Copyright (c) 2023 Dirkjan Ochtman <dirkjan@ochtman.nl>
 
@@ -5799,7 +5892,7 @@ DEALINGS IN THE SOFTWARE.
 
 
 ================================================================
-License text 72
+License text 74
 
 MIT License
 
@@ -5825,7 +5918,7 @@ SOFTWARE.
 
 
 ================================================================
-License text 73
+License text 75
 
 Except as otherwise noted, this project is licensed under the following
 (ISC-style) terms:
@@ -5849,7 +5942,7 @@ third-party/chromium/LICENSE.
 
 
 ================================================================
-License text 74
+License text 76
 
 Copyright (c) 2016-2019 Ulrik Sverdrup "bluss" and scopeguard developers
 
@@ -5879,7 +5972,7 @@ DEALINGS IN THE SOFTWARE.
 
 
 ================================================================
-License text 75
+License text 77
 
 Copyright © 2016, June McEnroe <june@causal.agency>
 Copyright © 2017, Vivek Kushwaha <yoursvivek@gmail.com>
@@ -5899,7 +5992,7 @@ OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
 
 
 ================================================================
-License text 76
+License text 78
 
 The MIT License (MIT)
 
@@ -5924,7 +6017,7 @@ CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 
 
 ================================================================
-License text 77
+License text 79
 
 Copyright (c) Individual contributors
 
@@ -5948,7 +6041,7 @@ SOFTWARE.
 
 
 ================================================================
-License text 78
+License text 80
 
 Copyright (c) 2006-2009 Graydon Hoare
 Copyright (c) 2009-2013 Mozilla Foundation
@@ -5980,7 +6073,7 @@ DEALINGS IN THE SOFTWARE.
 
 
 ================================================================
-License text 79
+License text 81
 
 Copyright 2012-2016 The Rust Project Developers.
 Copyright 2016-2026 Frank Denis.
@@ -5992,7 +6085,7 @@ option.
 
 
 ================================================================
-License text 80
+License text 82
 
 Permission is hereby granted, free of charge, to any person obtaining a copy
 of this software and associated documentation files (the "Software"), to deal
@@ -6014,7 +6107,7 @@ SOFTWARE.
 
 
 ================================================================
-License text 81
+License text 83
 
 Copyright (c) 2019 Carl Lerche
 
@@ -6044,7 +6137,7 @@ DEALINGS IN THE SOFTWARE.
 
 
 ================================================================
-License text 82
+License text 84
 
 Copyright (c) 2018 The Servo Project Developers
 
@@ -6074,7 +6167,7 @@ DEALINGS IN THE SOFTWARE.
 
 
 ================================================================
-License text 83
+License text 85
 
 Copyright (c) 2017 Robert Grosse
 
@@ -6103,7 +6196,7 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 
 ================================================================
-License text 84
+License text 86
 
 MIT License
 
@@ -6129,7 +6222,7 @@ SOFTWARE.
 
 
 ================================================================
-License text 85
+License text 87
 
 Copyright (c) 2016 Steven Fackler
 
@@ -6153,7 +6246,7 @@ SOFTWARE.
 
 
 ================================================================
-License text 86
+License text 88
 
 Copyright (c) 2016-2017 Isis Agora Lovecruft, Henry de Valence. All rights reserved.
 Copyright (c) 2016-2024 Isis Agora Lovecruft. All rights reserved.
@@ -6187,7 +6280,7 @@ SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
 
 ================================================================
-License text 87
+License text 89
 
 
                                  Apache License
@@ -6369,7 +6462,7 @@ License text 87
 
 
 ================================================================
-License text 88
+License text 90
 
 Copyright (c) 2015 Steven Allen
 
@@ -6399,7 +6492,7 @@ DEALINGS IN THE SOFTWARE.
 
 
 ================================================================
-License text 89
+License text 91
 
 Copyright (c) 2015 Keegan McAllister
 
@@ -6429,7 +6522,7 @@ DEALINGS IN THE SOFTWARE.
 
 
 ================================================================
-License text 90
+License text 92
 
 
                                  Apache License
@@ -6636,7 +6729,7 @@ License text 90
 
 
 ================================================================
-License text 91
+License text 93
 
 Permission is hereby granted, free of charge, to any person obtaining a copy of this software and associated documentation files (the "Software"), to deal in the Software without restriction, including without limitation the rights to use, copy, modify, merge, publish, distribute, sublicense, and/or sell copies of the Software, and to permit persons to whom the Software is furnished to do so, subject to the following conditions:
 
@@ -6646,7 +6739,7 @@ THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLI
 
 
 ================================================================
-License text 92
+License text 94
 
 Copyright (c) 2019 Daniel "Lokathor" Gee.
 
@@ -6662,7 +6755,7 @@ Permission is granted to anyone to use this software for any purpose, including 
 
 
 ================================================================
-License text 93
+License text 95
 
 MIT License
 
@@ -6688,7 +6781,7 @@ SOFTWARE.
 
 
 ================================================================
-License text 94
+License text 96
 
 Copyright (c) 2017 quininer kel
 
@@ -6718,7 +6811,7 @@ DEALINGS IN THE SOFTWARE.
 
 
 ================================================================
-License text 95
+License text 97
 
 Copyright (c) 2019 Tower Contributors
 
@@ -6748,7 +6841,7 @@ DEALINGS IN THE SOFTWARE.
 
 
 ================================================================
-License text 96
+License text 98
 
 Copyright (c) 2019-2021 Tower Contributors
 
@@ -6778,7 +6871,7 @@ DEALINGS IN THE SOFTWARE.
 
 
 ================================================================
-License text 97
+License text 99
 
 Copyright (c) 2019 Tokio Contributors
 
@@ -6808,7 +6901,7 @@ DEALINGS IN THE SOFTWARE.
 
 
 ================================================================
-License text 98
+License text 100
 
 The MIT License (MIT)
 
@@ -6834,7 +6927,7 @@ SOFTWARE.
 
 
 ================================================================
-License text 99
+License text 101
 
 Copyright (c) 2018-2023 Sean McArthur
 Copyright (c) 2016 Alex Crichton
@@ -6860,12 +6953,12 @@ THE SOFTWARE.
 
 
 ================================================================
-License text 100
+License text 102
 
 MIT OR Apache-2.0
 
 ================================================================
-License text 101
+License text 103
 
 The MIT License (MIT)
 
@@ -6891,7 +6984,32 @@ SOFTWARE.
 
 
 ================================================================
-License text 102
+License text 104
+
+Copyright (c) 2014-2026 Sean McArthur
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in
+all copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
+THE SOFTWARE.
+
+
+
+================================================================
+License text 105
 
                               Apache License
                         Version 2.0, January 2004
@@ -7072,7 +7190,7 @@ END OF TERMS AND CONDITIONS
 
 
 ================================================================
-License text 103
+License text 106
 
 UNICODE LICENSE V3
 
@@ -7116,7 +7234,7 @@ authorization of the copyright holder.
 
 
 ================================================================
-License text 104
+License text 107
 
 // Copyright 2015-2016 Brian Smith.
 //
@@ -7134,7 +7252,7 @@ License text 104
 
 
 ================================================================
-License text 105
+License text 108
 
 Copyright Mozilla Foundation
 
@@ -7164,7 +7282,7 @@ DEALINGS IN THE SOFTWARE.
 
 
 ================================================================
-License text 106
+License text 109
 
 Copyright (c) 2014 The Rust Project Developers
 Copyright (c) 2018 Ashley Mannix, Christopher Armstrong, Dylan DPC, Hunar Roop Kahlon
@@ -7195,7 +7313,7 @@ DEALINGS IN THE SOFTWARE.
 
 
 ================================================================
-License text 107
+License text 110
 
 Copyright (c) 2018-2019 Sean McArthur
 
@@ -7220,7 +7338,7 @@ THE SOFTWARE.
 
 
 ================================================================
-License text 108
+License text 111
 
 MIT License
 
@@ -7246,7 +7364,7 @@ SOFTWARE.
 
 
 ================================================================
-License text 109
+License text 112
 
     MIT License
 
@@ -7272,7 +7390,7 @@ License text 109
 
 
 ================================================================
-License text 110
+License text 113
 
 Permission is hereby granted, free of charge, to any person obtaining
 a copy of this software and associated documentation files (the
@@ -7295,7 +7413,7 @@ WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 
 
 ================================================================
-License text 111
+License text 114
 
 Copyright (c) 2018-2026 The RustCrypto Project Developers
 
