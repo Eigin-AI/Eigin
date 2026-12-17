@@ -105,6 +105,9 @@ class SelectionTests(unittest.TestCase):
 class CheckTests(unittest.TestCase):
     def test_sdk_contract_and_fail_fast(self):
         commands = checks.commands("sdk")
+        local = checks.commands("sdk", local=True)
+        self.assertEqual(local, [cmd for cmd in commands if cmd[0] in ("cargo", "env")])
+        self.assertFalse(any(cmd[0] in ("apt-get", "rustup") for cmd in local))
         self.assertEqual(commands[1], ["apt-get", "install", "-y", "--no-install-recommends", "clang", "llvm"])
         wasm = next(command for command in commands if "--target" in command)
         self.assertIn("wasm32-unknown-unknown", wasm)

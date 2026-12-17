@@ -34,8 +34,9 @@ def main():
     """Install tools and run all checks, stopping at the first failure."""
     print(f"Python {sys.version.split()[0]}", flush=True)
     with tempfile.TemporaryDirectory() as tools:
-        phase(f"Install Node {NODE} and npm", lambda: install_node(tools))
-        phase("Install just 1.59.0", lambda: install_just(tools))
+        if sys.argv[1:] != ["--local"]:
+            phase(f"Install Node {NODE} and npm", lambda: install_node(tools))
+            phase("Install just 1.59.0", lambda: install_just(tools))
         phase("Version check", lambda: run("cargo", "run", "--locked", "--manifest-path", "tools/Cargo.toml", "--", "version", "check"))
         phase("Install locked npm packages", lambda: run("npm", "ci", "--ignore-scripts", "--no-audit", "--no-fund"))
         phase("SDK notice coverage", lambda: run("cargo", "run", "--locked", "--manifest-path", "tools/Cargo.toml", "--", "sdk-notices", "--check"))

@@ -117,7 +117,10 @@ hooks action *args:
 # --- Test ---
 
 [private]
-_test-ios env="staging" verbose="false" selector="": (_generate-project "ios")
+_test-ios env="staging" verbose="false" selector="": (_generate-project "ios") (_test-ios-generated env verbose selector)
+
+[private]
+_test-ios-generated env verbose selector="":
     #!/usr/bin/env bash
     set -euo pipefail
     if [[ -z ${IOS_TEST_DESTINATION:-} ]]; then
@@ -132,6 +135,7 @@ _test-ios env="staging" verbose="false" selector="": (_generate-project "ios")
         -derivedDataPath "${IOS_TEST_DERIVED_DATA:-{{ ios_dir }}/DerivedData}" -onlyUsePackageVersionsFromResolvedFile -skipMacroValidation
         -skip-testing:EiginTests/ProviderIntegrationTests)
     if [[ -n {{ quote(selector) }} ]]; then args+=("-only-testing:"{{ quote(selector) }}); fi
+    if [[ -n ${IOS_TEST_JOBS:-} ]]; then args+=(-jobs "$IOS_TEST_JOBS"); fi
     if [[ -n ${IOS_TEST_RESULT_BUNDLE:-} ]]; then args+=(-resultBundlePath "$IOS_TEST_RESULT_BUNDLE"); fi
     if [[ -n ${IOS_TEST_PACKAGES:-} ]]; then args+=(-clonedSourcePackagesDirPath "$IOS_TEST_PACKAGES"); fi
     if [[ ${IOS_TEST_AD_HOC_SIGNING:-false} == true ]]; then

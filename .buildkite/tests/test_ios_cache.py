@@ -1,5 +1,6 @@
 """Exercise cached workspace reuse with real rsync, Git and Cargo processes."""
 
+import json
 import os
 from pathlib import Path
 import subprocess
@@ -9,7 +10,38 @@ import sys
 import unittest
 
 sys.path.insert(0, str(Path(__file__).parents[1] / "scripts"))
-from ios_workspace import prepare
+from ios_workspace import prepare, prepare_packages, prepare_xcode
+
+
+class PackageCacheTests(unittest.TestCase):
+    def setUp(self):
+        self.root = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        self.state = self.root / "swift-packages/workspace-state.json"
+        self.lock = self.root / "src/eigin_ios/Package.resolved"
+        self.state.parent.mkdir(parents=True)
+        self.lock.parent.mkdir(parents=True)
+        self.pins = [{"identity": name, "location": f"https://example.org/{name}",
+                      "kind": "remoteSourceControl", "state": {"revision": "abc"}} for name in ("a", "b")]
+        dependencies = [{"packageRef": {k: v for k, v in pin.items() if k != "state"},
+                         "state": {"name": "sourceControlCheckout", "checkoutState": pin["state"]}}
+                        for pin in reversed(self.pins)]
+        self.cached = json.dumps({"version": 7, "object": {"dependencies": dependencies}})
+
+    def sync(self, pins, *, local=True, cached=None):
+        self.state.write_text(self.cached if cached is None else cached)
+        self.lock.write_text(json.dumps({"version": 2, "pins": pins}))
+        prepare_packages(self.root, self.root, local_xcode=local)
+        return self.state.exists()
+
+    def test_only_local_runs_reuse_the_same_pins_in_any_order(self):
+        self.assertTrue(self.sync(self.pins))
+        self.assertFalse(self.sync(self.pins, local=False))
+
+    def test_missing_pin_changed_source_or_unreadable_state_forces_resolution(self):
+        self.assertFalse(self.sync(self.pins[:1]))
+        self.assertFalse(self.sync(self.pins, cached="invalid"))
+        for change in ({"location": "https://example.org/fork"}, {"state": {"revision": "def"}}):
+            self.assertFalse(self.sync([self.pins[0], {**self.pins[1], **change}]))
 
 
 @unittest.skipUnless(shutil.which("rsync"), "Workspace integration requires rsync (provided by macOS)")
@@ -67,6 +99,35 @@ class WorkspaceTests(unittest.TestCase):
             self.assertFalse((workspace / ".env").exists())
             for path in ("tools/target", "src/eigin_sdk/target"):
                 self.assertEqual((workspace / path / "artifact").read_text(), "compiled")
+
+    def test_xcode_sees_only_changed_generation_outputs_and_keeps_intermediates(self):
+        with tempfile.TemporaryDirectory() as temp:
+            source, cache = Path(temp) / "generated", Path(temp) / "cache"
+            app = Path("src/eigin_ios")
+            (source / app).mkdir(parents=True)
+            generated = app / "Generated.swift"
+            removed = app / "Removed.swift"
+            (source / generated).write_text("let n = 1")
+            (source / removed).touch()
+            (source / "node_modules").mkdir()
+            project = prepare_xcode(source, cache)
+            self.assertFalse((project / "node_modules").exists())
+            artifact = project / app / "Build/Intermediates.noindex/compiled"
+            artifact.parent.mkdir(parents=True)
+            artifact.touch()
+            os.utime(project / generated, (100, 100))
+            (source / generated).unlink()
+            (source / generated).write_text("let n = 1")
+            (source / removed).unlink()
+            prepare_xcode(source, cache)
+            self.assertTrue(artifact.exists())
+            self.assertFalse((project / removed).exists())
+            self.assertEqual((project / generated).stat().st_mtime, 100)
+            (source / generated).write_text("let n = 2")
+            os.utime(source / generated, (100, 100))
+            prepare_xcode(source, cache)
+            self.assertEqual((project / generated).read_text(), "let n = 2")
+            self.assertGreater((project / generated).stat().st_mtime, 100)
 
     def test_nested_paths_are_rejected_before_sync(self):
         with tempfile.TemporaryDirectory() as temp:
