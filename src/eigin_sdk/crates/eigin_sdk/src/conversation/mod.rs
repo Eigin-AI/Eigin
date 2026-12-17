@@ -1,6 +1,7 @@
-//! Outgoing conversation preparation without storage, prompt gathering, or inference calls.
+//! Prepare outgoing conversation messages and split assistant text for display.
 
 mod attachments;
+mod display;
 mod equality;
 mod hints;
 mod preparation;
@@ -8,6 +9,7 @@ mod repair;
 mod selection;
 mod types;
 
+pub use display::*;
 pub use hints::{SystemHint, conversation_append_hint};
 pub use preparation::conversation_prepare;
 pub use selection::conversation_select;

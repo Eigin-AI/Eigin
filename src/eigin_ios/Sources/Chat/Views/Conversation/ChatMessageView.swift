@@ -73,7 +73,7 @@ struct ChatMessageView: View, Equatable {
         )
     }
 
-    private var blocks: [ContentBlock] {
+    private func splitBlocks() -> [ContentBlock] {
         guard !content.isEmpty else { return [] }
         return ContentBlock.split(
             content,
@@ -129,12 +129,14 @@ struct ChatMessageView: View, Equatable {
     }
 
     private var assistantMessageView: some View {
-        AppChatBrandMessage {
+        let blocks = splitBlocks()
+        let streamingID = isActivelyStreaming ? blocks.last?.id : nil
+        return AppChatBrandMessage {
             VStack(alignment: .leading, spacing: Spacing.n16) {
-                ForEach(blocks) { block in
+                ForEach(blocks, id: \.id) { block in
                     ContentBlockView(
                         block: block,
-                        isActivelyStreaming: isActivelyStreaming && block.id == blocks.last?.id
+                        isActivelyStreaming: block.id == streamingID
                     )
                     .equatable()
                 }

@@ -102,7 +102,7 @@ struct MarkdownParserTests {
         #expect(blocks.contains { $0.kind == .paragraph })
         #expect(blocks.contains { $0.kind == .list })
         #expect(blocks.count(where: { $0.kind == .divider }) == 1)
-        #expect(blocks.contains { $0.kind == .heading(level: 3) })
+        #expect(blocks.contains { $0.kind == .heading(level: .h3) })
         #expect(blocks.contains { $0.kind == .table })
 
         guard let tableBlock = blocks.first(where: { $0.kind == .table }) else {

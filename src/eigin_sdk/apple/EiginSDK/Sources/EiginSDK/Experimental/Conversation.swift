@@ -1,7 +1,7 @@
 import EiginSDKBindings
 
 public extension EiginSDK.Experimental {
-    /// Request-local conversation preparation before attachment resolution and inference.
+    /// Request-local message preparation and assistant reply display.
     enum Conversation {
         public typealias PreparationError = ConversationPreparationError
         public typealias Message = ConversationMessage
@@ -11,6 +11,31 @@ public extension EiginSDK.Experimental {
         public typealias PreparedMessage = PreparedConversationMessage
         public typealias Origin = PreparedConversationOrigin
         public typealias Hint = SystemHint
+
+        /// One display block with a message-relative identity.
+        public typealias ContentBlock = ConversationContentBlock
+        /// Display treatment and metadata for a block.
+        public typealias BlockKind = ConversationBlockKind
+        /// Markdown headings from H1 through H6.
+        public typealias HeadingLevel = ConversationHeadingLevel
+        /// A provider with native attribution.
+        public typealias AttributionSource = ConversationAttributionSource
+        /// An attribution fence in the original message.
+        public typealias AttributionMarker = ConversationAttributionMarker
+
+        /// Splits a full reply snapshot, withholding unresolved candidates while streaming.
+        public static func splitContentBlocks(
+            _ text: String,
+            messageID: String,
+            isStreaming: Bool = false
+        ) -> [ContentBlock] {
+            conversationSplitContentBlocks(text: text, messageId: messageID, isStreaming: isStreaming)
+        }
+
+        /// Finds attribution fences as half-open line ranges. LF, CRLF and CR each count as one break.
+        public static func attributionMarkers(in text: String) -> [AttributionMarker] {
+            conversationAttributionMarkers(text: text)
+        }
 
         /// Selects active history and assigns original snapshot indices.
         public static func select(_ history: [Message]) throws -> Selection {

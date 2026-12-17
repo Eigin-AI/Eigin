@@ -17,6 +17,11 @@ protocol WeatherService: Sendable {
 
 // MARK: - Value Types
 
+/// App-supported data providers with native attribution.
+enum AttributionSource: String, Codable, Sendable {
+    case appleWeather = "apple-weather"
+}
+
 /// Current conditions plus the near-term forecast for a location.
 struct WeatherSnapshot {
     /// Conditions right now.

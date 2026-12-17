@@ -12,6 +12,39 @@ struct ConversationTests {
               isCompactionSummary: false, compactionRetainedMessageCount: nil)
     }
 
+    @Test func splitsStreamingSnapshotsAndTransfersMetadata() {
+        let prefix = "# Vejr\n[![Kort](map)](link)\n"
+        let text = prefix + "![alt](url"
+        let blocks = Conversation.splitContentBlocks(text, messageID: "🌦️", isStreaming: true)
+        #expect(blocks.map(\.id) == ["🌦️-block-0", "🌦️-block-1"])
+        #expect(blocks.map(\.kind) == [.heading(level: .h1), .image(src: "map", alt: "Kort", href: "link")])
+        let complete = Conversation.splitContentBlocks(text, messageID: "🌦️")
+        #expect(Array(complete.prefix(2)) == blocks)
+        #expect(complete.last?.text == "![alt](url")
+        #expect(complete.last?.kind == .paragraph)
+    }
+
+    @Test func headingDepthReachesTheRendererAcrossLineEndings() {
+        let reply = "# One\r\n## Two\r### Three\n#### Four\n##### Five\n###### Six"
+        let blocks = Conversation.splitContentBlocks(reply, messageID: "m")
+        let levels: [Conversation.HeadingLevel] = blocks.compactMap {
+            guard case let .heading(level) = $0.kind else { return nil }
+            return level
+        }
+        #expect(levels.map(\.rawValue) == [1, 2, 3, 4, 5, 6])
+    }
+
+    @Test func attributionRangesReferToOriginalLinesBeforeDeduplication() {
+        let marker = "```eigin\n{\"type\":\"attribution\",\"source\":\"apple-weather\"}\n```"
+        let reply = "Regn ☔️\n\n\(marker)\n\(marker)"
+        let blocks = Conversation.splitContentBlocks(reply, messageID: "m")
+        #expect(blocks.map(\.kind) == [.paragraph, .eigin(source: .appleWeather)])
+        let markers = Conversation.attributionMarkers(in: reply)
+        #expect(markers.map(\.startLine) == [2, 5])
+        #expect(markers.map(\.endLine) == [5, 8])
+        #expect(markers.map(\.source) == [.appleWeather, .appleWeather])
+    }
+
     @Test func preparesValuesAcrossBindingsWithoutLosingMetadata() throws {
         var user = message("user", "question")
         user.attachments = [.init(id: "opaque-reference", kind: "image", mimeType: "image/png", width: Int64.max, height: nil, byteCount: 100)]
