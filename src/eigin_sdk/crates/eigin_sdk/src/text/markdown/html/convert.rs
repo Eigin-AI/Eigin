@@ -1,5 +1,5 @@
 use super::{Renderer, chrome};
-use crate::markdown::{MarkdownOutput, truncate_markdown};
+use crate::text::markdown::{MarkdownOutput, truncate_markdown};
 use scraper::Html;
 use url::Url;
 

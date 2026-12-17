@@ -1,4 +1,10 @@
-import { htmlToMarkdown, initialize, truncateMarkdown } from "../src";
+import {
+  prepareForSpeech,
+  SpokenTextLocale,
+  htmlToMarkdown,
+  initialize,
+  truncateMarkdown,
+} from "../src";
 import { diagnostics } from "./diagnostics";
 import { knowledgeWorkspaceContract } from "./knowledge";
 import {
@@ -56,6 +62,17 @@ export const contracts = {
       origin: ToolPartOrigin[origin],
       sources,
     }));
+  },
+  async spokenText() {
+    await initialize();
+    assert(
+      prepareForSpeech("**5**", SpokenTextLocale.UsEnglish) === "five",
+      "English pronunciation",
+    );
+    assert(
+      prepareForSpeech("**5**", SpokenTextLocale.Danish) === "fem",
+      "Danish pronunciation",
+    );
   },
   async markdownConversion() {
     await initialize();

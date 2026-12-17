@@ -60,6 +60,10 @@ test("tool execution wakes on host completion or deadline", async ({
   await page.evaluate(() => window.contracts.toolDeadlinesSettleOnce());
 });
 
+test("prepares speech in the selected language", async ({ page }) => {
+  await page.evaluate(() => window.contracts.spokenText());
+});
+
 test("Markdown conversion and truncation run in browser WASM", async ({
   page,
 }) => {

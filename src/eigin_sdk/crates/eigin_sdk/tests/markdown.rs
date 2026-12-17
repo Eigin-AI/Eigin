@@ -1,4 +1,4 @@
-use eigin_sdk::markdown::{html_to_markdown, truncate_markdown};
+use eigin_sdk::text::markdown::{html_to_markdown, truncate_markdown};
 use serde::Deserialize;
 use std::{fs, path::Path};
 

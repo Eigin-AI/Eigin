@@ -1,4 +1,5 @@
 @preconcurrency import AVFoundation
+import EiginSDK
 import Observation
 import UIKit
 
@@ -366,93 +367,11 @@ final class DefaultSpeechService: SpeechService, @unchecked Sendable {
         _ markdown: String,
         language: AppLanguage = LanguageManager().currentLanguage
     ) -> String {
-        // Strip horizontal-rule divider lines (---, ***, ___). Hyphen dividers
-        // in particular survive later stages, which keep `-` for compounds.
-        var withoutDividers = markdown.replacing(
-            /(?m)^[ \t]*([-*_])(?:[ \t]*\1){2,}[ \t]*$\n?/,
-            with: ""
-        )
-        // Strip table delimiter rows (e.g. `|---|:--:|`): any line made up only
-        // of pipes, dashes, colons, and spaces. Cell pipes themselves become
-        // comma pauses later, in the spoken-text normalizer.
-        withoutDividers = withoutDividers.replacing(
-            /(?m)^(?=[^\n]*\|)[ \t|:\-]+$\n?/,
-            with: ""
-        )
-
-        // Strip inline markdown symbols (bold, italic, code) first so that
-        // header handling below sees the real trailing character (e.g. a colon)
-        // rather than a leftover `*` marker.
-        let inlineStripped: String = if let attributed = try? AttributedString(
-            markdown: withoutDividers,
-            options: .init(interpretedSyntax: .inlineOnlyPreservingWhitespace)
-        ) {
-            String(attributed.characters)
-        } else {
-            withoutDividers
+        let locale: EiginSDK.SpokenText.Locale = switch language {
+        case .english: .usEnglish
+        case .danish: .danish
         }
-
-        // Strip header tags, ending each heading as its own paragraph. Consume
-        // the heading line's trailing newlines so we emit exactly one paragraph
-        // break rather than stacking onto the original newline.
-        var cleaned = inlineStripped.replacing(/(?m)^#{1,6}[ \t]+(.+?)[ \t]*$\n*/) { match in
-            let heading = match.1
-            if let last = heading.last, ".!?:".contains(last) {
-                return "\(heading)\n\n"
-            }
-            return "\(heading).\n\n"
-        }
-
-        // Strip list markers (- , * , •, 1. etc.) at the start of lines.
-        cleaned = cleaned.replacing(/(?m)^[\t ]*[-*•]\s+/, with: "")
-        cleaned = cleaned.replacing(/(?m)^[\t ]*\d+\.\s+/, with: "")
-
-        // Strip emojis, arrows, and other symbol characters that TTS models try to pronounce.
-        // "°" is kept: the spoken-text normalizer speaks degrees ("18°C" →
-        // "eighteen degrees Celsius"), and dropping it here would turn
-        // "18°C" into "18C", which is then read as a code.
-        cleaned = String(
-            cleaned.unicodeScalars.filter { scalar in
-                if scalar == "°" { return true }
-                return !(scalar.properties.isEmoji && scalar.properties.isEmojiPresentation)
-                    && !scalar.properties.isEmojiModifier
-                    && scalar.properties.generalCategory != .otherSymbol
-                    && scalar.properties.generalCategory != .mathSymbol
-            }
-        )
-
-        // Replace dashes with commas for natural speech pauses.
-        // Handle spaced dashes first to avoid double spaces.
-        cleaned = cleaned.replacingOccurrences(of: " — ", with: ", ")
-        cleaned = cleaned.replacingOccurrences(of: " – ", with: ", ")
-        cleaned = cleaned.replacingOccurrences(of: "—", with: ", ")
-
-        // Collapse single newlines into sentence boundaries so list items
-        // and short lines flow as continuous prose instead of separate chunks.
-        // First, temporarily protect paragraph breaks (\n\n+).
-        cleaned = cleaned.replacingOccurrences(of: "\n\n", with: "\u{0000}")
-        // Replace remaining single newlines: add a period if the line doesn't
-        // already end with sentence punctuation, otherwise just a space.
-        cleaned = cleaned.replacing(/([^\n])\n/) { match in
-            let last = match.1
-            let lastChar = last.last ?? " "
-            if ".!?:;,".contains(lastChar) {
-                return "\(last) "
-            }
-            return "\(last). "
-        }
-        // Restore paragraph breaks.
-        cleaned = cleaned.replacingOccurrences(of: "\u{0000}", with: "\n\n")
-
-        // Collapse runs of whitespace (except paragraph breaks) to a single space.
-        cleaned = cleaned.replacing(/[^\S\n]+/, with: " ")
-
-        // Normalize numbers, currencies, times, units, and abbreviations
-        // into spoken words for the target language.
-        let locale = SpokenTextLocale.forLanguage(language)
-        cleaned = SpokenTextNormalizer.normalize(cleaned, locale: locale)
-
-        return cleaned
+        return EiginSDK.SpokenText.prepare(markdown, locale: locale)
     }
 
     // MARK: - Private

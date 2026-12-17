@@ -11,6 +11,26 @@ struct StreamingSpeechServiceTests {
         return DefaultSpeechService(resolver: resolver, synthesizer: fake)
     }
 
+    @Test @MainActor func preparesMarkdownBeforeOneShotAndStreamingSynthesis() {
+        let message = "**5** kr."
+        let expected = switch LanguageManager().currentLanguage {
+        case .english: "five kroner"
+        case .danish: "fem kroner"
+        }
+
+        let oneShot = FakeSpeechSynthesizer()
+        let service = Self.makeService(fake: oneShot)
+        service.speak(message)
+        #expect(oneShot.spokenTexts == [expected])
+        service.stop()
+
+        let streaming = FakeSpeechSynthesizer()
+        let stream = Self.makeService(fake: streaming)
+        stream.feedDelta(message)
+        stream.finish()
+        #expect(streaming.spokenTexts == [expected])
+    }
+
     // MARK: - Buffering Strategy
 
     @Test @MainActor func shortDeltasAccumulateWithoutScheduling() {
@@ -434,74 +454,5 @@ struct StreamingSpeechServiceTests {
         service.markAudioEnded()
         fake.onWillSpeak?(NSRange(location: 0, length: 5), fake.spokenTexts[0])
         #expect(audioStarts == 2)
-    }
-}
-
-@Suite("DefaultSpeechService — Sanitization")
-struct SanitizeForSpeechTests {
-    @Test func headingEndingInColonGetsNoExtraPeriod() {
-        let result = DefaultSpeechService.sanitizeForSpeech(
-            "### **Key Features:**\n- First item.",
-            language: .english
-        )
-        #expect(!result.contains("Key Features:."))
-        #expect(!result.contains("Features."))
-    }
-
-    @Test func bulletListAfterHeadingHasNoLeadingPeriod() {
-        let result = DefaultSpeechService.sanitizeForSpeech(
-            "### **Key Features:**\n- Hybrid architecture: efficient handling.",
-            language: .english
-        )
-        // The list item must not start with a spurious ". " from the collapsed
-        // newline after the heading.
-        #expect(!result.contains(". Hybrid"))
-        #expect(result.contains("Hybrid architecture"))
-    }
-
-    @Test func degreeSignSurvivesSanitizationAndIsSpoken() {
-        // Previously the symbol filter dropped "°" before the normalizer ran,
-        // turning "18°C" into "18C" — read as "one eight C".
-        let celsius = DefaultSpeechService.sanitizeForSpeech("It's 18°C today", language: .english)
-        #expect(celsius.contains("eighteen degrees Celsius"))
-
-        let danish = DefaultSpeechService.sanitizeForSpeech("Det er 35° i dag", language: .danish)
-        #expect(danish.contains("grader"))
-    }
-
-    @Test func horizontalRuleDividersAreStripped() {
-        for divider in ["---", "***", "___", "- - -", "*****"] {
-            let result = DefaultSpeechService.sanitizeForSpeech(
-                "Before.\n\n\(divider)\n\nAfter.",
-                language: .english
-            )
-            #expect(result.contains("Before"))
-            #expect(result.contains("After"))
-            #expect(!result.contains("-"))
-            #expect(!result.contains("*"))
-            #expect(!result.contains("_"))
-        }
-    }
-
-    @Test func tablesReadAsCommaSeparatedCellsWithoutPipesOrDashes() {
-        let table = """
-        | Model | Speed |
-        |-------|-------|
-        | Alpha | Fast |
-        | Beta | Slow |
-        """
-        let result = DefaultSpeechService.sanitizeForSpeech(table, language: .english)
-
-        // No raw table syntax survives.
-        #expect(!result.contains("|"))
-        #expect(!result.contains("-"))
-        // Cell contents are preserved.
-        #expect(result.contains("Model"))
-        #expect(result.contains("Speed"))
-        #expect(result.contains("Alpha"))
-        #expect(result.contains("Slow"))
-        // No leading separator artifact from a row's outer pipe.
-        #expect(!result.hasPrefix(","))
-        #expect(!result.contains(", ,"))
     }
 }
