@@ -10,7 +10,7 @@ pub mod agent;
 mod clock;
 /// Context estimation, selection, and summary parsing.
 pub mod context;
-/// Request-local conversation preparation.
+/// Conversation preparation and message display.
 pub mod conversation;
 mod diagnostics;
 /// Platform HTTP byte transport and cancellation.

@@ -86,6 +86,41 @@ struct WeatherAttributionServiceTests {
         #expect(!reply.contains("```eigin"))
     }
 
+    @Test func watchReplacesOnlyTheFirstAttributionAndPreservesLineEndings() async throws {
+        let fixture = fixture()
+        let url = cacheURL()
+        defer { try? FileManager.default.removeItem(at: url.deletingLastPathComponent()) }
+        let service = AppleWeatherAttributionService(cacheURL: url, fetch: { fixture })
+        let payload = #"{"type":"attribution","source":"apple-weather"}"#
+        let marker = "```eigin\n\(payload)\n```"
+        let mixed = "```eigin\r\n\(payload)\r```"
+        let legal = "\(Localized.Weather.Attribution.provider)\n\(fixture.legalText)"
+        let cases = [
+            ("Regn ☔️\n\n\(marker)\n\nKøbenhavn\n\(marker)\n", "Regn ☔️\n\n\(legal)\n\nKøbenhavn\n"),
+            ("☔️\r\n\(mixed)\r\n\(mixed)\rMore\n\(mixed)", "☔️\r\n\(legal)\rMore"),
+        ]
+        for (text, expected) in cases {
+            let reply = try await WatchReplyFormatter.format(text, attributionService: service)
+            #expect(reply == expected)
+        }
+    }
+
+    @Test func watchNeedsLegalTextOnlyForRecognizedMarkers() async throws {
+        let url = cacheURL()
+        defer { try? FileManager.default.removeItem(at: url.deletingLastPathComponent()) }
+        let service = AppleWeatherAttributionService(
+            cacheURL: url,
+            fetch: { throw URLError(.notConnectedToInternet) }
+        )
+        let marker = "```eigin\n{\"type\":\"attribution\",\"source\":\"apple-weather\"}\n```"
+        let example = "````markdown\n\(marker)\n````"
+        let reply = try await WatchReplyFormatter.format(example, attributionService: service)
+        #expect(reply == example)
+        await #expect(throws: URLError.self) {
+            try await WatchReplyFormatter.format(marker, attributionService: service)
+        }
+    }
+
     @Test func watchPreservesUnrelatedMarkdown() async throws {
         let fixture = fixture()
         let url = cacheURL()

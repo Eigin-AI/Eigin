@@ -8,10 +8,9 @@ Hosts provide the user interface, application lifecycle, and platform services. 
 
 ## SDK capabilities
 
+- [Conversations](conversations.md): set up a conversation, run turns and render replies.
 - [Agent turn progression](turn-progression.md): execute tool rounds, recover an interrupted or empty reply, and finish a turn.
 - [Turn output and checkpoints](../conversation/agentic-loop.md#safe-checkpoints): report output transitions, map stable provenance to app identities, and retain interrupted work before persistence.
-
-- [Outgoing conversation preparation](conversation-preparation.md): select history and assemble request-only messages.
 - [Model catalog](model-catalog.md): resolve offered IDs, choose defaults, and apply model-specific policy.
 - [Knowledge](knowledge.md): build source-backed workspaces, query relationships, and rank authorized memories.
 - [Cloud model routing](model-routing.md): select models using turn requirements, conversation affinity, and health.

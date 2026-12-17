@@ -23,10 +23,10 @@ struct ContentBlockView: View, Equatable {
 
     var body: some View {
         switch block.kind {
-        case .eigin(.attribution(source: .appleWeather)):
+        case .eigin(source: .appleWeather):
             WeatherAttributionView()
         case .heading(let level):
-            MarkdownHeadingView(level: level, text: block.text)
+            MarkdownHeadingView(level: Int(level.rawValue), text: block.text)
         case .divider:
             Divider()
                 .background(colors.text.standard.muted.opacity(0.3))
@@ -61,11 +61,16 @@ struct ContentBlockView: View, Equatable {
 #Preview {
     VStack(alignment: .leading, spacing: Spacing.n16) {
         ContentBlockView(
-            block: ContentBlock(id: "1", kind: .paragraph, text: "This is a paragraph.")
+            block: ContentBlock(
+                id: "1",
+                kind: .paragraph,
+                text: "This is a paragraph.",
+                language: nil
+            )
         )
 
         ContentBlockView(
-            block: ContentBlock(id: "2", kind: .divider, text: "")
+            block: ContentBlock(id: "2", kind: .divider, text: "", language: nil)
         )
 
         ContentBlockView(
@@ -78,7 +83,12 @@ struct ContentBlockView: View, Equatable {
         )
 
         ContentBlockView(
-            block: ContentBlock(id: "4", kind: .table, text: "| A | B |\n|---|---|\n| 1 | 2 |")
+            block: ContentBlock(
+                id: "4",
+                kind: .table,
+                text: "| A | B |\n|---|---|\n| 1 | 2 |",
+                language: nil
+            )
         )
 
         ContentBlockView(
@@ -89,7 +99,8 @@ struct ContentBlockView: View, Equatable {
                     alt: "A tabby cat against a red background",
                     href: nil
                 ),
-                text: ""
+                text: "",
+                language: nil
             )
         )
     }
