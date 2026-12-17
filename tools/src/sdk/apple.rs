@@ -24,11 +24,20 @@ pub(super) fn generate(root: &str) -> Result<()> {
     let package = format!("{sdk}/apple/EiginSDK");
     let headers = generate_bindings(root, &sdk, &package)?;
 
-    let groups: &[(&str, &[&str])] = &[
-        ("ios", &["aarch64-apple-ios"]),
-        ("simulator", &["aarch64-apple-ios-sim", "x86_64-apple-ios"]),
-        ("macos", &["aarch64-apple-darwin", "x86_64-apple-darwin"]),
-    ];
+    let groups: &[(&str, &[&str])] =
+        if std::env::var("EIGIN_CI_SIMULATOR_ONLY").as_deref() == Ok("1") {
+            match std::env::consts::ARCH {
+                "aarch64" => &[("simulator", &["aarch64-apple-ios-sim"])],
+                "x86_64" => &[("simulator", &["x86_64-apple-ios"])],
+                arch => bail!("Unsupported simulator host architecture: {arch}"),
+            }
+        } else {
+            &[
+                ("ios", &["aarch64-apple-ios"]),
+                ("simulator", &["aarch64-apple-ios-sim", "x86_64-apple-ios"]),
+                ("macos", &["aarch64-apple-darwin", "x86_64-apple-darwin"]),
+            ]
+        };
     let mut libraries = Vec::new();
     for (group, targets) in groups {
         let output = build_group(root, &sdk, group, targets)?;

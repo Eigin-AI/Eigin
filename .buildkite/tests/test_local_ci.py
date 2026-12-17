@@ -12,6 +12,8 @@ from unittest.mock import patch
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / '.buildkite' / 'scripts'))
 import local_ci
+import local_native
+import local_resources
 from ci_selection import selected
 from local_inputs import changed, copy_checkout
 
@@ -25,6 +27,8 @@ class LocalCITests(unittest.TestCase):
         self.addCleanup(os.chdir, previous)
         self.state = Path('state')
         self.state.mkdir()
+        self.enterContext(patch.dict(os.environ, HOME=str(self.state.resolve()), EIGIN_CI_RESERVE_GIB='1'))
+        local_resources.root().mkdir(parents=True)
         self.git('init', '-q')
         self.source = Path('src/eigin_relay/source')
         self.source.parent.mkdir(parents=True)
@@ -59,36 +63,84 @@ class LocalCITests(unittest.TestCase):
             self.assertIn('versions', selected({str(module)}))
             self.assertNotEqual(before, local_ci.fingerprint('versions', 'runner'))
 
-    def test_cached_postgres_requires_timer(self):
-        script = Path('.buildkite/scripts/run-linux-tests.sh')
+    def test_native_relay_and_postgres_share_builds_but_require_live_tools(self):
+        script = Path('.buildkite/scripts/check-linux.py')
         script.parent.mkdir(parents=True)
-        script.write_text('exit 0')
+        script.with_name('linux-images.sh').write_text('POSTGRES_IMAGE=fake')
+        script.write_text("""import os, sys
+from pathlib import Path
+assert os.environ['CARGO_BUILD_JOBS'] == '2'
+marker = Path(os.environ['CARGO_TARGET_DIR']).parent / 'marker'
+if sys.argv[1] == 'relay':
+    marker.touch()
+else:
+    assert marker.exists()
+    assert os.environ['DATABASE_URL'] == 'postgres://postgres:postgres@127.0.0.1:32123/postgres'
+    assert os.environ['POOL_TEST_DATABASE_URL'] == os.environ['DATABASE_URL']
+""")
         self.git('add', '.')
         self.git('-c', 'user.name=CI', '-c', 'user.email=ci@example.test', 'commit', '-qm', 'runner')
         self.source.write_text('change')
         bin_dir = self.state.resolve() / 'bin'
         bin_dir.mkdir()
-        for cmd in ('git', 'bash'):
+        for cmd in ('git', 'bash', 'du'):
             (bin_dir / cmd).symlink_to(shutil.which(cmd))
-        for cmd in ('docker', 'gtimeout'):
+        for cmd in ('docker', 'rustc'):
             tool = bin_dir / cmd
-            tool.write_text('#!/bin/sh\necho runner')
+            tool.write_text('#!/bin/sh\necho "$@" >> "$HOME/calls"\necho 127.0.0.1:32123\n')
             tool.chmod(0o755)
-        env = {**os.environ, 'PATH': str(bin_dir), 'HOME': str(self.state.resolve())}
+        env = {**os.environ, 'PATH': str(bin_dir), 'EIGIN_CI_JOBS': '2'}
+
         def cli():
             return subprocess.run([sys.executable, local_ci.__file__, '--base', 'HEAD'],
                                   capture_output=True, text=True, env=env)
+
         first = cli()
         self.assertEqual(first.returncode, 0, first.stdout + first.stderr)
-        self.assertTrue(Path('.ci/postgres.pass').is_file())
-        self.assertTrue(Path('.ci/build/postgres').is_dir())
-        self.assertFalse((self.state / '.cache/eigin-local-ci').exists())
+        self.assertIn('rm --force --volumes', (self.state / 'calls').read_text())
+        self.assertFalse(Path('.ci/build').exists())
         self.assertIn('postgres: reused', cli().stdout)
-        (bin_dir / 'gtimeout').unlink()
+        (bin_dir / 'docker').unlink()
         failed = cli()
         self.assertNotEqual(failed.returncode, 0)
-        self.assertIn('Install GNU coreutils', failed.stdout)
+        self.assertIn('docker info', failed.stdout)
         self.assertIn('Incomplete: postgres', failed.stdout)
+
+    def test_postgres_cleanup_on_cancellation_and_removal_failure(self):
+        scripts = Path('.buildkite/scripts')
+        scripts.mkdir(parents=True)
+        (scripts / 'linux-images.sh').write_text('POSTGRES_IMAGE=fake')
+        docker = self.state.resolve() / 'docker'
+        docker.write_text('''#!/bin/sh
+case "$1" in
+    port) echo 127.0.0.1:32123;;
+    rm) echo "$@" >> "$HOME/cleanup"; exit "${REMOVE_STATUS:-0}";;
+esac
+''')
+        docker.chmod(0o755)
+        with patch.dict(os.environ, PATH=str(docker.parent) + os.pathsep + os.environ['PATH']), \
+                open(os.devnull, 'wb') as output:
+            with self.assertRaises(KeyboardInterrupt):
+                with local_native.postgres(Path.cwd(), output):
+                    raise KeyboardInterrupt
+            self.assertIn('rm --force --volumes', (self.state / 'cleanup').read_text())
+            os.environ['REMOVE_STATUS'] = '1'
+            with self.assertRaisesRegex(SystemExit, 'Postgres cleanup failed'):
+                with local_native.postgres(Path.cwd(), output):
+                    pass
+
+    def test_ci_regression_pass_depends_on_rust_and_rsync(self):
+        rustc = self.state.resolve() / 'rustc'
+        with patch.dict(os.environ, PATH=str(rustc.parent) + os.pathsep + os.environ['PATH']), \
+                patch.object(local_ci, 'execute') as run:
+            for version in ('one', 'one', 'two'):
+                rustc.write_text(f'#!/bin/sh\necho {version}\n')
+                rustc.chmod(0o755)
+                local_ci.check_one('ci-tests', 'test', self.state, False, False)
+            self.assertEqual(run.call_count, 2)
+            (rustc.parent / 'rsync').symlink_to(rustc)
+            local_ci.check_one('ci-tests', 'test', self.state, False, False)
+            self.assertEqual(run.call_count, 3)
 
     def test_cached_ios_requires_rustup(self):
         with patch.object(local_ci.platform, 'system', return_value='Darwin'), \
@@ -96,7 +148,6 @@ class LocalCITests(unittest.TestCase):
                 patch.object(local_ci.subprocess, 'check_output', side_effect=['{"runtimes": []}', '0.61.0']*4), \
                 patch.object(local_ci, 'validate_runtimes', return_value={}), \
                 patch.object(local_ci, 'fingerprint', return_value='inputs'), \
-                patch.object(local_ci, 'pass_key', return_value='resolved-key'), \
                 patch.object(local_ci.shutil, 'which', return_value='/bin/rustup') as which, \
                 patch.object(local_ci, 'execute') as run:
             local_ci.check_one('ios', 'test', self.state, False, False)
@@ -132,7 +183,7 @@ class LocalCITests(unittest.TestCase):
         self.source.write_text('change')
         scripts = Path('.buildkite/scripts')
         scripts.mkdir(parents=True)
-        (scripts / 'run-linux-tests.sh').write_text('echo detail; echo reason >&2; exit 7')
+        (scripts / 'check-linux.py').write_text('import sys; print("detail", flush=True); sys.exit("reason")')
         expected = local_ci.fingerprint('worktree', '', all_inputs=True)
         report = local_ci.RunReport(False)
         with patch.object(local_ci, 'identity', return_value='runner'), self.assertRaises(subprocess.CalledProcessError):
@@ -182,18 +233,41 @@ class LocalCITests(unittest.TestCase):
             self.check(force=True)
             self.assertEqual(run.call_count, 5)
 
-    def test_expensive_suites_reuse_passes_until_inputs_or_age_change(self):
-        resolution = self.state / 'build/ios/17C529/workspace' / local_ci.RESOLUTION
-        def run_suite(check, *_):
-            if check == 'ios':
-                resolution.parent.mkdir(parents=True, exist_ok=True)
-                resolution.write_text('resolved packages')
+    def test_ios_pass_survives_eviction_but_requires_verified_build_pins(self):
+        pins = Path('src/eigin_ios/Package.resolved')
+        pins.parent.mkdir(parents=True)
+        pins.write_text('locked')
+        cache = local_resources.root() / 'build/ios-test'
 
+        def build(check, workspace, directory, log):
+            resolution = directory / 'xcode' / local_ci.RESOLUTION
+            resolution.parent.mkdir(parents=True)
+            resolution.write_text('wrong' if invalid else 'locked')
+
+        with patch.object(local_ci, 'identity', return_value='runner'), \
+                patch.object(local_ci, 'build_path', return_value=cache), \
+                patch.object(local_ci, 'run_native', side_effect=build) as run:
+            expected = local_ci.fingerprint('worktree', '', all_inputs=True)
+            invalid = True
+            with self.assertRaisesRegex(ValueError, 'resolution differs'):
+                local_ci.check_one('ios', 'test', self.state, False, False, expected)
+            self.assertFalse((self.state / 'ios.pass').exists())
+            shutil.rmtree(cache)
+            invalid = False
+            local_ci.check_one('ios', 'test', self.state, False, False, expected)
+            shutil.rmtree(cache)
+            local_ci.check_one('ios', 'test', self.state, False, False, expected)
+            self.assertEqual(run.call_count, 2)
+
+    def test_expensive_suites_reuse_passes_until_inputs_or_age_change(self):
+        resolution = Path('src/eigin_ios/Package.resolved')
+        resolution.parent.mkdir(parents=True)
+        resolution.write_text('resolved packages')
         for check in ('sdk', 'ios'):
             record = self.state / (check + '.pass')
             with self.subTest(check=check), patch.object(local_ci, 'identity', return_value='runner') as identity, \
                     patch.object(local_ci, 'select_xcode', return_value='Xcode 26.3 Build version 17C529'), \
-                    patch.object(local_ci, 'execute', side_effect=run_suite) as run:
+                    patch.object(local_ci, 'execute') as run:
                 def check_one(force=False):
                     local_ci.check_one(check, 'test', self.state, False, force)
 

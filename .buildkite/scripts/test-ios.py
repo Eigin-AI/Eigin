@@ -11,7 +11,7 @@ import tempfile
 import zipfile
 
 from ci_tools import check_just, download, extract, run
-from ios_workspace import prepare
+from ios_workspace import prepare, prepare_packages, prepare_xcode
 
 from ios_xcode import RESOLUTION, RUNTIME, select_xcode, validate_runtimes
 
@@ -72,6 +72,14 @@ def reports(bundle, directory):
     print(text, flush=True)
 
 
+def test_command(checkout, cache, local_xcode):
+    """Build only the unit test host locally; hosted CI also covers staging."""
+    if not local_xcode:
+        return checkout, ["just", "test", "ios", "--verbose"]
+    run("just", "_generate-project", "ios", cwd=checkout)
+    return prepare_xcode(checkout, cache), ["just", "_test-ios-generated", "production", "true"]
+
+
 def main(local_xcode=False):
     """Build/test with simulator identity and retain diagnostics, including on test failure."""
     directory = Path("logs/ios-ci").resolve()
@@ -100,20 +108,21 @@ def main(local_xcode=False):
             (directory / "runtimes.json").write_text(json.dumps(runtime_data, indent=2) + "\n")
             (directory / "toolchain.txt").write_text(output("xcodebuild", "-version") + "\n" + output("rustc", "--version") + "\n")
             simulator = output("xcrun", "simctl", "create", "Eigin CI", DEVICE, RUNTIME)
-            # Cached SwiftPM state can satisfy a missing pin even with strict resolution.
-            (cache / "swift-packages/workspace-state.json").unlink(missing_ok=True)
+            prepare_packages(checkout, cache, local_xcode=local_xcode)
+            os.environ["EIGIN_CI_SIMULATOR_ONLY"] = "1" if local_xcode else "0"
             os.environ.update(IOS_TEST_DESTINATION=f"platform=iOS Simulator,id={simulator}",
                               IOS_TEST_RESULT_BUNDLE=str(bundle), IOS_TEST_AD_HOC_SIGNING="true",
                               IOS_TEST_PACKAGES=str(cache / "swift-packages"),
                               IOS_TEST_DERIVED_DATA=str(cache / "DerivedData"))
+            project, command = test_command(checkout, cache, local_xcode)
             with (directory / "test.log").open("w") as log:
-                process = subprocess.Popen(["just", "test", "ios", "--verbose"], stdout=subprocess.PIPE,
-                                           stderr=subprocess.STDOUT, text=True, cwd=checkout)
+                process = subprocess.Popen(command, stdout=subprocess.PIPE,
+                                           stderr=subprocess.STDOUT, text=True, cwd=project)
                 for line in process.stdout:
                     print(line, end="", flush=True)
                     log.write(line)
                 status = process.wait()
-            resolved = checkout / RESOLUTION
+            resolved = project / RESOLUTION
             if resolved.exists():
                 (directory / "Package.resolved").write_bytes(resolved.read_bytes())
             try:

@@ -54,7 +54,7 @@ sys.exit(int(os.environ["XCODE_EXIT"]))
                 env.update(PATH=f"{root}:{env['PATH']}", CARGO_CAPTURE=str(root / "cargo.jsonl"),
                            XCODE_CAPTURE=str(root / "xcode.json"), XCODE_EXIT=str(exit_code))
                 if ci:
-                    env.update(IOS_TEST_DESTINATION="platform=iOS Simulator,id=ci-device",
+                    env.update(IOS_TEST_JOBS="3", IOS_TEST_DESTINATION="platform=iOS Simulator,id=ci-device",
                                IOS_TEST_RESULT_BUNDLE=str(root / "results with spaces.xcresult"),
                                IOS_TEST_AD_HOC_SIGNING="true", IOS_TEST_PACKAGES=str(root / "packages"),
                                IOS_TEST_DERIVED_DATA=str(root / "build data"))
@@ -63,6 +63,7 @@ sys.exit(int(os.environ["XCODE_EXIT"]))
                                         capture_output=True, text=True)
                 self.assertEqual(result.returncode, exit_code, result.stderr)
                 args = json.loads((root / "xcode.json").read_text())
+                self.assertEqual(args[args.index("-jobs") + 1], "3")
                 self.assertEqual(args[args.index("-scheme") + 1], "EiginDev")
                 self.assertIn("-onlyUsePackageVersionsFromResolvedFile", args)
                 self.assertIn("-skip-testing:EiginTests/ProviderIntegrationTests", args)
@@ -78,6 +79,21 @@ sys.exit(int(os.environ["XCODE_EXIT"]))
                     for setting in ["CODE_SIGNING_ALLOWED=YES", "CODE_SIGNING_REQUIRED=YES",
                                     "CODE_SIGN_IDENTITY=-", "CODE_SIGN_STYLE=Manual", "DEVELOPMENT_TEAM="]:
                         self.assertIn(setting, args)
+
+    def test_generated_local_project_builds_only_the_test_host_without_regenerating(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            (root / "justfile").write_text((SCRIPTS.parents[1] / "justfile").read_text())
+            for name, script in (("cargo", "exit 42"), ("xcodebuild", 'echo "$@"')):
+                tool = root / name
+                tool.write_text("#!/bin/sh\n" + script + "\n")
+                tool.chmod(0o755)
+            env = dict(os.environ, PATH=f"{root}:{os.environ['PATH']}", IOS_TEST_DESTINATION="simulator")
+            with patch.object(runner, "run"), patch.object(runner, "prepare_xcode", return_value=root):
+                project, command = runner.test_command(root, root, True)
+            output = subprocess.check_output(command, cwd=project, env=env, text=True)
+            self.assertIn("-scheme Eigin -destination simulator", output)
+            self.assertNotIn("EiginDev", output)
 
 
 class RunnerTests(unittest.TestCase):
@@ -118,8 +134,8 @@ class RunnerTests(unittest.TestCase):
             self.assertEqual(os.environ["DEVELOPER_DIR"], str(apps[2] / "Contents/Developer"))
 
     def test_suite_exit_status_reports_and_cleanup(self):
-        for exit_code in (0, 65):
-            with self.subTest(exit_code=exit_code), tempfile.TemporaryDirectory() as temp:
+        for local, exit_code in ((False, 0), (False, 65), (True, 0)):
+            with self.subTest(local=local, exit_code=exit_code), tempfile.TemporaryDirectory() as temp:
                 previous = Path.cwd()
                 os.chdir(temp)
                 try:
@@ -137,15 +153,22 @@ class RunnerTests(unittest.TestCase):
                                             (runner.RUNTIME, "com.apple.CoreSimulator.SimRuntime.watchOS-26-2")]}
                     with patch.dict(os.environ, {"IOS_CACHE_DIR": str(Path(temp) / "cache")}), \
                             patch.object(runner, "select_xcode"), patch.object(runner, "install_tools"), \
-                            patch.object(runner, "prepare", return_value=Path(temp)), \
+                            patch.object(runner, "prepare", return_value=Path(temp)) as prepare, \
                             patch.object(runner, "output", side_effect=[json.dumps(runtimes), "Xcode", "rustc", "device-id"]), \
                             patch.object(subprocess, "Popen", side_effect=start_tests) as command, \
                             patch.object(subprocess, "run") as cleanup, \
                             patch.object(runner, "reports") as reports, \
                             contextlib.redirect_stdout(io.StringIO()):
-                        self.assertEqual(runner.main(), exit_code)
+                        self.assertEqual(runner.main(local_xcode=local), exit_code)
+                        prepare.assert_called_once_with(Path.cwd(), Path(temp) / "cache")
+                        self.assertEqual(os.environ["EIGIN_CI_SIMULATOR_ONLY"], "1" if local else "0")
                         command.assert_called_once()
-                        self.assertEqual(command.call_args.args[0], ["just", "test", "ios", "--verbose"])
+                        if local:
+                            cleanup.assert_any_call(("just", "_generate-project", "ios"), cwd=Path(temp), check=True)
+                            self.assertEqual(command.call_args.args[0], ["just", "_test-ios-generated", "production", "true"])
+                            self.assertEqual(command.call_args.kwargs["cwd"], Path(temp) / "cache/xcode")
+                        else:
+                            self.assertEqual(command.call_args.args[0], ["just", "test", "ios", "--verbose"])
                         self.assertEqual(os.environ["CARGO_INCREMENTAL"], "0")
                         self.assertEqual(os.environ["IOS_TEST_AD_HOC_SIGNING"], "true")
                         self.assertIn("id=device-id", os.environ["IOS_TEST_DESTINATION"])

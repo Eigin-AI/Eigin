@@ -23,7 +23,9 @@ def main():
         extract(archive, root)
         os.environ["PYTHONPATH"] = str(root / "pyyaml-6.0.3/lib")
         os.environ["PYTHONDONTWRITEBYTECODE"] = "1"
-        if platform.system() == "Linux" and platform.machine() == "x86_64":
+        if sys.argv[1:] == ["--local"]:
+            run("just", "--version")
+        elif platform.system() == "Linux" and platform.machine() == "x86_64":
             spec = importlib.util.spec_from_file_location("versions", Path(__file__).with_name("check-versions.py"))
             versions = importlib.util.module_from_spec(spec)
             spec.loader.exec_module(versions)
