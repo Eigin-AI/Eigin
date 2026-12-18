@@ -11,4 +11,6 @@ Silence detection runs on a timer with configurable thresholds (fast/balanced/sl
 
 ## Background operation
 
+On iPhone, you can swipe up to go Home and keep talking. When using the loudspeaker or a Bluetooth headset, you can also press the side button to lock the screen and stay on the call.
+
 Live call uses the platform's call framework to keep the session alive when the device is locked, showing native call UI on the lock screen with the agent's name and symbol. API keys are pre-fetched while unlocked and cached in memory, so the agent keeps responding with the screen off.
