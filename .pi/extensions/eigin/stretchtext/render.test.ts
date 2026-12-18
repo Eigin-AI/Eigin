@@ -27,7 +27,6 @@ function assertEqual<T>(actual: T, expected: T, message?: string): void {
 /** Readable stand-in for the themed style. */
 const st: StretchStyle = {
 	closed: (t) => `[${t}]`,
-	added: (t) => `<${t}>`,
 	marker: (t) => t,
 	collapse: (t) => `/${t}/`,
 };
@@ -46,43 +45,26 @@ test("closed stretch renders the short form styled, no digit without one", () =>
 
 test("open stretch renders the long form with a collapse marker", () => {
 	const out = renderSegments(parse("{{short|long form here}}"), state(new Set(["short"])));
-	// Short word "short" is absent from the long form → fallback plain.
 	assertEqual(out, "long form here /«/");
 });
 
-test("open stretch: short's words keep the closed style, new words take style.added", () => {
-	const out = renderSegments(parse("{{the build fails|the build fails on a stale cache}}"), {
-		open: new Set(["the build fails"]),
-		style: st,
+test("expanded prose keeps native Markdown and accents only the controls", () => {
+	const body = "The **build** fails on `cache`.\n\n- Check [logs](https://example.org)";
+	const out = renderSegments(parse(`{{The build fails|${body}}}`), {
+		open: new Set(["The build fails"]),
+		digits: new Map([["The build fails", 1]]),
+		style: stretchtextStyle({ fg: (color, text) => `<${color}>${text}</>` }),
 	});
-	assertEqual(out, "[the build fails ]<on a stale cache> /«/");
+	assertEqual(out, `${body} <accent>«</><accent>¹</>`);
 });
 
-test("anchor matching: short's words are anchors, only the rest is added", () => {
-	const out = renderSegments(parse("{{clear the cache|clear the stale cache now}}"), state(new Set(["clear the cache"])));
-	assertEqual(out, "[clear the ]<stale >[cache ]<now> /«/");
-});
-
-test("anchor matching strips punctuation, so 'color' matches 'color,':", () => {
-	const out = renderSegments(parse("{{accent color|accent color, clearly different}}"), state(new Set(["accent color"])));
-	assertEqual(out, "[accent color, ]<clearly different> /«/");
-});
-
-test("runs keep whitespace inside the style, so underlines persist through spaces", () => {
-	// The expectations above carry inner spaces inside [ ] and < >; this test
-	// just names the invariant explicitly via the themed style.
-	const s = stretchtextStyle({ fg: (color, text) => `<${color}|${text}>` });
-	const out = renderSegments(parse("{{a b|a b c d}}"), {
-		open: new Set(["a b"]),
-		style: s,
-	});
-	// Whole anchor run and whole added run each wrap one span.
-	assertEqual(out, "\x1b[4m<accent|a b >\x1b[24m\x1b[4m<muted|c d>\x1b[24m <accent|«>");
-});
-
-test("anchor fallback: broken promise renders everything plain", () => {
-	const out = renderSegments(parse("{{short|completely different words}}"), state(new Set(["short"])));
-	assertEqual(out, "completely different words /«/");
+test("expanded diagrams and tables keep their Markdown boundaries", () => {
+	const diagram = "Pipeline\n\n```text\n A\n ↓\n B\n```";
+	const table = "| Step | Cost |\n| --- | --- |\n| A | Low |";
+	const open = state(new Set(["Pipeline"]));
+	assertEqual(renderSegments(parse(`{{Pipeline|${diagram}}}`), open), `${diagram}\n/«/`);
+	const body = `${diagram}\n\n${table}`;
+	assertEqual(renderSegments(parse(`{{Pipeline|${body}}}`), open), `${body}\n\n/«/`);
 });
 
 test("digits render as superscripts on both states, riding the end when open", () => {
@@ -121,10 +103,9 @@ test("superscript falls back to plain digits past 9", () => {
 	assertEqual(superscript(10), "10");
 });
 
-test("themed style: closed accent-underlined, added muted-underlined, whole span", () => {
+test("themed style: only the closed form is underlined", () => {
 	const s = stretchtextStyle({ fg: (color, text) => `<${color}>${text}</>` });
 	assertEqual(s.closed("hi"), "\x1b[4m<accent>hi</>\x1b[24m");
-	assertEqual(s.added("new"), "\x1b[4m<muted>new</>\x1b[24m");
 	assertEqual(s.collapse("«"), "<accent>«</>");
 	assertEqual(s.marker("3"), "<accent>3</>");
 });

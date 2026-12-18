@@ -19,12 +19,7 @@ export interface Stretch {
 	terminated: boolean;
 }
 
-/**
- * An inline code span, copied verbatim (`backticks` included). Carried as its
- * own segment so rendering can break style runs around it — pi's Markdown
- * re-styles code spans with the code theme, whose reset would otherwise wipe
- * the surrounding stretch styling (see render.ts).
- */
+/** An inline code span, including its backticks, preserved as Markdown. */
 export interface CodeSpan {
 	text: string;
 }
@@ -126,8 +121,7 @@ export function parse(text: string): Segment[] {
 			continue;
 		}
 
-		// Inline code span: copy verbatim through the matching backtick run, as
-		// its own segment so render can break style runs around it.
+		// Keep stretch delimiters inside inline code literal.
 		if (text[i] === "`") {
 			let n = 0;
 			while (text[i + n] === "`") n++;
