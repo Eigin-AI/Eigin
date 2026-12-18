@@ -27,7 +27,7 @@ final class CallManager: NSObject, @preconcurrency CXProviderDelegate, LiveCallC
         endTimeout: Duration = .seconds(15),
         configureAudio: @escaping () throws -> Void = {
             try AVAudioSession.sharedInstance().setCategory(
-                .playAndRecord, mode: .default, options: [.allowBluetoothHFP]
+                .playAndRecord, mode: .default, options: [.defaultToSpeaker, .allowBluetoothHFP]
             )
         },
         requestTransaction: ((CXTransaction, @escaping @Sendable (Error?) -> Void) -> Void)? = nil,
