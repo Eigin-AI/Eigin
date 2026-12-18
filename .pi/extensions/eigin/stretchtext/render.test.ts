@@ -43,6 +43,14 @@ test("closed stretch renders the short form styled, no digit without one", () =>
 	assertEqual(out, "The fix: [clear the cache].");
 });
 
+test("closed emphasis keeps punctuation and styling inside Markdown delimiters", () => {
+	const digits = new Map([["**The results.**", 2]]);
+	const out = renderSegments(parse("{{**The results.**|The results are in.}}"), state(closed, digits));
+	assertEqual(out, "**[The results.]**²");
+	assertEqual(renderSegments(parse("{{See **this.**|See this.}}"), state(closed)), "[See **this.]**");
+	assertEqual(renderSegments(parse("{{ *Really?* |Really?}}"), state(closed)), " *[Really?]* ");
+});
+
 test("open stretch renders the long form with a collapse marker", () => {
 	const out = renderSegments(parse("{{short|long form here}}"), state(new Set(["short"])));
 	assertEqual(out, "long form here /«/");

@@ -68,7 +68,7 @@ function renderSegment(seg: Segment, state: RenderState): string {
 	const digit = state.digits?.get(seg.key);
 	const mark = digit === undefined ? "" : state.style.marker(superscript(digit));
 
-	if (!state.open.has(seg.key)) return wrapPreservingSpaces(seg.short, state.style.closed) + mark;
+	if (!state.open.has(seg.key)) return styleShortForm(seg.short, state.style.closed) + mark;
 
 	const body = renderSegments(seg.long, state);
 	return body + markerSeparator(body) + state.style.collapse("«") + mark;
@@ -82,9 +82,7 @@ function markerSeparator(body: string): string {
 	return /\s$/.test(body) ? "" : " ";
 }
 
-/** Apply `wrap` to the trimmed text, keeping surrounding whitespace outside. */
-function wrapPreservingSpaces(text: string, wrap: (t: string) => string): string {
-	const m = text.match(/^(\s*)(\S[\s\S]*\S|\S)(\s*)$/);
-	if (!m) return text;
-	return `${m[1]}${wrap(m[2])}${m[3]}`;
+/** Keep ANSI escapes inside emphasis delimiters so Markdown can pair them next to punctuation. */
+function styleShortForm(text: string, wrap: (t: string) => string): string {
+	return text.replace(/^(\s*\**)(.+?)(\**\s*)$/, (_, start, body, end) => start + wrap(body) + end);
 }
