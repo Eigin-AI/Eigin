@@ -211,7 +211,6 @@ extension ToolRegistry {
                 spaceID: spaceID,
                 currentChatID: chatID
             )
-        case var compact as WebSearchTool: compact.isSmallContext = true; return compact
         case var compact as WebFetchTool: compact.isSmallContext = true; return compact
         default: return tool
         }
@@ -225,7 +224,7 @@ extension ToolRegistry {
         .init(
             name: tool.name,
             keys: tool.capabilities.map(\.key),
-            permitted: policy.permissionLevel(for: tool.name) != .never,
+            permitted: policy.permissionLevel(capabilities: tool.capabilities) != .never,
             integration: integration
         )
     }
@@ -337,13 +336,9 @@ extension ToolRegistry {
         tools.removeAll { excludedFromBackground.contains($0.name) }
 
         // Filter to only .always permission tools
-        let alwaysTools = tools.filter { tool in
-            if let policy = permissionPolicy {
-                return policy.permissionLevel(for: tool.name) == .always
-            }
-            let caps = ToolRegistry.capabilities(for: tool.name)
-            return caps.contains { $0.defaultPermissionLevel == .always }
-        }
+        let policy = permissionPolicy ?? AgentPermissionPolicy.defaults
+        let alwaysTools = tools
+            .filter { policy.permissionLevel(capabilities: $0.capabilities) == .always }
 
         var result = alwaysTools
         if !preparationOnly {

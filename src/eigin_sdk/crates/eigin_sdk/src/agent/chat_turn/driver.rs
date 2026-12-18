@@ -22,7 +22,6 @@ impl ChatTurn {
     }
 
     async fn drive(self: &Arc<Self>) -> Result<Vec<TurnOutputEntry>, ChatTurnError> {
-        let mut tools = self.input.tools.clone();
         let mut initial_instruction = self.input.initial_instruction.clone();
         let mut continuation = None;
         self.begin_draft().await?;
@@ -36,9 +35,7 @@ impl ChatTurn {
                 round,
                 mut request,
                 local,
-            } = self
-                .open_round(&tools, &initial_instruction, continuation)
-                .await?;
+            } = self.open_round(&initial_instruction, continuation).await?;
             initial_instruction = None;
             continuation = None;
             let streamed = self.consume(&round, &mut request).await;
@@ -66,7 +63,8 @@ impl ChatTurn {
                         TurnAction::Continue => {}
                         _ => return Err(super::super::TurnError::InvalidPhase.into()),
                     }
-                    tools = self.wait(self.host.refresh_tools()).await?;
+                    let tool_registry = self.wait(self.host.refresh_tools()).await?;
+                    self.active_state()?.tool_registry = tool_registry;
                     self.begin_draft().await?;
                 }
                 (TurnAction::Recover { reason }, _) => {

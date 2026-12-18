@@ -1,3 +1,4 @@
+use super::chat_turn::ToolStatus;
 use super::{CheckpointOrigin, CheckpointProgress, RoundError, agent_build_checkpoint};
 use crate::conversation::ConversationMessage;
 use std::sync::Mutex;
@@ -16,6 +17,8 @@ pub enum TurnOutputOrigin {
 pub struct TurnOutputEntry {
     pub message: ConversationMessage,
     pub origin: TurnOutputOrigin,
+    /// Terminal status for a tool result, independent of model-facing content.
+    pub tool_status: Option<ToolStatus>,
 }
 
 #[derive(Default)]
@@ -42,7 +45,12 @@ impl OutputState {
         id
     }
 
-    fn append(&mut self, message: ConversationMessage, draft: bool) -> TurnOutputEntry {
+    fn append(
+        &mut self,
+        message: ConversationMessage,
+        draft: bool,
+        tool_status: Option<ToolStatus>,
+    ) -> TurnOutputEntry {
         let id = if draft {
             self.draft_index = Some(self.entries.len() as u64);
             self.draft.unwrap_or_else(|| self.allocate())
@@ -51,6 +59,7 @@ impl OutputState {
         };
         let entry = TurnOutputEntry {
             message,
+            tool_status,
             origin: TurnOutputOrigin::Recorded { id },
         };
         self.entries.push(entry.clone());
@@ -117,7 +126,7 @@ impl AgentTurnOutput {
             return Err(RoundError::InvalidPhase);
         }
         let has_prose = !state.partial.is_empty();
-        let entry = state.append(message, has_prose);
+        let entry = state.append(message, has_prose, None);
         state.retained = state.entries.len();
         state.executing = true;
         state.batch_recorded = true;
@@ -129,13 +138,7 @@ impl AgentTurnOutput {
         &self,
         message: ConversationMessage,
     ) -> Result<TurnOutputEntry, RoundError> {
-        if message.role != "tool" {
-            return Err(RoundError::InvalidPhase);
-        }
-        let mut state = self.state.lock().unwrap();
-        let entry = state.append(message, false);
-        state.retained = state.entries.len();
-        Ok(entry)
+        self.record_tool_result(message, None)
     }
 
     /// Records a completed inline exchange atomically without sealing prose.
@@ -143,19 +146,7 @@ impl AgentTurnOutput {
         &self,
         messages: Vec<ConversationMessage>,
     ) -> Result<Vec<TurnOutputEntry>, RoundError> {
-        let [assistant, tool] = messages.as_slice() else {
-            return Err(RoundError::InvalidPhase);
-        };
-        if assistant.role != "assistant" || tool.role != "tool" {
-            return Err(RoundError::InvalidPhase);
-        }
-        let mut state = self.state.lock().unwrap();
-        let entries = messages
-            .into_iter()
-            .map(|message| state.append(message, false))
-            .collect();
-        state.retained = state.entries.len();
-        Ok(entries)
+        self.record_inline_result(messages, None)
     }
 
     /// Seals interrupted prose once before a recovery draft begins.
@@ -172,7 +163,7 @@ impl AgentTurnOutput {
             content: Some(state.partial.clone()),
             ..Default::default()
         };
-        let entry = state.append(message, true);
+        let entry = state.append(message, true, None);
         state.retained = state.entries.len();
         Ok(Some(entry))
     }
@@ -187,7 +178,7 @@ impl AgentTurnOutput {
             if state.draft_index.is_some() {
                 return Err(RoundError::InvalidPhase);
             }
-            state.append(message, true);
+            state.append(message, true, None);
         }
         state.done = true;
         Ok(())
@@ -225,6 +216,10 @@ impl AgentTurnOutput {
         .into_iter()
         .enumerate()
         .map(|(index, entry)| TurnOutputEntry {
+            tool_status: match entry.origin {
+                CheckpointOrigin::Produced { index } => state.entries[index as usize].tool_status,
+                _ => None,
+            },
             message: entry.message,
             origin: match entry.origin {
                 CheckpointOrigin::Produced { index } => {
@@ -239,5 +234,41 @@ impl AgentTurnOutput {
             },
         })
         .collect()
+    }
+}
+
+impl AgentTurnOutput {
+    pub(crate) fn record_tool_result(
+        &self,
+        message: ConversationMessage,
+        status: Option<ToolStatus>,
+    ) -> Result<TurnOutputEntry, RoundError> {
+        if message.role != "tool" {
+            return Err(RoundError::InvalidPhase);
+        }
+        let mut state = self.state.lock().unwrap();
+        let entry = state.append(message, false, status);
+        state.retained = state.entries.len();
+        Ok(entry)
+    }
+
+    pub(crate) fn record_inline_result(
+        &self,
+        messages: Vec<ConversationMessage>,
+        status: Option<ToolStatus>,
+    ) -> Result<Vec<TurnOutputEntry>, RoundError> {
+        let Ok([assistant, tool]) = <[_; 2]>::try_from(messages) else {
+            return Err(RoundError::InvalidPhase);
+        };
+        if assistant.role != "assistant" || tool.role != "tool" {
+            return Err(RoundError::InvalidPhase);
+        }
+        let mut state = self.state.lock().unwrap();
+        let entries = vec![
+            state.append(assistant, false, None),
+            state.append(tool, false, status),
+        ];
+        state.retained = state.entries.len();
+        Ok(entries)
     }
 }

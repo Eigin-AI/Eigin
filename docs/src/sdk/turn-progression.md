@@ -12,44 +12,37 @@ let turn = Agent.ChatTurn(
 let output = try await turn.run()
 ```
 
-Supply initial messages, tools, and model in `input`; reuse the router across turns. Headless consumers can omit `presentation` and `observe`.
+Supply initial messages, model and an optional tool registry in `input`. Reuse the router across turns. Headless consumers can omit `presentation` and `observe`.
 
-## Host capabilities
+## Register tools
 
-Implement `Agent.TurnHost`:
+Pass `nil` for `input.tools` to disable tools. Otherwise register only the tools this caller can use:
 
-- `prepare`: page context and supply provider request capabilities.
-- `executeTool`: apply permissions and execute the tool.
-- `refreshTools`: update tool definitions and execution capabilities after a cloud batch.
-- `completionRequested`: report explicit app completion; defaults to false.
-- `classifyFailure`: classify request errors for recovery.
+```swift
+let search = try Agent.searchTool(baseURL: relayURL, apiKey: key, region: nil, compact: false)
+let capability = Agent.Capability(
+    key: "web_search", defaultPermission: .ask, userConfigurable: true, discovered: false
+)
+let registry = try Agent.Registry(tools: [
+    .init(binding: search, capabilities: [capability], interactive: false)
+], grants: grants)
+```
 
-The host owns paging, native execution, permissions, persistence, and app message identity. Request services receive synchronous `reported` callbacks for terminal diagnostics, including after cancellation.
+Use `.host(handle:definition:)` for your own tools. For MCP, reuse one `Agent.mcpSession` per server and register selected tools from `try await session.discover()` with `.mcp(tool:)`. Supply a token callback for authenticated servers. Enable `canRetry` only if you can refresh credentials and tolerate a repeated call after a lost reply.
 
-## Presentation
+## Implement `Agent.TurnHost`
 
-Implement optional `Agent.TurnPresentation` methods; all default to no-ops:
+- In `prepare(_:inline:)`, send `context.tools` and forward inline calls to `inline.execute(_:)`.
+- In `invokeHostTool(handle:call:)`, run the registered handle. Return `.completed` with the result and [screening](prompt-screening.md) details, or `.rejected` if it didn’t run.
+- In `refreshTools()`, return the next registry or `nil` to remove all tools. Call `invalidate()` on the old registry when permissions or tools change.
+- Use `classifyFailure` to tell the SDK which requests can recover.
 
-- `finishToolProse(hasProse:)`: finish prose before committing a cloud tool batch.
-- `beforeTool(_:)`: finish presentation handoff before execution.
-- `afterTool()`: restore feedback before admitting the result.
-- `drain()`: finish displayed output before completion or recovery.
+Use `Agent.Grants` with `.chat` for ordinary conversations. Without approval UI, set `canPrompt: false`. Otherwise return `.once`, `.forChat`, `.deny` or `nil` (no decision) from `prompt(_:)`. Persist approved keys in `saveGrant(_:)`. A denial lasts for this submission.
 
-`observe` receives ordered, awaited progress updates; keep speech and animation waits in presentation methods.
+## Show and save output
 
-## Output and cancellation
+Use `observe` for progress, `toolStatus(_:status:)` for live tool events and `OutputEntry.toolStatus` for saved results. Use `checkpoint()` to save progress, `stop()` to finish with a checkpoint or `cancel()` to interrupt pending work.
 
-- `checkpoint()`: read saveable output while the turn continues.
-- `stop()`: close output admission and return a checkpoint.
-- `cancel()`: interrupt pending work; caller task cancellation is forwarded automatically.
-- `propagateStreamCancellation`: choose whether stream cancellation throws or returns empty output.
+## Browser turns
 
-Keep output-to-app identity mapping scoped to the turn. The Apple wrapper handles callback-cancellation ordering; checkpoints retain accepted partial output.
-
-## Execution limits
-
-A turn allows 40 requests and one shared recovery attempt for empty replies or recoverable cloud interruptions. Local inline tools return results to the same native generation.
-
-Rust consumers use `agent::chat_turn::ChatTurn` directly. Lower-level `Agent.Round`, `Turn`, and `Output` remain available for custom orchestration.
-
-Completed tool results pass through [prompt screening](prompt-screening.md) before transcript admission.
+After `await initialize()`, pass a `TurnToolRegistry` and `ToolHost` to `experimentalTurn.runTurn({ provider, model, prompt, tools, host }, signal)`. Use an `AbortSignal` for cancellation. See [inference](inference.md) for credential and CORS limits.

@@ -8,35 +8,39 @@ private typealias Agent = EiginSDK.Experimental.Agent
 
 @Suite("Complete turn cancellation")
 struct ChatTurnCancellationTests {
-    @Test(arguments: ["prepare", "notify", "present", "execute", "refresh", "signals"], [false, true])
+    @Test(arguments: ["prepare", "notify", "present", "prompt", "saveGrant", "status", "execute", "refresh", "signals"], [false, true])
     func stopAndTaskCancellationReachSuspendedCapabilities(phase: String, cancelTask: Bool) async throws {
         let entered = Mutex(false)
         let cancelled = Mutex(false)
-        let wait: @Sendable () async -> Void = {
+        let suspendAt: @Sendable (String) async -> Void = { boundary in
+            guard phase == boundary else { return }
             entered.withLock { $0 = true }
             do { try await Task.sleep(for: .seconds(60)) }
             catch is CancellationError { cancelled.withLock { $0 = true } }
             catch { Issue.record("Unexpected wait error: \(error)") }
         }
-        let turn = makeTurn(input: turnInput(), router: .init(), services: .init(
+        var host = TurnHostFixture(
             prepare: { _, _ in
-                if phase == "prepare" { await wait() }
+                await suspendAt("prepare")
                 return turnRequest([.toolCall(call: turnCall("call")), .finished(reason: .toolCalls)])
-            }, notify: { _ in
-                if phase == "notify" { await wait() }
-            }, present: { _ in
-                if phase == "present" { await wait() }
-            }, execute: { call in
-                if phase == "execute" { await wait() }
+            }, notify: { _ in await suspendAt("notify") }, present: { _ in await suspendAt("present") }, execute: { call in
+                await suspendAt("execute")
                 return .init(toolCallId: call.id, content: "result", isError: false)
             }, refreshTools: {
-                if phase == "refresh" { await wait() }
+                await suspendAt("refresh")
                 return nil
             }, completionRequested: {
-                if phase == "signals" { await wait() }
+                await suspendAt("signals")
                 return false
             }, classifyFailure: { _ in .terminal }
-        ))
+        )
+        host.approval = { _ in
+            await suspendAt("prompt")
+            return .forChat
+        }
+        host.persist = { _ in await suspendAt("saveGrant") }
+        host.progress = { _, _ in await suspendAt("status") }
+        let turn = makeTurn(input: turnInput(permission: .ask), router: .init(), services: host)
         let task = Task { try await turn.run() }
         try await waitForTurn { entered.withLock { $0 } }
         let checkpoint: [Agent.OutputEntry]

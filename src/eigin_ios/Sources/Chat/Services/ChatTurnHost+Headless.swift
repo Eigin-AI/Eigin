@@ -20,13 +20,13 @@ extension ChatTurnHost {
             ?? ContextPagingSession()
         return await ChatTurnHost(
             request: .init(
-                messages: messages, tools: registry.definitions, agent: agent, provider: provider,
+                messages: messages, registry: registry, agent: agent, provider: provider,
                 model: initialModel, cacheKey: conversationID?.uuidString, sentAt: nil,
                 routing: route, conversationID: conversationID, initialInstruction: nil,
                 propagatesStreamCancellation: propagatesStreamCancellation
             ), environment: .init(
                 paging: paging, routing: Container.shared.modelRouter().inferenceContext(),
-                chatService: chatService, executor: registry,
+                chatService: chatService,
                 refreshCatalog: catalogRefresh(provider: provider)
             ), toolExecution: NativeToolExecution(permissionPolicy: permissionPolicy)
         )

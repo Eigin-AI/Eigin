@@ -1,4 +1,4 @@
-import CryptoKit
+import EiginSDK
 import Foundation
 
 /// Shared name derivation for MCP servers and their tools.
@@ -15,10 +15,7 @@ enum MCPNaming {
     /// lowercased, spaces become underscores, non-alphanumeric/underscore
     /// characters dropped.
     static func sanitize(_ name: String) -> String {
-        name
-            .lowercased()
-            .replacingOccurrences(of: " ", with: "_")
-            .filter { $0.isLetter || $0.isNumber || $0 == "_" }
+        EiginSDK.Experimental.Agent.remoteNamespace(name)
     }
 
     /// The skill ID a server projects to: `mcp__<sanitized_server_name>`.
@@ -28,16 +25,6 @@ enum MCPNaming {
 
     /// Namespaces tools within provider function-name limits, hashing shortened or escaped names.
     static func toolName(serverName: String, toolName: String) -> String {
-        let original = "mcp\(namespaceDelimiter)\(sanitize(serverName))\(namespaceDelimiter)\(toolName)"
-        let safe = sanitizedFunctionName(original)
-        guard safe.count > 64 || safe != original else { return safe }
-        let hash = SHA256.hash(data: Data(original.utf8)).prefix(8)
-            .map { String(format: "%02x", $0) }.joined()
-        let suffix = "_\(hash)"
-        return "\(safe.prefix(64 - suffix.count))\(suffix)"
-    }
-
-    private static func sanitizedFunctionName(_ name: String) -> String {
-        name.replacingOccurrences(of: "[^A-Za-z0-9_-]", with: "_", options: .regularExpression)
+        EiginSDK.Experimental.Agent.remoteToolName(namespace: serverName, tool: toolName)
     }
 }

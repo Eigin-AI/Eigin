@@ -1,7 +1,7 @@
 use access::StreamState;
 mod access;
 use super::{inference_diagnostics::InferenceDiagnostics, types::*};
-use buffer::SseBuffer;
+pub(crate) use buffer::SseBuffer;
 pub(crate) use http_failure::HttpFailurePolicy;
 pub(crate) use parser::{EventParser, ParsedEvents};
 mod buffer;

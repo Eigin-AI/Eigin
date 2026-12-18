@@ -761,5 +761,33 @@ extension EiginSDK {
 
         }
 
+        /// Tools prompt templates.
+        public enum Tools {
+            /// Renders `tools/approval_unavailable.jinja`.
+            public static func approvalUnavailable(tool_name: String) -> String {
+                EiginSDK.DefaultPrompts.render("tools/approval_unavailable.jinja", ["tool_name": tool_name])
+            }
+
+            /// Renders `tools/invalid_arguments.jinja`.
+            public static let invalidArguments = EiginSDK.DefaultPrompts.render("tools/invalid_arguments.jinja", [:])
+
+            /// Renders `tools/permission_blocked.jinja`.
+            public static func permissionBlocked(tool_name: String) -> String {
+                EiginSDK.DefaultPrompts.render("tools/permission_blocked.jinja", ["tool_name": tool_name])
+            }
+
+            /// Renders `tools/timed_out.jinja`.
+            public static let timedOut = EiginSDK.DefaultPrompts.render("tools/timed_out.jinja", [:])
+
+            /// Renders `tools/unavailable.jinja`.
+            public static let unavailable = EiginSDK.DefaultPrompts.render("tools/unavailable.jinja", [:])
+
+            /// Renders `tools/user_denied.jinja`.
+            public static func userDenied(tool_name: String) -> String {
+                EiginSDK.DefaultPrompts.render("tools/user_denied.jinja", ["tool_name": tool_name])
+            }
+
+        }
+
     }
 }

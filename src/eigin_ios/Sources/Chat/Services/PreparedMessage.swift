@@ -10,7 +10,12 @@ struct PreparedMessage: Sendable {
     init(_ message: ChatMessage) {
         source = message
         let encoder = JSONEncoder()
-        toolCallsData = message.toolCalls.flatMap { try? encoder.encode($0) }
+        // Assistant rows store calls; tool rows can store a local disposition instead.
+        if message.role == "tool", let disposition = message.toolResultDisposition {
+            toolCallsData = try? encoder.encode(disposition)
+        } else {
+            toolCallsData = message.toolCalls.flatMap { try? encoder.encode($0) }
+        }
         attachmentsData = message.attachments.flatMap { try? encoder.encode($0) }
         reasoningHistoryData = message.reasoningHistory.flatMap { try? encoder.encode($0) }
     }

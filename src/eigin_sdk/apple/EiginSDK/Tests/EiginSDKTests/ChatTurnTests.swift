@@ -12,6 +12,7 @@ struct ChatTurnTests {
         let turn = Agent.ChatTurn(input: turnInput(), router: .init(), host: HeadlessHost())
         let output = try await turn.run()
         #expect(output.map(\.message.role) == ["assistant", "tool", "assistant"])
+        #expect(output[1].message.content == "result")
         #expect(output.last?.message.content == "answer")
     }
 
@@ -19,7 +20,10 @@ struct ChatTurnTests {
         let contexts = Mutex([Agent.ChatContext]())
         let calls = Mutex([String]())
         let refreshes = Mutex(0)
-        let turn = makeTurn(input: turnInput(), router: .init(), services: .init(
+        let prompts = Mutex([String]())
+        let grants = Mutex([[String]]())
+        let statuses = Mutex([Agent.Status]())
+        var host = TurnHostFixture(
             prepare: { context, _ in
                 let first = contexts.withLock { contexts in
                     contexts.append(context)
@@ -33,10 +37,20 @@ struct ChatTurnTests {
                 return .init(toolCallId: call.id, content: "result", isError: false)
             }, refreshTools: {
                 refreshes.withLock { $0 += 1 }
-                return [.init(name: "refreshed", description: "", parametersJson: "{}")]
+                return turnRegistry(["refreshed"])
             }, classifyFailure: { _ in .terminal }
-        ))
+        )
+        host.approval = { call in
+            prompts.withLock { $0.append(call.id) }
+            return .forChat
+        }
+        host.persist = { keys in grants.withLock { $0.append(keys) } }
+        host.progress = { _, status in statuses.withLock { $0.append(status) } }
+        let turn = makeTurn(input: turnInput(permission: .ask), router: .init(), services: host)
         let output = try await turn.run()
+        #expect(prompts.withLock { $0 } == ["a"])
+        #expect(grants.withLock { $0 } == [["access:lookup"]])
+        #expect(statuses.withLock { $0 } == [.started, .succeeded, .started, .succeeded])
         #expect(output.map(\.message.role) == ["assistant", "tool", "tool", "assistant"])
         #expect(output.last?.message.content == "answer")
         #expect(calls.withLock { $0 } == ["a", "b"])
@@ -99,11 +113,12 @@ private struct HeadlessHost: Agent.TurnHost {
             : [.contentDelta(text: "answer"), .finished(reason: .stop)])
     }
 
-    func executeTool(_ call: Inference.ToolCall) async -> Agent.ToolExecution {
-        .completed(.init(result: .init(toolCallId: call.id, content: "result", isError: false)))
+    func invokeHostTool(handle: String, call: Inference.ToolCall) async -> Agent.ToolExecution {
+        #expect(handle == "native:lookup")
+        return .completed(.init(result: .init(toolCallId: call.id, content: "result", isError: false)))
     }
 
-    func refreshTools() async -> [Inference.ToolDefinition]? {
+    func refreshTools() async -> Agent.Registry? {
         nil
     }
 
@@ -112,8 +127,21 @@ private struct HeadlessHost: Agent.TurnHost {
     }
 }
 
-func turnInput() -> EiginSDK.Experimental.Agent.ChatInput {
-    .init(messages: [], tools: nil, model: "model", initialInstruction: nil,
+func turnRegistry(_ names: [String], permission: FixtureAgent.Permission = .always) -> FixtureAgent.Registry {
+    let tools = names.map { name in
+        Agent.Registration(
+            binding: .host(handle: "native:\(name)", definition: .init(name: name, description: "", parametersJson: "{}")),
+            capabilities: [.init(key: "access:\(name)", defaultPermission: permission, userConfigurable: true, discovered: false)],
+            interactive: false
+        )
+    }
+    do {
+        return try Agent.Registry(tools: tools, grants: .init(builtIn: [:], discovered: [:], chat: [], canPrompt: true, scope: .chat))
+    } catch { preconditionFailure("Invalid test registry: \(error)") }
+}
+
+func turnInput(permission: FixtureAgent.Permission = .always) -> EiginSDK.Experimental.Agent.ChatInput {
+    .init(messages: [], tools: turnRegistry(["lookup"], permission: permission), model: "model", initialInstruction: nil,
           allowInterruptionRecovery: true, propagateStreamCancellation: true)
 }
 

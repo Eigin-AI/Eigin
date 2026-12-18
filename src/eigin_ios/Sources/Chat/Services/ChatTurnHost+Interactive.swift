@@ -8,11 +8,10 @@ extension ChatTurnHost {
         shouldTerminate: (() -> Bool)? = nil,
         refreshTools: ToolRefresh? = nil,
         messages: [ChatMessage],
-        tools: [ToolDefinition]?,
         agent: Agent,
         provider: Provider,
         chatService: ChatService,
-        toolExecutor: ToolExecutor,
+        registry: ToolRegistry,
         cacheKey: String? = nil,
         model: String? = nil,
         sentAt: ContinuousClock.Instant? = nil,
@@ -38,7 +37,7 @@ extension ChatTurnHost {
         let host = ChatTurnHost(
             request: .init(
                 messages: messages,
-                tools: tools,
+                registry: registry,
                 agent: agent,
                 provider: provider,
                 model: initialModel,
@@ -53,7 +52,6 @@ extension ChatTurnHost {
                 paging: paging,
                 routing: context,
                 chatService: chatService,
-                executor: toolExecutor,
                 refreshCatalog: ChatTurnHost.catalogRefresh(provider: provider)
             ), toolExecution: presentation.toolExecution
         )
@@ -65,7 +63,7 @@ extension ChatTurnHost {
     private func runOperation(
         presenting presentation: ChatTurnPresentation, scope: ChatTurnPresentationScope
     ) async throws -> [ChatMessage] {
-        let operation = makeTurn(presentation: scope)
+        let operation = try makeTurn(presentation: scope)
         presentation.attach(operation, mapping: mapping)
         do {
             let entries = try await ModelProfile.$turn

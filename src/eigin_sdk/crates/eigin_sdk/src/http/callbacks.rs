@@ -62,6 +62,11 @@ impl HttpResponseHeadCallback {
         self.0.complete(Ok(head));
     }
 
+    /// Reports a typed request failure without encoding it as a platform error code.
+    pub fn fail_with_error(&self, error: HttpTransportError) {
+        self.0.complete(Err(error));
+    }
+
     /// Preserves a platform error category for host presentation and routing.
     pub fn fail_with_code(&self, reason: String, domain: String, code: i64) {
         self.0.complete(Err(HttpTransportError::Failed {

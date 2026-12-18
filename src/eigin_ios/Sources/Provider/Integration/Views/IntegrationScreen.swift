@@ -480,6 +480,7 @@ struct IntegrationScreen: View {
             integrationManager.clearSelections(referencing: integration.id, in: modelContext)
             modelContext.delete(integration)
         case .server(let server):
+            mcpServerManager.disconnect(serverID: server.id)
             for suffix in MCPServer.keychainSuffixes {
                 keychainService.delete(
                     key: keychainService.mcpKey(for: server.id, suffix: suffix)
@@ -580,10 +581,10 @@ struct IntegrationScreen: View {
                 if let config {
                     _ = try await mcpOAuthService.authorize(config: config, serverID: server.id)
                 } else {
-                    // Server is now open — clear tokens and reconnect.
                     mcpOAuthService.clearTokens(for: server.id)
-                    await mcpServerManager.disconnect(serverID: server.id)
                 }
+                mcpServerManager.disconnect(serverID: server.id)
+                server.authType = config == nil ? .none : .oauth
                 isReconnecting = false
             } catch MCPOAuthError.userCancelled {
                 isReconnecting = false

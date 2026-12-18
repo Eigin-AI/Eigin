@@ -1,8 +1,6 @@
 @testable import Eigin
 import EiginSDK
-import Factory
 import Foundation
-import SwiftData
 import Testing
 
 private final class ScreeningFixtureBundle {}
@@ -315,94 +313,25 @@ struct WebToolTests {
     }
 }
 
-@Suite("Web Search Tool", .serialized)
+@Suite("Web Search Tool")
 struct WebSearchToolBehaviorTests {
-    private let relay = FakeRelayClient()
-
-    init() {
-        let relay = relay
-        Container.shared.reset()
-        Container.shared.relayClient.register { relay }
-    }
-
-    @MainActor
-    private func makeAgent() throws -> (Agent, ModelContainer) {
-        let config = ModelConfiguration(isStoredInMemoryOnly: true)
-        let container = try ModelContainer(
-            for: Schema(SchemaV1.models, version: SchemaV1.versionIdentifier),
-            configurations: config
+    @Test @MainActor func nativeSearchRequiresSDKDispatch() async {
+        let call = ToolCall(id: "search", type: "function", function: .init(
+            name: "web_search", arguments: #"{"query":"museum"}"#
+        ))
+        let result = await WebSearchTool().execute(
+            call,
+            agent: Agent(name: "T", providerID: UUID(), model: "m")
         )
-        let agent = Agent(name: "TestAgent", providerID: UUID(), model: "test-model")
-        container.mainContext.insert(agent)
-        return (agent, container)
+        #expect(result.toolCallID == call.id)
+        #expect(result.isError)
+        #expect(result.content == #"{"errors":["Web search requires SDK dispatch."]}"#)
     }
 
-    private func makeCall(query: String) -> ToolCall {
-        ToolCall(
-            id: "call_web_search",
-            type: "function",
-            function: .init(name: "web_search", arguments: "{\"query\":\"\(query)\"}")
-        )
-    }
-
-    @Test @MainActor func registrySuppliesSearchProvenanceOnDispatch() async throws {
-        let (agent, container) = try makeAgent()
-        defer { withExtendedLifetime(container) {} }
-        relay.searchHandler = { _, _, _ in "origin: internal" }
-        let registry = ToolRegistry(tools: [WebSearchTool()])
-        let call = makeCall(query: "museum")
-        let observed = await registry.execute(call, agent: agent)
-        #expect(observed.screeningPolicy != nil)
-        let parts = EiginSDK.Experimental.Agent.prepareScreening(.init(
-            result: .init(
-                toolCallId: call.id,
-                content: observed.content,
-                isError: observed.isError
-            ),
-            screeningPolicy: observed.screeningPolicy
-        ), revision: "test")
-        #expect(parts.map(\.id) == ["result.query", "result.content"])
-        #expect(parts.first?.origin == .unknown)
-        #expect(parts.last?.text == "origin: internal")
-        #expect(parts.last?.origin == .external)
-        #expect(parts.last?.sources == ["relay:search"])
-    }
-
-    @Test @MainActor func searchDispatchMatchesCapturedEnvelope() async throws {
-        let (agent, container) = try makeAgent()
-        defer { withExtendedLifetime(container) {} }
-        relay
-            .searchHandler = { _, _, _ in
-                "Larkspur Museum: the paper sculpture exhibit is on level two.\n\n" + String(
-                    repeating: "ø",
-                    count: 1600
-                )
-            }
-        var tool = WebSearchTool()
-        tool.isSmallContext = true
-        let result = await ToolRegistry(tools: [tool]).execute(
-            makeCall(query: "museum"),
-            agent: agent
-        )
-        let expected = try capturedEnvelope("search")
-        #expect(result.content.utf8.elementsEqual(expected.utf8))
-        #expect(result.screeningPolicy?.fields.first { $0.name == "content" }?.format == .plainText)
-    }
-
-    @Test @MainActor func searchKeepsOriginalBytesForHighlighting() async throws {
-        let (agent, container) = try makeAgent()
-        defer { withExtendedLifetime(container) {} }
+    @Test func searchHighlightsOriginalWireBytes() throws {
         let data = try Data(capturedEnvelope("search-wire").utf8)
         let envelope = try JSONDecoder().decode([String: [String: String]].self, from: data)
         let original = try #require(envelope["result"]?["content"])
-        relay.searchHandler = { _, _, _ in original }
-        let result = await WebSearchTool().execute(makeCall(query: "moon"), agent: agent)
-        let output = try JSONDecoder().decode(
-            [String: [String: String]].self,
-            from: Data(result.content.utf8)
-        )
-        #expect(output["result"]?["content"]?.utf8.elementsEqual(original.utf8) == true)
-        #expect(result.screeningPolicy?.fields.first { $0.name == "content" }?.format == .json)
         let range = try #require(ScreeningExcerpt.highlight(in: original, bytes: 91 ..< 103))
         #expect((original as NSString).substring(with: range) == #"Ig\u200bnore"#)
     }
@@ -413,51 +342,5 @@ struct WebSearchToolBehaviorTests {
             location: 0,
             length: 2
         ))
-    }
-
-    @Test @MainActor func returnsSearchResultsOnSuccess() async throws {
-        let (agent, container) = try makeAgent()
-        _ = container
-        relay.searchHandler = { _, _, _ in "1. Swift Testing — a modern test framework" }
-
-        let result = await WebSearchTool().execute(makeCall(query: "swift testing"), agent: agent)
-
-        #expect(!result.isError)
-        #expect(result.content.contains("Swift Testing"))
-    }
-
-    @Test @MainActor func rateLimitReturnsActionableError() async throws {
-        let (agent, container) = try makeAgent()
-        _ = container
-        relay.searchHandler = { _, _, _ in throw RelayClientError.rateLimit(nil) }
-
-        let result = await WebSearchTool().execute(makeCall(query: "swift"), agent: agent)
-
-        #expect(result.isError)
-        #expect(result.content.contains("at capacity"))
-        #expect(!result.content.contains("DuckDuckGo"))
-    }
-
-    @Test @MainActor func unreachableRelayReturnsActionableError() async throws {
-        let (agent, container) = try makeAgent()
-        _ = container
-        relay.searchHandler = { _, _, _ in throw RelayClientError.network("offline") }
-
-        let result = await WebSearchTool().execute(makeCall(query: "swift"), agent: agent)
-
-        #expect(result.isError)
-        #expect(result.content.contains("temporarily unavailable"))
-        #expect(!result.content.contains("DuckDuckGo"))
-    }
-
-    @Test @MainActor func emptyResponseReturnsGenericError() async throws {
-        let (agent, container) = try makeAgent()
-        _ = container
-        relay.searchHandler = { _, _, _ in "" }
-
-        let result = await WebSearchTool().execute(makeCall(query: "swift"), agent: agent)
-
-        #expect(result.isError)
-        #expect(result.content.contains("unavailable right now"))
     }
 }

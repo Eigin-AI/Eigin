@@ -64,7 +64,7 @@ struct TurnPreparationTests {
             var input = turnInput()
             input.model = model
             input.messages = prepared.map(\.message)
-            input.tools = names.map { .init(name: $0, description: "", parametersJson: "{}") }
+            input.tools = turnRegistry(names)
             let turn = makeTurn(input: input, router: .withCatalog(), services: .init(prepare: { context, _ in
                 let messages = Agent.requestMessages(context)
                 typealias Context = EiginSDK.Experimental.Context
@@ -82,7 +82,7 @@ struct TurnPreparationTests {
                 }
                 if first, !small { return replacingRequest(model: model, tool: names[0]) }
                 return turnRequest(first ? [.toolCall(call: .init(id: "a", kind: "function", name: names[0], arguments: "{}")), .finished(reason: .toolCalls)] : [.contentDelta(text: "done"), .finished(reason: .stop)])
-            }, notify: { _ in }, execute: { call in .init(toolCallId: call.id, content: "ok", isError: false) }, refreshTools: { [.init(name: "refreshed", description: "", parametersJson: "{}")] }, classifyFailure: { _ in .terminal }))
+            }, notify: { _ in }, execute: { call in .init(toolCallId: call.id, content: "ok", isError: false) }, refreshTools: { turnRegistry(["refreshed"]) }, classifyFailure: { _ in .terminal }))
             #expect(try await turn.run().last?.message.content == "done")
             #expect(await host.reads == 2)
         }

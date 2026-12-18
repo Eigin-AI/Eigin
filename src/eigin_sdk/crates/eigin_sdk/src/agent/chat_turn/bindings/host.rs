@@ -17,9 +17,24 @@ pub trait TurnHost: Send + Sync {
         work: TurnPresentation,
         completion: Arc<TurnNotifyCallback>,
     );
-    fn execute(
+    fn prompt(
         &self,
         operation_id: u64,
+        call: InferenceToolCall,
+        completion: Arc<TurnGrantCallback>,
+    );
+    fn save_grant(&self, operation_id: u64, keys: Vec<String>, completion: Arc<TurnNotifyCallback>);
+    fn tool_status(
+        &self,
+        operation_id: u64,
+        call: InferenceToolCall,
+        status: ToolStatus,
+        completion: Arc<TurnNotifyCallback>,
+    );
+    fn invoke_host_tool(
+        &self,
+        operation_id: u64,
+        handle: String,
         call: InferenceToolCall,
         completion: Arc<TurnToolCallback>,
     );
@@ -90,6 +105,13 @@ impl Host {
         completion.wait().await
     }
 
+    async fn acknowledge(&self, send: impl FnOnce(u64, Arc<TurnNotifyCallback>)) {
+        let callback = Arc::new(TurnNotifyCallback::default());
+        let _ = self
+            .call(callback.0.clone(), false, |id| send(id, callback))
+            .await;
+    }
+
     pub fn close(&self) {
         let calls = {
             let mut calls = self.calls.lock().unwrap();
@@ -137,35 +159,41 @@ impl ChatTurnHost for Host {
         .boxed()
     }
     fn notify(&self, event: ChatTurnEvent) -> BoxFuture<'_, ()> {
-        async move {
-            let callback = Arc::new(TurnNotifyCallback::default());
-            let _ = self
-                .call(callback.0.clone(), false, |id| {
-                    self.host.notify(id, event, callback)
-                })
-                .await;
-        }
-        .boxed()
+        self.acknowledge(move |id, callback| self.host.notify(id, event, callback))
+            .boxed()
     }
     fn present(&self, work: TurnPresentation) -> BoxFuture<'_, ()> {
+        self.acknowledge(move |id, callback| self.host.present(id, work, callback))
+            .boxed()
+    }
+    fn prompt(&self, call: InferenceToolCall) -> BoxFuture<'_, Option<CallGrant>> {
         async move {
-            let callback = Arc::new(TurnNotifyCallback::default());
-            let _ = self
-                .call(callback.0.clone(), false, |id| {
-                    self.host.present(id, work, callback)
-                })
-                .await;
+            let callback = Arc::new(TurnGrantCallback::default());
+            self.call(callback.0.clone(), false, |id| {
+                self.host.prompt(id, call, callback)
+            })
+            .await
+            .unwrap_or(None)
         }
         .boxed()
     }
-    fn execute(
+    fn save_grant(&self, keys: Vec<String>) -> BoxFuture<'_, ()> {
+        self.acknowledge(move |id, callback| self.host.save_grant(id, keys, callback))
+            .boxed()
+    }
+    fn tool_status(&self, call: InferenceToolCall, status: ToolStatus) -> BoxFuture<'_, ()> {
+        self.acknowledge(move |id, callback| self.host.tool_status(id, call, status, callback))
+            .boxed()
+    }
+    fn invoke_host_tool(
         &self,
+        handle: String,
         call: InferenceToolCall,
         completion: ToolCompletion,
     ) -> BoxFuture<'_, ToolExecution> {
-        self.dispatch_tool(call, completion).boxed()
+        self.dispatch_tool(handle, call, completion).boxed()
     }
-    fn refresh_tools(&self) -> BoxFuture<'_, Option<Vec<InferenceToolDefinition>>> {
+    fn refresh_tools(&self) -> BoxFuture<'_, Option<Arc<TurnToolRegistry>>> {
         async move {
             let callback = Arc::new(TurnToolsCallback::default());
             self.call(callback.0.clone(), false, |id| {
@@ -199,6 +227,7 @@ impl ChatTurnHost for Host {
 impl Host {
     async fn dispatch_tool(
         &self,
+        handle: String,
         call: InferenceToolCall,
         completion: ToolCompletion,
     ) -> ToolExecution {
@@ -212,7 +241,7 @@ impl Host {
             is_error: true,
         };
         self.call(callback.response.clone(), true, |id| {
-            self.host.execute(id, call, callback)
+            self.host.invoke_host_tool(id, handle, call, callback)
         })
         .await
         .unwrap_or_else(|_| ToolExecution::rejected(cancelled))

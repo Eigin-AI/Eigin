@@ -48,7 +48,7 @@ extension SkillSession {
             }
             tools += type.makeTools(capability, integration, toolContext).map { ToolHandle(
                 tool: $0,
-                integration: capability
+                integration: capability, providerID: integration.id
             ) }
         }
         guard errors.isEmpty else { throw Unavailable(message: errors.joined(separator: "; ")) }
@@ -80,11 +80,11 @@ extension SkillSession {
         guard let projected = MCPServerSkill.skill(forID: skillID, servers: servers) else {
             throw Unavailable(message: "Unknown skill '\(skillID)'")
         }
-        return await (
+        return (
             projected,
             isSmallContext ? [] : manager.toolProxies(serverID: server.id).map { ToolHandle(
                 tool: $0,
-                integration: nil
+                integration: nil, providerID: server.id
             ) }
         )
     }

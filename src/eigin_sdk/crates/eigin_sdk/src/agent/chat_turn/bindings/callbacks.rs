@@ -80,12 +80,22 @@ impl TurnToolCallback {
     }
 }
 
-/// Supplies the next round's tool definitions, preserving absent versus empty tools.
+/// Completes a permission prompt. None means the UI closed without a decision.
 #[derive(Default, uniffi::Object)]
-pub struct TurnToolsCallback(pub(super) Arc<Completion<Option<Vec<InferenceToolDefinition>>>>);
+pub struct TurnGrantCallback(pub(super) Arc<Completion<Option<CallGrant>>>);
+#[uniffi::export]
+impl TurnGrantCallback {
+    pub fn succeed(&self, grant: Option<CallGrant>) -> bool {
+        self.0.complete(Ok(grant))
+    }
+}
+
+/// Supplies the next round's executable registry.
+#[derive(Default, uniffi::Object)]
+pub struct TurnToolsCallback(pub(super) Arc<Completion<Option<Arc<TurnToolRegistry>>>>);
 #[uniffi::export]
 impl TurnToolsCallback {
-    pub fn succeed(&self, tools: Option<Vec<InferenceToolDefinition>>) -> bool {
+    pub fn succeed(&self, tools: Option<Arc<TurnToolRegistry>>) -> bool {
         self.0.complete(Ok(tools))
     }
 }

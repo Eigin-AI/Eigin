@@ -83,6 +83,15 @@ enum InferenceSDKConversion {
         )
     }
 
+    static func definition(_ tool: EiginSDK.Experimental.Inference
+        .ToolDefinition) throws -> ToolDefinition
+    {
+        try .init(
+            name: tool.name, description: tool.description,
+            parameters: JSONDecoder().decode(JSONSchema.self, from: Data(tool.parametersJson.utf8))
+        )
+    }
+
     static func origin(_ origin: ReasoningOrigin) -> EiginSDK.Experimental.Inference
         .ReasoningOrigin
     {

@@ -13,6 +13,8 @@ Use enough explanation to make the reasoning easy to follow. Short paragraphs, d
 
 Use the structure that best explains the work. The outline below is a starting point; combine, rename, or omit sections when that improves clarity. Scale the depth to the task. A small change may need only a few paragraphs and checks. Larger proposals need more concrete design and an ordered path to implementation.
 
+Choose visuals that answer a review question. Use plain Mermaid or Graphviz to clarify a flow or race. Pair each diagram with a short explanation of what to notice. Use compact tables for comparisons and pseudocode for decision order. Skip decorative cards, custom themes and diagrams that repeat the prose. Keep small plans short.
+
 Start with `# Plan: <title>`. Cover these qualities where relevant:
 
 - **The problem:** what needs to improve, for whom, and why. Explain constraints, scope boundaries, and what success means. Add a short summary first if the proposal is long.

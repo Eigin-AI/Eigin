@@ -28,27 +28,12 @@ struct ToolScreeningTests {
         #expect(parts(result).map(\.origin) == [.system])
     }
 
-    @Test @MainActor func syntheticDenialDoesNotInheritToolErrorOrigin() async {
-        let execution = NativeToolExecution(permissionPolicy: DenyPolicy())
-        let result = await execution.execute(
-            call, agent: agent, executor: ToolRegistry(tools: [ErrorTool(defaultOrigin: .system)])
-        )
-        #expect(result.isError)
-        #expect(result.screeningPolicy == nil)
-        #expect(result.errorOrigin == nil)
-        #expect(parts(result).map(\.origin) == [.unknown])
-    }
-
-    @Test @MainActor func unknownToolPreservesRejectedBytes() async {
-        let outcome = await ToolRegistry(tools: []).dispatch(call, agent: agent)
-        expectRejection(outcome, content: ToolHelpers.output(errors: ["Unknown tool: error_tool"]))
-    }
-
     @Test @MainActor func cancelledKnowledgeCoordinationPreservesRejectedBytes() async {
-        let registry = ToolRegistry(tools: [ErrorTool()], coordinatesKnowledge: true)
+        let tool = ErrorTool()
+        let registry = ToolRegistry(tools: [tool], coordinatesKnowledge: true)
         let outcome = await Task { @MainActor in
             withUnsafeCurrentTask { $0?.cancel() }
-            return await registry.dispatch(call, agent: agent)
+            return await registry.invoke(tool, call: call, agent: agent)
         }.value
         expectRejection(outcome, content: CancellationError().localizedDescription)
     }
@@ -89,12 +74,6 @@ struct ToolScreeningTests {
             ),
             screeningPolicy: result.screeningPolicy
         ), revision: "error-test")
-    }
-}
-
-private struct DenyPolicy: ToolPermissionPolicy {
-    func permissionLevel(for _: String) -> ToolPermissionLevel {
-        .never
     }
 }
 

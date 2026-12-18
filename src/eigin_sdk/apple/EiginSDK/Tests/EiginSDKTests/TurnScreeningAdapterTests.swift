@@ -13,7 +13,7 @@ import Testing
     }
     let adapter = TurnHostAdapter(host: host, presentation: nil, observe: { _ in }, lifecycle: .init(), scheduleTool: { $0() }, beforeToolExecution: {})
     let callback = PolicyCallback(noHandle: .init())
-    adapter.execute(operationId: 1, call: turnCall("observed"), completion: callback)
+    adapter.invokeHostTool(operationId: 1, handle: "native", call: turnCall("observed"), completion: callback)
     try await waitForTurn { callback.completed.withLock { $0 } }
 }
 
@@ -27,7 +27,7 @@ import Testing
     }
     let adapter = TurnHostAdapter(host: host, presentation: nil, observe: { _ in }, lifecycle: .init(), scheduleTool: { $0() }, beforeToolExecution: {})
     let callback = RejectionCallback(noHandle: .init())
-    adapter.execute(operationId: 1, call: turnCall("rejected"), completion: callback)
+    adapter.invokeHostTool(operationId: 1, handle: "native", call: turnCall("rejected"), completion: callback)
     try await waitForTurn { callback.completed.withLock { $0 } }
 }
 

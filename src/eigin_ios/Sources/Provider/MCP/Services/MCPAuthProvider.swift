@@ -1,41 +1,28 @@
 import Foundation
-import os
 
-/// Provides authentication tokens for MCP server requests.
+/// Supplies host credentials for an MCP handshake, including reconnects.
 protocol MCPAuthProvider: Sendable {
-    /// Returns the current token to inject as a Bearer header, or nil for no auth.
-    /// Refreshes automatically if the stored token is expired.
-    func currentToken() async throws -> String?
+    var bearerToken: (@Sendable () async throws -> String)? { get }
 }
 
-/// No authentication — for MCP servers that require no credentials.
+/// Servers without credentials cannot retry with a fresh token.
 struct NoAuthProvider: MCPAuthProvider {
-    func currentToken() async throws -> String? {
-        nil
-    }
+    let bearerToken: (@Sendable () async throws -> String)? = nil
 }
 
-/// OAuth 2.1 authentication — delegates token management to ``MCPOAuthService``.
+/// Keeps Keychain lookup and refresh scoped to the configured server.
 struct OAuthAuthProvider: MCPAuthProvider {
-    private let oauthService: any MCPOAuthService
-    private let serverID: UUID
+    let oauthService: any MCPOAuthService
+    let serverID: UUID
 
-    init(oauthService: any MCPOAuthService, serverID: UUID) {
-        self.oauthService = oauthService
-        self.serverID = serverID
+    var bearerToken: (@Sendable () async throws -> String)? {
+        { try await currentToken() }
     }
 
-    func currentToken() async throws -> String? {
-        try await oauthService.validToken(for: serverID)
-    }
-}
-
-/// Thread-safe cache for the current access token, readable from synchronous contexts.
-final class TokenCache: Sendable {
-    private let lock = OSAllocatedUnfairLock(initialState: String?.none)
-
-    var current: String? {
-        get { lock.withLock { $0 } }
-        set { lock.withLock { $0 = newValue } }
+    private func currentToken() async throws -> String {
+        guard let token = try await oauthService.validToken(for: serverID), !token.isEmpty else {
+            throw MCPServerConnection.ConnectionError.authExpired
+        }
+        return token
     }
 }

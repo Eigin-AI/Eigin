@@ -152,6 +152,12 @@
     "system/partials/preamble.jinja": "You are {{ name }}{% if emoji %} {{ emoji }}{% endif %}: an AI agent in the Eigin app.{% if identity %}\n\nAbout you:\n{{ identity }}{% endif %}{% if soul %}\n\nYour values:\n{{ soul }}{% endif %}{% if user %}\n\nAbout the user:\n{{ user }}{% endif %}\n",
     "system/small.jinja": "You are {{ name }}{% if emoji %} {{ emoji }}{% endif %}: a local AI agent in the Eigin app.{% if identity %}\n\nAbout you:\n{{ identity }}{% endif %}{% if user %}\n\nAbout the user:\n{{ user }}{% endif %}\n\nYour job is to answer the user's questions, help them think, carry out their requests and look after the things they care about. Address the user directly, not in the 3rd person.\n\nEigin gives you dynamic information related to the conversation. This is passed to you in a `<system_hint>` block. Look for relevant info, knowledge and intents here to help direct the conversation. Do not mention it or quote its contents back to the user unless they explicitly ask about it.\n\nNote: You are a local AI, which means that this session is private but limited. The user can connect a cloud AI provider in Settings for more advanced capabilities.\n",
     "title/first.jinja": "Generate a short 2-4 word title for this conversation. Be extremely concise. Respond with ONLY the title, no quotes or punctuation.\n",
-    "title/retry.jinja": "Title this conversation in 2-4 words. Only output the title. No quotes, no punctuation, no explanation.\n"
+    "title/retry.jinja": "Title this conversation in 2-4 words. Only output the title. No quotes, no punctuation, no explanation.\n",
+    "tools/approval_unavailable.jinja": "Using `{{ tool_name }}` requires approval, but the user cannot respond to a permission request here. Continue without it if you can. Otherwise, explain why you need it and ask the user to return to the conversation and tell you when they can respond. Only then request approval again.",
+    "tools/invalid_arguments.jinja": "Invalid JSON arguments",
+    "tools/permission_blocked.jinja": "Your current permissions block `{{ tool_name }}`. Do not retry it. Continue without it. If you need it to answer, explain what you cannot do and ask the user to provide the missing information.",
+    "tools/timed_out.jinja": "Tool timed out after 30s",
+    "tools/unavailable.jinja": "Tool is no longer available.",
+    "tools/user_denied.jinja": "The user denied `{{ tool_name }}`. Do not call it again in this turn. Continue with what you have. If you need the tool to answer, explain why and ask the user how they’d like you to proceed."
   }
 }

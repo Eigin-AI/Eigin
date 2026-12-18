@@ -143,7 +143,7 @@ struct SkillSessionRefreshTests {
         #expect(vm.chatError == nil)
         #expect(vm.window.messages
             .contains {
-                $0.toolCallID == rejected.id && $0.content?.contains("Unknown tool") == true
+                $0.toolCallID == rejected.id && $0.content?.contains("no longer available") == true
             })
     }
 

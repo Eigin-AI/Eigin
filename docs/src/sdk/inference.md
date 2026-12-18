@@ -1,6 +1,6 @@
 # Inference
 
-The SDK supports OpenAI-compatible endpoints, OpenAI Responses, native Anthropic Messages, Eigin Relay, and host-provided local models. Your app stores conversations and executes tools. Choose a model directly or use [SDK model routing](model-routing.md).
+The SDK supports OpenAI-compatible endpoints, OpenAI Responses, native Anthropic Messages, Eigin Relay, and host-provided local models. Your app stores conversations. A provider stream handles one request. Use [ChatTurn](turn-progression.md) for SDK authorization, dispatch and follow-up requests. Choose a model directly or use [SDK model routing](model-routing.md).
 
 ## Use a provider
 
@@ -53,7 +53,7 @@ The example's `runtime` converts the SDK input and produces normalized events. R
 - Deliver ordered events, including `finished`, then return `nil` at end-of-stream. Throw typed `LocalUnavailable` or `LocalRuntime` failures when execution fails.
 - Make cancellation stop native generation and pending host work. Swift task cancellation and stream disposal forward to the SDK operation.
 - Serialize access when the native runtime supports only one generation at a time.
-- For runtimes with internal tool rounds, pass `executeTool` to `provider.stream`. The preparation closure receives a request-scoped `tools` handle; call `tools.execute(call:)` from the runtime's tool bridge. The supplied closure owns permissions, tool execution, and exchange recording. Native internal rounds remain runtime-owned.
+- For runtimes with internal tool rounds, pass `executeTool` to `provider.stream`. The preparation closure receives a request-scoped `tools` handle; call `tools.execute(call:)` from the runtime's tool bridge. For a standalone stream, your closure owns authorization, execution and exchange recording. Inside `ChatTurn`, forward calls to the `inline` handle from `prepare(_:inline:)`. The native runtime still controls its internal rounds.
 
 Rust consumers construct `LocalInferenceProvider` with a `LocalInferenceExecutor`, then create a stream, await `open`, consume `next`, and call `cancel`. Executor callbacks start preparation, deliver one event per read, and close a request by ID. Each stream permits one pending operation; use a fresh `LocalToolSession` per request when supplying inline tools.
 

@@ -10,6 +10,9 @@ use std::{
 
 pub(super) struct State {
     pub(super) output: AgentTurnOutput,
+    pub(super) tool_registry: Option<Arc<TurnToolRegistry>>,
+    pub(super) denied: std::collections::HashSet<String>,
+    pub(super) granted: std::collections::HashSet<String>,
     pub(super) round: Option<Arc<AgentRound>>,
     pub(super) request: Option<Arc<RequestCancellation>>,
     pub(super) model: String,
@@ -20,6 +23,7 @@ pub(super) struct State {
 
 /// One operation owns all round/output state; stop and snapshots never await host callbacks.
 pub struct ChatTurn {
+    pub(super) approvals: tools::ApprovalQueue,
     pub(super) input: ChatTurnInput,
     pub(super) router: Arc<ModelRouter>,
     pub(super) host: Arc<dyn ChatTurnHost>,
@@ -49,7 +53,11 @@ impl ChatTurn {
     ) -> Arc<Self> {
         let (sender, receiver) = oneshot::channel();
         Arc::new(Self {
+            approvals: Default::default(),
             state: Mutex::new(State {
+                tool_registry: input.tools.clone(),
+                denied: Default::default(),
+                granted: Default::default(),
                 output: AgentTurnOutput::new(),
                 round: None,
                 request: None,

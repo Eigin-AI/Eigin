@@ -41,7 +41,28 @@ impl TurnHost for Host {
             completion.succeed();
         }
     }
-    fn execute(&self, _: u64, _: InferenceToolCall, completion: Arc<TurnToolCallback>) {
+    fn prompt(&self, _: u64, _: InferenceToolCall, _: Arc<TurnGrantCallback>) {
+        panic!("unexpected prompt")
+    }
+    fn save_grant(&self, _: u64, _: Vec<String>, _: Arc<TurnNotifyCallback>) {
+        panic!("unexpected grant")
+    }
+    fn tool_status(
+        &self,
+        _: u64,
+        _: InferenceToolCall,
+        _: ToolStatus,
+        callback: Arc<TurnNotifyCallback>,
+    ) {
+        callback.succeed();
+    }
+    fn invoke_host_tool(
+        &self,
+        _: u64,
+        _: String,
+        _: InferenceToolCall,
+        completion: Arc<TurnToolCallback>,
+    ) {
         assert!(
             self.0
                 .executing
@@ -118,7 +139,7 @@ impl RequestHost for Host {
 fn input() -> ChatTurnInput {
     ChatTurnInput {
         messages: vec![],
-        tools: None,
+        tools: Some(crate::agent::chat_turn::test_registry(&["search"])),
         model: "model".into(),
         initial_instruction: None,
         allow_interruption_recovery: true,

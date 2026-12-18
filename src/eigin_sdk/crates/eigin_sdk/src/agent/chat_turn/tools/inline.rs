@@ -1,6 +1,7 @@
-use super::operation::State;
-use super::*;
+use super::dispatch;
 use crate::agent::AgentRound;
+use crate::agent::chat_turn::operation::State;
+use crate::agent::chat_turn::*;
 use crate::{
     agent::RoundToolResult,
     inference::{InferenceToolCall, local::LocalToolResult},
@@ -13,9 +14,9 @@ use std::sync::{
 
 /// Executes inline tools against their original round and returns results to the same generation.
 pub struct InlineTurnTools {
-    pub(super) turn: Weak<ChatTurn>,
-    pub(super) round: Arc<AgentRound>,
-    pub(super) closed: AtomicBool,
+    pub(in crate::agent::chat_turn) turn: Weak<ChatTurn>,
+    pub(in crate::agent::chat_turn) round: Arc<AgentRound>,
+    pub(in crate::agent::chat_turn) closed: AtomicBool,
 }
 
 impl InlineTurnTools {
@@ -32,13 +33,17 @@ impl InlineTurnTools {
         if !self.accepts(&turn.state.lock().unwrap()) {
             return rejected();
         }
-        let result = turn.execute_result(call.clone()).await;
-        let entries = {
+        let reply = turn
+            .execute_tool(&call, dispatch::ToolExecutionMode::Inline(self))
+            .await;
+        let (entries, result) = {
             let state = turn.state.lock().unwrap();
             if !self.accepts(&state) {
-                return result;
+                return reply.into_result(&call);
             }
-            self.round
+            let (result, status) = reply.for_history(&state, &call);
+            let entries = self
+                .round
                 .record_inline_exchange(
                     call,
                     RoundToolResult {
@@ -46,7 +51,8 @@ impl InlineTurnTools {
                         content: result.content.clone(),
                     },
                 )
-                .and_then(|messages| state.output.record_inline_exchange(messages))
+                .and_then(|messages| state.output.record_inline_result(messages, Some(status)));
+            (entries, result)
         };
         if let Ok(entries) = entries {
             let _ = turn.notify(ChatTurnEvent::Output { entries }).await;
@@ -54,13 +60,13 @@ impl InlineTurnTools {
         result
     }
 
-    pub(super) fn close(&self) {
+    pub(in crate::agent::chat_turn) fn close(&self) {
         let turn = self.turn.upgrade();
         let _state = turn.as_ref().map(|turn| turn.state.lock().unwrap());
         self.closed.store(true, Ordering::Release);
     }
 
-    fn accepts(&self, state: &State) -> bool {
+    pub(in crate::agent::chat_turn) fn accepts(&self, state: &State) -> bool {
         !self.closed.load(Ordering::Acquire)
             && !state.stopped
             && !state.cancelled

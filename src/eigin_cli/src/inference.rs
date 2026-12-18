@@ -1,6 +1,7 @@
 //! One-off inference commands using the SDK's default HTTP transport.
 
 mod connection;
+pub(crate) mod turn;
 use clap::{Subcommand, ValueEnum};
 use connection::Connection;
 use eigin_sdk::inference::*;

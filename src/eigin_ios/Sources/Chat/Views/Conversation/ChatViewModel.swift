@@ -411,13 +411,7 @@ final class ChatViewModel {
             guard canContinueTurn(turnID) else { return }
             do {
                 initiativeCompleted = try await runPreparedTurn(
-                    turn, turnID: turnID, agent: agent, route: route, policy: policy,
-                    scope: TurnToolScope(
-                        chatID: chatID,
-                        spaceID: spaceID,
-                        userMessageID: initiatingUserMessageID
-                    ),
-                    interactions: interactions, sentAt: sentAt,
+                    turn, turnID: turnID, agent: agent, route: route, sentAt: sentAt,
                     continuationInstruction: continuationInstruction
                 )
             } catch { failTurn(turnID, with: error) }
@@ -430,22 +424,15 @@ final class ChatViewModel {
 
     private func runPreparedTurn(
         _ turn: MessagePipeline.TurnInputs, turnID: UUID, agent: Agent, route: TurnRoute,
-        policy: AgentPermissionPolicy, scope: TurnToolScope, interactions: TurnInteractions,
         sentAt: ContinuousClock.Instant, continuationInstruction: String?
     ) async throws -> Bool {
         let produced = try await ChatTurnHost.run(
             presenting: turnPresentation,
-            refreshTools: toolRefresh(
-                turn: turn,
-                agent: agent,
-                policy: policy,
-                scope: scope,
-                interactions: interactions
-            ),
-            messages: turn.apiMessages, tools: turn.registry.definitions,
+            refreshTools: turn.refreshTools,
+            messages: turn.apiMessages,
             agent: agent, provider: route.provider, chatService: Container.shared.chatService(),
-            toolExecutor: turn.registry, cacheKey: scope.chatID.uuidString, model: route.model,
-            sentAt: sentAt, routing: route.routing, conversationID: scope.chatID,
+            registry: turn.registry, cacheKey: chatID.uuidString, model: route.model,
+            sentAt: sentAt, routing: route.routing, conversationID: chatID,
             continuationInstruction: continuationInstruction
         )
         guard let completed = try await commitTurnOutput(produced, turnID: turnID)
@@ -524,44 +511,6 @@ final class ChatViewModel {
         let persisted = try modelContext.fetch(descriptor)
         return persisted.isEmpty ? window.messages : try await ChatHistorySnapshot
             .messages(from: persisted) + [userMessage].compactMap(\.self)
-    }
-
-    private struct TurnToolScope {
-        let chatID: UUID
-        let spaceID: UUID?
-        let userMessageID: String?
-    }
-
-    private func toolRefresh(
-        turn: MessagePipeline.TurnInputs,
-        agent: Agent,
-        policy: AgentPermissionPolicy,
-        scope: TurnToolScope,
-        interactions: TurnInteractions
-    ) -> ChatTurnHost.ToolRefresh {
-        let registry = turn.registry
-        return { [weak self] in
-            guard let self else { return (tools: registry.definitions, executor: registry) }
-            await turn.skillSession.prepareActiveSkills(agent: agent)
-            let updatedSkills = turn.skillSession.activeSkills
-
-            let updatedRegistry = ToolRegistry.chat(
-                compact: turn.compactToolRefresh,
-                spaceID: scope.spaceID, chatID: scope.chatID,
-                agentID: agent.id,
-                permissionPolicy: policy,
-                activeSkills: BundledSkill.alwaysActive
-                    + updatedSkills.filter { !$0.alwaysActive },
-                skillSession: turn.skillSession,
-                mcpSkills: turn.skillSession.mcpSkills(context: agent.modelContext),
-                onBrowse: turn.compactToolRefresh ? nil : interactions.browse,
-                onPresentOptions: interactions.options,
-                onConnectCapability: interactions.connect,
-                skillConnectionGate: skillConnectionGate,
-                userMessageID: scope.userMessageID
-            )
-            return (tools: updatedRegistry.definitions, executor: updatedRegistry)
-        }
     }
 
     private func commitTurnOutput(

@@ -16,6 +16,7 @@ mod request;
 pub use openai_responses::*;
 
 mod streaming;
+pub(crate) use streaming::SseBuffer;
 
 pub mod anthropic;
 pub use anthropic::*;

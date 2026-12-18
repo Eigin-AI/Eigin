@@ -325,12 +325,8 @@ struct ContextPagingSessionTests {
         await #expect(throws: ContextPagingSession.Failure.self) {
             try await ChatTurnHost.run(
                 presenting: loop,
-                messages: [user],
-                tools: nil,
-                agent: agent,
-                provider: provider,
-                chatService: service,
-                toolExecutor: executor,
+                messages: [user], agent: agent, provider: provider,
+                chatService: service, registry: executor.registry(["read"]),
                 conversationID: chat.id
             )
         }
@@ -387,23 +383,16 @@ struct ContextPagingSessionTests {
         let loop = ChatTurnPresentation(throttler: PassthroughThrottler())
         let produced = try await ChatTurnHost.run(
             presenting: loop,
-            messages: input,
-            tools: nil,
-            agent: agent,
-            provider: provider,
-            chatService: service,
-            toolExecutor: FakeToolExecutor()
+            messages: input, agent: agent, provider: provider,
+            chatService: service, registry: .init(tools: [])
         )
         let first = service.capturedEventMessages
         loop.settle()
         _ = try await ChatTurnHost.run(
             presenting: loop,
             messages: input + produced + [ChatMessage(role: "user", content: "More")],
-            tools: nil,
-            agent: agent,
-            provider: provider,
-            chatService: service,
-            toolExecutor: FakeToolExecutor()
+            agent: agent, provider: provider,
+            chatService: service, registry: .init(tools: [])
         )
         #expect(first.first { $0.role == "tool" }?.content == "[omitted]")
         #expect(service.capturedEventMessages.last?.content?

@@ -14,7 +14,8 @@ struct SpaceBootstrapView: View {
 
     @State private var messageText = ""
     @State private var displayMessages: [ChatMessage] = []
-    @State private var turnPresentation = ChatTurnPresentation()
+    @State private var turnPresentation =
+        ChatTurnPresentation(permissionPolicy: AlwaysAllowPolicy(scope: .spaceSetup))
     @State private var streamTask: Task<Void, Never>?
     @State private var chatError: ConnectionError?
     @State private var didAppear = false
@@ -236,11 +237,10 @@ enum SpaceBootstrapTurn {
             presenting: presenting,
             shouldTerminate: { completed },
             messages: messages,
-            tools: registry.definitions,
             agent: agent,
             provider: provider,
             chatService: chatService,
-            toolExecutor: registry
+            registry: registry
         )
     }
 }

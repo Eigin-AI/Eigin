@@ -7,7 +7,9 @@ pub mod preparation;
 pub mod request_messages;
 mod round;
 pub mod tool_availability;
+pub mod tool_registry;
 mod tool_runner;
+pub mod tools;
 mod turn;
 mod types;
 

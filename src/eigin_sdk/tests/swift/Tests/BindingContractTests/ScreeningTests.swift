@@ -56,15 +56,19 @@ final class ScreeningTests: ContractTestCase {
         let receiver = ScreeningReceiver()
         setDiagnosticReceiver(receiver: receiver, options: .init(minimumLevel: .debug, includePrivate: true))
         defer { clearDiagnosticReceiver() }
-        let host = try RefreshingHost(content: fixture("search"), receiver: receiver)
-        let turn = ChatTurnOperation(input: .init(messages: [], tools: nil, model: "local", initialInstruction: nil, allowInterruptionRecovery: false, propagateStreamCancellation: false), router: ModelRouter(), host: host)
+        let host = try SearchHost()
         await check {
-            // Preparation ends after driving both inline executions; no provider is contacted.
-            _ = try? await turn.run()
-            let records = host.records.withLock { $0 }
-            XCTAssertEqual(records.map(\.0), ["first", "second"])
-            XCTAssertEqual(records.first?.1.count, 0)
-            let events = try XCTUnwrap(records.last?.1)
+            var records: [[DiagnosticEvent]] = []
+            let definition = InferenceToolDefinition(name: "web_search", description: "", parametersJson: "{}")
+            for handle in ["first", "second"] {
+                let turn = try host.turn(binding: .host(handle: handle, definition: definition))
+                // Preparation ends after the inline execution; no provider is contacted.
+                _ = try? await turn.run()
+                records.append(receiver.events)
+            }
+            XCTAssertEqual(host.invocations.withLock { $0 }, ["first", "second"])
+            XCTAssertEqual(records.first?.count, 0)
+            let events = try XCTUnwrap(records.last)
             XCTAssertEqual(events.count, 1)
             let event = try XCTUnwrap(events.first)
             XCTAssertEqual(event.level, .debug)
@@ -91,50 +95,67 @@ private final class ScreeningReceiver: DiagnosticReceiver, Sendable {
     }
 }
 
-private final class RefreshingHost: TurnHost {
+private final class SearchHost: TurnHost {
+    typealias OperationID = UInt64
     let content: String
-    let records = Mutex<[(String, [DiagnosticEvent])]>([])
-    private let receiver: ScreeningReceiver
-    private let registrations: Mutex<[String: any SearchImplementation]>
+    let invocations = Mutex<[String]>([])
+    private let registrations: [String: any SearchImplementation]
 
-    init(content: String, receiver: ScreeningReceiver) {
-        self.content = content
-        self.receiver = receiver
-        registrations = Mutex(["web_search": RelaySearch(body: content)])
+    init() throws {
+        content = try fixture("search")
+        registrations = ["first": RelaySearch(body: content), "second": CachedSearch(cached: content)]
     }
 
-    func prepare(operationId _: UInt64, context _: TurnContext, inline: InlineTurnOperation, completion: TurnPrepareCallback) {
+    func turn(binding: ToolBinding) throws -> ChatTurnOperation {
+        let registration = ToolRegistration(binding: binding, capabilities: [], interactive: false)
+        let registry = try TurnToolRegistry(tools: [registration], grants: .init(builtIn: [:], discovered: [:], chat: [], canPrompt: false, scope: .preauthorized))
+        let input = ChatTurnInput(messages: [], tools: registry, model: "local", initialInstruction: nil,
+                                  allowInterruptionRecovery: false, propagateStreamCancellation: false)
+        return ChatTurnOperation(input: input, router: ModelRouter(), host: self)
+    }
+
+    func prepare(operationId _: OperationID, context _: TurnContext, inline: InlineTurnOperation, completion: TurnPrepareCallback) {
         Task {
-            for id in ["first", "second"] {
-                let result = await inline.execute(call: .init(id: id, kind: "function", name: "web_search", arguments: "{}"))
-                XCTAssertTrue(result.content.utf8.elementsEqual(content.utf8))
-                let events = receiver.events
-                records.withLock { $0.append((id, events)) }
-                registrations.withLock { $0["web_search"] = CachedSearch(cached: content) }
-            }
+            let result = await inline.execute(call: .init(id: "same-id", kind: "function", name: "web_search", arguments: "{}"))
+            XCTAssertTrue(result.content.utf8.elementsEqual(content.utf8))
             completion.fail(error: .NoEligibleModel)
         }
     }
 
-    func execute(operationId _: UInt64, call: InferenceToolCall, completion: TurnToolCallback) {
-        guard let tool = registrations.withLock({ $0[call.name] }) else { _ = completion.reject(); return }
+    func invokeHostTool(operationId _: OperationID, handle: String, call: InferenceToolCall, completion: TurnToolCallback) {
+        guard let tool = registrations[handle] else { _ = completion.reject(); return }
+        invocations.withLock { $0.append(handle) }
         let result = tool.execute(call)
         _ = completion.succeedWithPolicy(result: result, policy: tool.policy)
     }
 
-    func notify(operationId _: UInt64, event _: ChatTurnEvent, completion: TurnNotifyCallback) {
+    func prompt(operationId _: OperationID, call _: InferenceToolCall, completion: TurnGrantCallback) {
+        XCTFail("Unexpected prompt")
+        _ = completion.succeed(grant: nil)
+    }
+
+    func saveGrant(operationId _: OperationID, keys _: [String], completion: TurnNotifyCallback) {
+        XCTFail("Unexpected chat grant")
         _ = completion.succeed()
     }
 
-    func present(operationId _: UInt64, work _: TurnPresentation, completion: TurnNotifyCallback) {
+    func toolStatus(operationId _: OperationID, call _: InferenceToolCall, status _: ToolStatus, completion: TurnNotifyCallback) {
         _ = completion.succeed()
     }
 
-    func signals(operationId _: UInt64, boundary _: TurnSignalBoundary, completion: TurnSignalsCallback) {
+    func notify(operationId _: OperationID, event _: ChatTurnEvent, completion: TurnNotifyCallback) {
+        _ = completion.succeed()
+    }
+
+    func present(operationId _: OperationID, work _: TurnPresentation, completion: TurnNotifyCallback) {
+        _ = completion.succeed()
+    }
+
+    func signals(operationId _: OperationID, boundary _: TurnSignalBoundary, completion: TurnSignalsCallback) {
         _ = completion.succeed(signals: .init(cancelled: false, stopped: false, terminate: false))
     }
 
-    func refreshTools(operationId _: UInt64, completion: TurnToolsCallback) {
+    func refreshTools(operationId _: OperationID, completion: TurnToolsCallback) {
         _ = completion.succeed(tools: nil)
     }
 
@@ -142,7 +163,7 @@ private final class RefreshingHost: TurnHost {
         .terminal
     }
 
-    func cancelOperation(operationId _: UInt64) {}
+    func cancelOperation(operationId _: OperationID) {}
 }
 
 private protocol SearchImplementation: Sendable {

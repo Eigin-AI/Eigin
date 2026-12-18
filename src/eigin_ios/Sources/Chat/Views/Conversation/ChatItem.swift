@@ -53,12 +53,10 @@ extension ChatItem {
         var pendingTools: [ToolCallInfo] = []
         var pendingGroupID: String?
 
-        // In-progress events overlay committed rows: the cloud path commits
-        // before executing, so a row would otherwise read as done. Final
-        // statuses are excluded so mid-turn rendering matches history.
+        // Cloud calls commit before execution. Show live progress and explicit denials.
         let liveStatusByID = Dictionary(
             toolEvents
-                .filter { $0.status == .executing || $0.status == .awaitingPermission }
+                .filter { [.executing, .awaitingPermission, .denied].contains($0.status) }
                 .map { ($0.id, $0.status) },
             uniquingKeysWith: { a, _ in a }
         )
@@ -83,11 +81,9 @@ extension ChatItem {
                     // Consecutive tool-only rounds share a group until prose arrives.
                     pendingGroupID = pendingGroupID ?? "tools-\(first.id)"
                     pendingTools.append(contentsOf: calls.map { call in
-                        ToolCallInfo(
-                            id: call.id,
-                            name: call.function.name,
-                            status: liveStatusByID[call.id] ?? .completed,
-                            arguments: call.function.arguments,
+                        committedTool(
+                            call,
+                            live: liveStatusByID[call.id],
                             result: toolResults[call.id]
                         )
                     })
@@ -125,11 +121,22 @@ extension ChatItem {
         return items
     }
 
-    private static func resultLookup(_ messages: [ChatMessage]) -> [String: String] {
-        var results: [String: String] = [:]
+    private static func committedTool(
+        _ call: ToolCall, live: ToolEventStatus?, result: ChatMessage?
+    ) -> ToolCallInfo {
+        let settled: ToolEventStatus = result?
+            .toolResultDisposition == .denied ? .denied : .completed
+        return ToolCallInfo(
+            id: call.id, name: call.function.name, status: live ?? settled,
+            arguments: call.function.arguments, result: result?.content
+        )
+    }
+
+    private static func resultLookup(_ messages: [ChatMessage]) -> [String: ChatMessage] {
+        var results: [String: ChatMessage] = [:]
         for message in messages where message.role == "tool" {
-            if let callID = message.toolCallID, let content = message.content {
-                results[callID] = content
+            if let callID = message.toolCallID {
+                results[callID] = message
             }
         }
         return results

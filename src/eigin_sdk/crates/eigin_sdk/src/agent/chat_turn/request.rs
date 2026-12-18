@@ -1,10 +1,7 @@
 use super::*;
 use crate::{
     agent::{AgentRound, TurnContinuation},
-    inference::{
-        InferenceToolDefinition,
-        request_driver::{InferenceRequest, RoutedRequestEffects},
-    },
+    inference::request_driver::{InferenceRequest, RoutedRequestEffects},
 };
 use std::sync::{Arc, atomic::AtomicBool};
 
@@ -17,7 +14,6 @@ pub(super) struct RoundRequest {
 impl ChatTurn {
     pub(super) async fn open_round(
         self: &Arc<Self>,
-        tools: &Option<Vec<InferenceToolDefinition>>,
         initial_instruction: &Option<String>,
         continuation: Option<TurnContinuation>,
     ) -> Result<RoundRequest, ChatTurnError> {
@@ -29,7 +25,10 @@ impl ChatTurn {
             TurnContext {
                 initial_messages: self.input.messages.clone(),
                 output: state.output.output(),
-                tools: tools.clone(),
+                tools: state
+                    .tool_registry
+                    .as_ref()
+                    .map(|registry| registry.inventory()),
                 model: state.model.clone(),
                 initial_instruction: initial_instruction.clone(),
                 continuation,
