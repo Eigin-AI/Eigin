@@ -1,3 +1,4 @@
+import Combine
 import EiginSDK
 import Foundation
 
@@ -12,11 +13,12 @@ final class ChatTurnHost: EiginSDK.Experimental.Agent.TurnHost {
     let preference: ModelProfile
     let factory: InferenceRequestFactory
     var presentation: ChatTurnPresentationScope?
-    private var tools: [ToolDefinition]?
+    private var tools: TurnTools?
+    private var grantObservation: AnyCancellable?
+    private var grantsChanged = false
     private let toolExecution: NativeToolExecution
-    private var executor: ToolExecutor
     var shouldTerminate: (() -> Bool)?
-    typealias ToolRefresh = () async -> (tools: [ToolDefinition], executor: ToolExecutor)
+    typealias ToolRefresh = @MainActor () async -> ToolRegistry
     var onToolsChanged: ToolRefresh?
     private var toolError: (any Error)?
 
@@ -29,13 +31,27 @@ final class ChatTurnHost: EiginSDK.Experimental.Agent.TurnHost {
         self.toolExecution = toolExecution
         self.request = request
         self.environment = environment
-        tools = request.tools
-        executor = environment.executor
         factory = InferenceRequestFactory(context: environment.routing, errors: errors)
     }
 
-    func makeTurn(presentation: ChatTurnPresentationScope? = nil) -> SDK.ChatTurn {
+    func makeTurn(presentation: ChatTurnPresentationScope? = nil) throws -> SDK.ChatTurn {
         self.presentation = presentation
+        let agentID = request.agent.id
+        if let policy = toolExecution.permissionPolicy as? AgentPermissionPolicy,
+           policy.fromStore
+        {
+            toolExecution.permissionPolicy = try PermissionPolicyLoader.revalidated(
+                policy,
+                for: request.agent
+            )
+        }
+        tools = try bind(request.registry)
+        grantObservation = NotificationCenter.default.publisher(for: ToolGrantStore.didChange)
+            .sink { [weak self] notification in
+                guard let self, notification.object as? UUID == agentID else { return }
+                grantsChanged = true
+                tools?.registry.invalidate()
+            }
         let initial = request.messages.enumerated().map { index, message in
             var value = MessagePreparationSDKConversion.message(message)
             value.sourceIndex = UInt64(index)
@@ -43,7 +59,7 @@ final class ChatTurnHost: EiginSDK.Experimental.Agent.TurnHost {
         }
         return SDK.ChatTurn(
             input: .init(
-                messages: initial, tools: definitions(), model: request.model,
+                messages: initial, tools: tools?.registry, model: request.model,
                 initialInstruction: request.initialInstruction,
                 allowInterruptionRecovery: !ProviderPreset.isLocal(request.provider.baseURL),
                 propagateStreamCancellation: request.propagatesStreamCancellation
@@ -65,15 +81,30 @@ final class ChatTurnHost: EiginSDK.Experimental.Agent.TurnHost {
         ChatTurnErrorConversion.failure(errors.restore(error))
     }
 
-    func executeTool(_ call: EiginSDK.Experimental.Inference.ToolCall) async -> SDK
+    private var active: Bool {
+        !grantsChanged && !Task.isCancelled && !toolExecution
+            .shouldStop && (presentation == nil || presentation?.active != nil)
+    }
+
+    func invokeHostTool(handle: String, call: EiginSDK.Experimental.Inference.ToolCall) async -> SDK
         .ToolExecution
     {
-        let execution = await toolExecution.executeRegistered(
-            InferenceSDKConversion.call(call),
-            agent: request.agent,
-            executor: executor,
-            approval: presentation?.active?.requestPermission
-        )
+        guard active, let tools, let tool = tools.nativeTool(handle: handle) else {
+            return .rejected(.init(
+                toolCallId: call.id,
+                content: ToolResult.interruptedContent,
+                isError: true
+            ))
+        }
+        let invoke: @MainActor @Sendable () async -> ToolDispatchResult = {
+            await tools.selection.invoke(
+                tool,
+                call: InferenceSDKConversion.call(call),
+                agent: self.request.agent
+            )
+        }
+        let execution = tool.executionMode == .interactive
+            ? await toolExecution.interacting(invoke) : await invoke()
         let result = execution.result
         let native = EiginSDK.Experimental.Inference.LocalToolResult(
             toolCallId: result.toolCallID,
@@ -89,13 +120,45 @@ final class ChatTurnHost: EiginSDK.Experimental.Agent.TurnHost {
         }
     }
 
-    func refreshTools() async -> [EiginSDK.Experimental.Inference.ToolDefinition]? {
-        guard presentation == nil || presentation?.active != nil else { return nil }
-        if let refresh = onToolsChanged {
-            let updated = await refresh()
-            return update(tools: updated.tools, executor: updated.executor)
+    func prompt(_ call: EiginSDK.Experimental.Inference.ToolCall) async -> SDK.Grant? {
+        guard active, let tools, let ui = presentation?.active else { return nil }
+        toolExecution.update(call, status: .awaitingPermission)
+        let response = await ui
+            .requestPermission(tools.permissionRequest(for: InferenceSDKConversion.call(call)))
+        guard active, self.tools?.registry === tools.registry else { return nil }
+        return ToolRunnerSDKConversion.grant(response)
+    }
+
+    func saveGrant(_ keys: [String]) async {
+        guard active, let tools else { return }
+        guard let capabilities = tools.currentCapabilities(for: keys) else { return }
+        toolExecution.saveGrant(capabilities)
+    }
+
+    func toolStatus(_ call: EiginSDK.Experimental.Inference.ToolCall, status: SDK.Status) async {
+        guard active, presentation != nil else { return }
+        let event: ToolEventStatus = switch status {
+        case .started: .executing
+        case .succeeded: .completed
+        case .denied: .denied
+        case .failed: .error(Localized.ToolDetail.failed)
         }
-        return definitions()
+        toolExecution.update(call, status: event)
+    }
+
+    func refreshTools() async -> SDK.Registry? {
+        guard active else { return nil }
+        guard let refresh = onToolsChanged else { return tools?.registry }
+        let updated = await refresh()
+        guard active else { return nil }
+        tools?.registry.invalidate()
+        do {
+            tools = try bind(updated)
+            return tools?.registry
+        } catch {
+            toolError = error
+            return nil
+        }
     }
 
     func completionRequested() -> Bool {
@@ -110,6 +173,7 @@ final class ChatTurnHost: EiginSDK.Experimental.Agent.TurnHost {
             else { throw CancellationError() }
             presentation?.active?.preparingRequest()
             if let toolError { throw toolError }
+            let tools = try context.tools?.map(InferenceSDKConversion.definition)
             let originals = request.messages + mapping.messages(context.output)
             let assembled = SDK.requestMessages(context).map {
                 MessagePreparationSDKConversion.restore($0, history: originals)
@@ -167,17 +231,7 @@ final class ChatTurnHost: EiginSDK.Experimental.Agent.TurnHost {
         } catch { throw errors.encode(error) }
     }
 
-    private func update(
-        tools: [ToolDefinition],
-        executor: ToolExecutor
-    ) -> [EiginSDK.Experimental.Inference.ToolDefinition]? {
-        self.tools = tools
-        self.executor = executor
-        return definitions()
-    }
-
-    private func definitions() -> [EiginSDK.Experimental.Inference.ToolDefinition]? {
-        do { return try tools?.map(InferenceSDKConversion.tool) }
-        catch { toolError = error; return nil }
+    private func bind(_ selection: ToolRegistry) throws -> TurnTools {
+        try TurnTools(selection, policy: toolExecution.permissionPolicy, hasUI: presentation != nil)
     }
 }

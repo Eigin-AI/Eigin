@@ -1,5 +1,8 @@
 #![cfg(unix)]
 
+#[path = "inference_process/turn.rs"]
+mod turn;
+
 use std::{
     io::{Read, Write},
     net::{TcpListener, TcpStream},
@@ -35,21 +38,8 @@ fn run_chat(authenticated: bool, provider: &'static str) {
     listener.set_nonblocking(true).unwrap();
     let base = format!("http://{}", listener.local_addr().unwrap());
     let server = thread::spawn(move || {
-        let deadline = Instant::now() + TIMEOUT;
-        let mut socket = loop {
-            match listener.accept() {
-                Ok((socket, _)) => break socket,
-                Err(error) if error.kind() == std::io::ErrorKind::WouldBlock => {
-                    assert!(Instant::now() < deadline, "CLI did not connect");
-                    thread::sleep(Duration::from_millis(5));
-                }
-                Err(error) => panic!("{error}"),
-            }
-        };
-        socket.set_nonblocking(false).unwrap();
-        socket.set_read_timeout(Some(TIMEOUT)).unwrap();
-        socket.set_write_timeout(Some(TIMEOUT)).unwrap();
-        let headers = drain_request(&mut socket);
+        let mut socket = accept(&listener);
+        let (headers, _) = read_request(&mut socket);
         let authorization = headers.lines().find_map(|line| {
             let (name, value) = line.split_once(':')?;
             name.eq_ignore_ascii_case("authorization")
@@ -175,7 +165,25 @@ fn run_chat(authenticated: bool, provider: &'static str) {
     server.join().unwrap();
 }
 
-fn drain_request(socket: &mut TcpStream) -> String {
+fn accept(listener: &TcpListener) -> TcpStream {
+    let deadline = Instant::now() + TIMEOUT;
+    let socket = loop {
+        match listener.accept() {
+            Ok((socket, _)) => break socket,
+            Err(error) if error.kind() == std::io::ErrorKind::WouldBlock => {
+                assert!(Instant::now() < deadline, "CLI did not connect");
+                thread::sleep(Duration::from_millis(5));
+            }
+            Err(error) => panic!("{error}"),
+        }
+    };
+    socket.set_nonblocking(false).unwrap();
+    socket.set_read_timeout(Some(TIMEOUT)).unwrap();
+    socket.set_write_timeout(Some(TIMEOUT)).unwrap();
+    socket
+}
+
+fn read_request(socket: &mut TcpStream) -> (String, Vec<u8>) {
     let mut headers = Vec::new();
     while !headers.ends_with(b"\r\n\r\n") {
         let mut byte = [0];
@@ -192,8 +200,9 @@ fn drain_request(socket: &mut TcpStream) -> String {
         })
         .unwrap_or(0);
     assert!(length < 1024 * 1024);
-    socket.read_exact(&mut vec![0; length]).unwrap();
-    headers
+    let mut body = vec![0; length];
+    socket.read_exact(&mut body).unwrap();
+    (headers, body)
 }
 
 #[test]
@@ -210,21 +219,8 @@ fn relay_failover_uses_distinct_wallets_and_explicit_relay_key() {
                 "data: {\"choices\":[{\"delta\":{\"content\":\"hello\"},\"finish_reason\":\"stop\"}]}\n\n",
             ),
         ] {
-            let deadline = Instant::now() + TIMEOUT;
-            let mut socket = loop {
-                match listener.accept() {
-                    Ok((socket, _)) => break socket,
-                    Err(e) if e.kind() == std::io::ErrorKind::WouldBlock => {
-                        assert!(Instant::now() < deadline, "missing relay attempt");
-                        thread::sleep(Duration::from_millis(5));
-                    }
-                    Err(e) => panic!("{e}"),
-                }
-            };
-            socket.set_nonblocking(false).unwrap();
-            socket.set_nonblocking(false).unwrap();
-            socket.set_read_timeout(Some(TIMEOUT)).unwrap();
-            let request = drain_request(&mut socket).to_lowercase();
+            let mut socket = accept(&listener);
+            let request = read_request(&mut socket).0.to_lowercase();
             assert!(request.starts_with("post /v1/chat/completions "));
             assert!(request.contains(&format!("authorization: bearer {token}\r\n")));
             assert!(request.contains("x-eigin-key: relay-key\r\n"));
@@ -304,20 +300,8 @@ fn responses_models_tools_and_subscription_errors_run_headless() {
         listener.set_nonblocking(true).unwrap();
         let base = format!("http://{}", listener.local_addr().unwrap());
         let server = thread::spawn(move || {
-            let deadline = Instant::now() + TIMEOUT;
-            let mut socket = loop {
-                match listener.accept() {
-                    Ok((socket, _)) => break socket,
-                    Err(error) if error.kind() == std::io::ErrorKind::WouldBlock => {
-                        assert!(Instant::now() < deadline, "CLI did not connect");
-                        thread::sleep(Duration::from_millis(5));
-                    }
-                    Err(error) => panic!("{error}"),
-                }
-            };
-            socket.set_nonblocking(false).unwrap();
-            socket.set_read_timeout(Some(TIMEOUT)).unwrap();
-            let headers = drain_request(&mut socket);
+            let mut socket = accept(&listener);
+            let (headers, _) = read_request(&mut socket);
             assert!(headers.lines().next().unwrap().contains(path));
             write!(socket,"HTTP/1.1 {status}\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",body.len()).unwrap();
         });

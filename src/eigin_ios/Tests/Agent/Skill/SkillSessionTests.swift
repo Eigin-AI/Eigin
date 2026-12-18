@@ -128,13 +128,10 @@ struct SkillSessionTests {
             permissionPolicy: policy, additionalTools: tools, skillSession: state,
             onSignal: { _ in }
         )
-        let names = Set(rebuilt.definitions.map(\.function.name))
+        let snapshot = try TurnTools(rebuilt, policy: policy, hasUI: false)
+        let names = Set(snapshot.registry.inventory().map(\.name))
         #expect(tools.allSatisfy { names.contains($0.name) })
-        for name in [asked, denied] {
-            let rejected = await rebuilt.execute(call(name), agent: agent)
-            #expect(rejected.isError)
-            #expect(rejected.content.contains("Unknown tool"))
-        }
+        #expect(names.isDisjoint(with: [asked, denied]))
         #expect(chat.activeSkillEntries.isEmpty)
     }
 
@@ -311,10 +308,8 @@ struct SkillSessionTests {
         #expect(InitiativeMCPProtocol.calledTools == ["list_issues"])
         #expect(produced.contains { $0.content?.contains("Current issue #324") == true })
         for toolCall in toolCalls.dropFirst() {
-            #expect(produced
-                .contains {
-                    $0.toolCallID == toolCall.id && $0.content?.contains("Unknown tool") == true
-                })
+            let result = produced.first { $0.toolCallID == toolCall.id }
+            #expect(result?.content?.contains("no longer available") == true)
         }
         #expect(chat.activeSkillEntries.isEmpty)
         #expect(manager.isConnected(serverID: server.id))

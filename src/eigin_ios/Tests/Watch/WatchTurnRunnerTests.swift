@@ -75,9 +75,11 @@ struct WatchTurnRunnerTests {
         #expect(try await WatchTurnRunner.run(question: "remember this") == "Remembered.")
         #expect(dispatchedModels.withLock { $0 } == ["gemma-4-e2b"])
         let context = try WatchAgentContext.resolve()
-        let expected = ToolRegistry.smallChat(
+        let compact = ToolRegistry.smallChat(
             chatID: context.chat.id, agentID: agent.id, permissionPolicy: context.permissionPolicy
-        ).definitions.map(\.function.name)
+        )
+        let expected = try TurnTools(compact, policy: context.permissionPolicy, hasUI: false)
+            .registry.inventory().map(\.name)
         #expect(!expected.isEmpty)
         #expect(dispatchedTools == expected)
         #expect(!dispatchedTools.contains("read_core"))
@@ -224,6 +226,10 @@ struct WatchTurnRunnerTests {
                     type: "function",
                     function: .init(name: "read_core", arguments: #"{"core":"identity"}"#)
                 )),
+                .toolCall(.init(
+                    id: "fetch", type: "function",
+                    function: .init(name: "web_fetch", arguments: "{}")
+                )),
                 .finished(.toolCalls),
             ],
             [.contentDelta("Permission needed."), .finished(.stop)],
@@ -231,7 +237,11 @@ struct WatchTurnRunnerTests {
         _ = try await WatchTurnRunner.run(question: "read your identity")
         let result = try #require(service.capturedEventMessages.first { $0.toolCallID == "read" }?
             .content)
-        #expect(result.contains("open the app"))
+        // The self-modification skill is inactive; web fetch is registered but requires UI.
+        #expect(result.contains("no longer available"))
+        let fetch = try #require(service.capturedEventMessages.first { $0.toolCallID == "fetch" }?
+            .content)
+        #expect(fetch.contains("cannot respond to a permission request"))
         #expect(!result.contains(agent.identityCore))
     }
 

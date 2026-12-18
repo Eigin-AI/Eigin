@@ -21,8 +21,10 @@ final class TurnMessageMapping {
         case .recorded(let id): drafts[id] ?? "\(prefix)-output-\(id)"
         case .interruptedTool(let index): "\(prefix)-interrupted-\(index)"
         }
-        return MessagePreparationSDKConversion.restore(
+        var message = MessagePreparationSDKConversion.restore(
             .init(origin: .supplied, message: entry.message), history: [], localID: localID
         )
+        if entry.toolStatus == .denied { message.toolResultDisposition = .denied }
+        return message
     }
 }

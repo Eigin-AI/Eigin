@@ -1,432 +1,303 @@
 @testable import Eigin
-import EiginSDK
-import Factory
 import Foundation
-import os
 import SwiftData
 import Testing
 
 extension ChatTurnPresentationTests {
-    /// Tool executor with an `onExecute` hook, to observe live loop state
-    /// mid-execution. `FakeToolExecutor` is final, so this is test-local.
-    private final class HookToolExecutor: ToolExecutor, @unchecked Sendable {
-        var onExecute: (@MainActor () -> Void)?
+    @MainActor private func approvalLoop(
+        level: ToolPermissionLevel = .ask, canPrompt: Bool = true
+    ) -> ChatTurnPresentation {
+        ChatTurnPresentation(permissionPolicy: AgentPermissionPolicy(
+            builtInGrants: ["read_core": level], discoveredGrants: [:],
+            chatGrants: [], canPromptUser: canPrompt
+        ))
+    }
 
-        @MainActor func dispatch(_ toolCall: ToolCall, agent: Agent) async -> ToolDispatchResult {
-            onExecute?()
-            return .completed(.init(
-                toolCallID: toolCall.id,
-                content: "{\"result\":\"OK\"}",
-                isError: false
-            ))
+    @MainActor private func nextPrompt(in loop: ChatTurnPresentation) async throws -> String {
+        let deadline = ContinuousClock.now.advanced(by: .seconds(5))
+        while loop.pendingPermission == nil, ContinuousClock.now < deadline {
+            try await Task.sleep(for: .milliseconds(10))
         }
+        return try #require(loop.pendingPermission).id
+    }
+
+    @MainActor private func submit(
+        _ loop: ChatTurnPresentation, executor: FakeToolExecutor,
+        rounds: [[String]], inline: Bool = false
+    ) async throws -> [ChatMessage] {
+        let (agent, provider, container) = try makeTestContext()
+        defer { withExtendedLifetime(container) {} }
+        let service = FakeChatService()
+        if inline { provider.baseURL = "local://test" }
+        for ids in rounds {
+            let calls = ids.map { id in
+                ToolCall(id: id, type: "function", function: .init(
+                    name: "read_core", arguments: #"{"core":"\#(id)"}"#
+                ))
+            }
+            if inline {
+                service.enqueueInlineToolCalls(calls)
+            } else {
+                service.enqueueEventStream(calls.map { .toolCall($0) } + [.finished(.toolCalls)])
+            }
+        }
+        service.enqueueEventStream([.contentDelta("Done"), .finished(.stop)])
+        return try await ChatTurnHost.run(
+            presenting: loop, refreshTools: { executor.registry() },
+            messages: [ChatMessage(role: "user", content: "Read")],
+            agent: agent, provider: provider, chatService: service, registry: executor.registry()
+        )
+    }
+
+    @Test(arguments: [ToolPermissionLevel.never, .ask])
+    @MainActor func unavailablePermissionSkipsNativeInvocation(
+        level: ToolPermissionLevel
+    ) async throws {
+        let loop = approvalLoop(level: level, canPrompt: false)
+        let executor = FakeToolExecutor()
+        let output = try await submit(loop, executor: executor, rounds: [["blocked"]])
+        let result = try #require(output.first { $0.toolCallID == "blocked" }?.content)
+        if level == .ask { #expect(result.contains("cannot respond to a permission request")) }
+        #expect(!result.contains("user denied"))
+        #expect(loop.pendingPermission == nil)
+        #expect(loop.toolEvents.first?.status == .error(Localized.ToolDetail.failed))
+        #expect(executor.calls.isEmpty)
+    }
+
+    @Test @MainActor func revocationDuringPreparationWithdrawsTheTool() async throws {
+        let (agent, provider, container) = try makeTestContext()
+        let store = ToolGrantStore(context: container.mainContext, agentID: agent.id)
+        try store.set(ReadCoreTool.capability, level: .always)
+        let policy = PermissionPolicyLoader.load(
+            for: agent,
+            chatID: nil,
+            modelContext: container.mainContext
+        )
+        let service = FakeChatService()
+        let call = ToolCall(id: "revoked", type: "function", function: .init(
+            name: "read_core", arguments: #"{"core":"identity"}"#
+        ))
+        service.enqueueEventStream([.toolCall(call), .finished(.toolCalls)])
+        service.enqueueEventStream([.contentDelta("Done"), .finished(.stop)])
+        let executor = FakeToolExecutor()
+        try store.set(ReadCoreTool.capability, level: .never)
+        let output = try await ChatTurnHost.run(
+            presenting: ChatTurnPresentation(permissionPolicy: policy),
+            messages: [ChatMessage(role: "user", content: "Read")],
+            agent: agent, provider: provider, chatService: service, registry: executor.registry()
+        )
+        #expect(output
+            .contains {
+                $0.toolCallID == "revoked" && $0.content?
+                    .contains("current permissions block") == true
+            })
+        #expect(executor.calls.isEmpty)
+    }
+
+    @Test @MainActor func losingPromptUILeavesTheNextCallEligible() async throws {
+        let loop = approvalLoop()
+        let executor = FakeToolExecutor()
+        let task = Task { try await submit(loop, executor: executor, rounds: [["first", "second"]])
+        }
+        defer { _ = loop.stop(); task.cancel() }
+        let first = try await nextPrompt(in: loop)
+        loop.resolvePermission(.unavailable, requestID: first)
+        let second = try await nextPrompt(in: loop)
+        loop.resolvePermission(.allowOnce, requestID: second)
+        let output = try await task.value
+        #expect(output
+            .contains {
+                $0.toolCallID == "first" && $0.content?
+                    .contains("cannot respond to a permission request") == true
+            })
+        #expect(executor.calls.map(\.id) == ["second"])
+        loop.canPresentPermission = { false }
+        let background = try await submit(loop, executor: executor, rounds: [["third"]])
+        #expect(background
+            .contains {
+                $0.toolCallID == "third" && $0.content?
+                    .contains("cannot respond to a permission request") == true
+            })
+    }
+
+    @Test @MainActor func changedPolicyDiscardsApprovalBeforePersistence() async throws {
+        let (agent, provider, container) = try makeTestContext()
+        let service = FakeChatService()
+        let call = ToolCall(id: "pending", type: "function", function: .init(
+            name: "read_core", arguments: #"{"core":"identity"}"#
+        ))
+        service.enqueueEventStream([.toolCall(call), .finished(.toolCalls)])
+        service.enqueueEventStream([.contentDelta("Done"), .finished(.stop)])
+        let loop = approvalLoop()
+        let executor = FakeToolExecutor()
+        loop.onChatGrant = { _ in Issue.record("Saved a revoked permission") }
+        let task = Task {
+            try await ChatTurnHost.run(
+                presenting: loop, messages: [ChatMessage(role: "user", content: "Read")],
+                agent: agent, provider: provider, chatService: service,
+                registry: executor.registry()
+            )
+        }
+        defer { _ = loop.stop(); task.cancel() }
+        let token = try await nextPrompt(in: loop)
+        let store = ToolGrantStore(context: container.mainContext, agentID: agent.id)
+        try store.set(ReadCoreTool.capability, level: .never)
+        loop.resolvePermission(.allowForChat, requestID: token)
+        let output = try await task.value
+        #expect(output.contains { $0.toolCallID == "pending" })
+        #expect(executor.calls.isEmpty)
+    }
+
+    @Test @MainActor func disconnectedServerCannotReceiveLateApproval() async throws {
+        let config = URLSessionConfiguration.ephemeral
+        config.protocolClasses = [InitiativeMCPProtocol.self]
+        let manager = MCPServerManager(
+            keychainService: PreviewKeychainService(), oauthService: StoredBackgroundMCPAuth(),
+            httpConfiguration: config
+        )
+        let server = MCPServer(
+            name: "Calendar",
+            url: "https://catalog.test/appointments",
+            authType: .oauth
+        )
+        #expect(await manager.connect(server: server) == nil)
+        let remote = try #require(manager.toolProxies(serverID: server.id).first)
+        let (agent, provider, container) = try makeTestContext()
+        defer { withExtendedLifetime(container) {} }
+        let service = FakeChatService()
+        let call = ToolCall(id: "pending", type: "function", function: .init(
+            name: remote.name, arguments: "{}"
+        ))
+        service.enqueueEventStream([.toolCall(call), .finished(.toolCalls)])
+        service.enqueueEventStream([.contentDelta("Done"), .finished(.stop)])
+        let loop = approvalLoop()
+        loop.onChatGrant = { _ in Issue.record("Saved a grant for a disconnected server") }
+        let task = Task {
+            try await ChatTurnHost.run(
+                presenting: loop, messages: [ChatMessage(role: "user", content: "Check")],
+                agent: agent, provider: provider, chatService: service,
+                registry: ToolRegistry(tools: [remote])
+            )
+        }
+        defer { _ = loop.stop(); task.cancel() }
+        let token = try await nextPrompt(in: loop)
+        manager.disconnect(serverID: server.id)
+        loop.resolvePermission(.allowForChat, requestID: token)
+        let output = try await task.value
+        let result = try #require(output.first { $0.toolCallID == "pending" })
+        #expect(result.content?.contains("no longer available") == true)
+        #expect(!InitiativeMCPProtocol.calledTools.contains("appointments"))
     }
 
     @Test(arguments: [true, false])
-    @MainActor func deniedCallKeepsExistingErrorAndSkipsExecutor(never: Bool) async throws {
-        let (agent, _, container) = try makeTestContext()
-        _ = container
-        let loop = ChatTurnPresentation(permissionPolicy: AgentPermissionPolicy(
-            builtInGrants: ["read_core": never ? .never : .ask], discoveredGrants: [:],
-            chatGrants: [], canPromptUser: false
-        ))
-        let executor = FakeToolExecutor()
-        let call = ToolCall(
-            id: "denied",
-            type: "function",
-            function: .init(name: "read_core", arguments: "{}")
-        )
-        let result = await loop.toolExecution.execute(
-            call,
-            agent: agent,
-            executor: executor,
-            approval: loop.toolExecution.requestPermission
-        )
-        let message = never ? Localized.Permission.toolDeniedByPolicy :
-            "Permission required. Ask the user to open the app to grant permission for this action."
-        #expect(result.toolCallID == call.id)
-        #expect(result.isError)
-        #expect(result.content == ToolHelpers.output(errors: [message]))
-        #expect(loop.toolEvents.first?.status == .error(result.content))
-        #expect(executor.calls.isEmpty)
-    }
-
-    @Test @MainActor func chatGrantAppliesBeforeTheNextCall() async throws {
-        let (agent, _, container) = try makeTestContext()
-        _ = container
-        let policy = AgentPermissionPolicy(
-            builtInGrants: ["read_core": .ask],
-            discoveredGrants: [:],
-            chatGrants: [],
-            canPromptUser: true
-        )
-        let loop = ChatTurnPresentation(permissionPolicy: policy)
+    @MainActor func decisionCoversQueuedCallsAndRefresh(approve: Bool) async throws {
+        let loop = approvalLoop()
         let executor = FakeToolExecutor()
         var grants: [[String]] = []
         loop.onChatGrant = { grants.append($0.map(\.key)) }
-        let first = ToolCall(
-            id: "first",
-            type: "function",
-            function: .init(name: "read_core", arguments: "{}")
-        )
-        let pending = Task { await loop.toolExecution.execute(
-            first,
-            agent: agent,
-            executor: executor,
-            approval: loop.toolExecution.requestPermission
-        ) }
-        defer { _ = loop.stop(); pending.cancel() }
-        let firstToken = try await nextPrompt(in: loop)
-        loop.resolvePermission(.allowForChat, requestID: firstToken)
-        #expect(await pending.value.isError == false)
-        #expect(grants == [["read_core"]])
-        loop.reset()
-        try #require(loop.permissionPolicy.permissionLevel(for: "read_core") == .always)
-        let second = ToolCall(id: "second", type: "function", function: first.function)
-        #expect(await loop.toolExecution.execute(
-            second,
-            agent: agent,
-            executor: executor,
-            approval: loop.toolExecution.requestPermission
-        )
-        .isError == false)
-        #expect(executor.calls.map(\.id) == ["first", "second"])
-        #expect(grants.count == 1)
-
-        let otherChat = ChatTurnPresentation(permissionPolicy: policy)
-        let other = Task {
-            await otherChat.toolExecution.execute(
-                second,
-                agent: agent,
-                executor: executor,
-                approval: otherChat.toolExecution.requestPermission
-            )
-        }
-        defer { _ = otherChat.stop() }
-        let otherToken = try await nextPrompt(in: otherChat)
-        otherChat.resolvePermission(.deny, requestID: otherToken)
-        #expect(await other.value.isError)
-        #expect(executor.calls.count == 2)
-    }
-
-    @Test(arguments: [false, true])
-    @MainActor func pendingCallFinishesBeforeLateApproval(cancel: Bool) async throws {
-        let (agent, _, container) = try makeTestContext()
-        defer { withExtendedLifetime(container) {} }
-        let execution = NativeToolExecution(permissionPolicy: AgentPermissionPolicy(
-            builtInGrants: ["read_core": .ask], discoveredGrants: [:], chatGrants: [],
-            canPromptUser: true
-        ))
-        var grants = 0
-        execution.onChatGrant = { _ in grants += 1 }
-        let executor = FakeToolExecutor()
-        let call = ToolCall(
-            id: "pending",
-            type: "function",
-            function: .init(name: "read_core", arguments: "{}")
-        )
-        let (requests, presented) = AsyncStream<String>.makeStream()
-        let (results, completed) = AsyncStream<ToolResult>.makeStream()
         let task = Task {
-            let result = await execution
-                .execute(call, agent: agent, executor: executor) { request in
-                    presented.yield(request.id)
-                    return await execution.requestPermission(request)
-                }
-            completed.yield(result)
-            completed.finish()
+            try await submit(loop, executor: executor, rounds: [["a", "b"], ["c"]])
         }
-        let timeout = Task {
-            try await Task.sleep(for: .seconds(5))
-            Issue.record("Timed out waiting for the permission task")
-            presented.finish()
-            completed.finish()
-            execution.stop()
-        }
-        defer { timeout.cancel() }
-        var iterator = requests.makeAsyncIterator()
-        let token = try #require(await iterator.next())
-        if cancel { task.cancel() } else { execution.stop() }
-        var resultIterator = results.makeAsyncIterator()
-        let result = try #require(await resultIterator.next())
-        #expect(result.isError)
-        execution.resolvePermission(.allowForChat, requestID: token)
-        #expect(grants == 0)
-        #expect(executor.calls.isEmpty)
-    }
-
-    @Test @MainActor func stopAfterApprovalInvalidatesInitialCallAndToken() async throws {
-        let (agent, _, container) = try makeTestContext()
-        defer { withExtendedLifetime(container) {} }
-        let loop = ChatTurnPresentation(permissionPolicy: AgentPermissionPolicy(
-            builtInGrants: ["read_core": .ask], discoveredGrants: [:], chatGrants: [],
-            canPromptUser: true
-        ))
-        let executor = FakeToolExecutor()
-        var grants = 0
-        loop.onChatGrant = { _ in grants += 1 }
-        let call = ToolCall(
-            id: "reused",
-            type: "function",
-            function: .init(name: "read_core", arguments: "{}")
-        )
-        let first = Task { await loop.toolExecution.execute(
-            call,
-            agent: agent,
-            executor: executor,
-            approval: loop.toolExecution.requestPermission
-        ) }
-        let oldToken = try await nextPrompt(in: loop)
-        loop.resolvePermission(.allowForChat, requestID: oldToken)
-        _ = loop.stop()
-        #expect(await first.value.isError)
-        loop.reset()
-        let second = Task { await loop.toolExecution.execute(
-            call,
-            agent: agent,
-            executor: executor,
-            approval: loop.toolExecution.requestPermission
-        ) }
-        defer { _ = loop.stop() }
-        let newToken = try await nextPrompt(in: loop)
-        loop.resolvePermission(.allowForChat, requestID: oldToken)
-        #expect(loop.pendingPermission?.id == newToken)
-        loop.resolvePermission(.deny, requestID: newToken)
-        #expect(await second.value.isError)
-        #expect(grants == 0)
-        #expect(executor.calls.isEmpty)
-    }
-
-    @Test @MainActor func cancellationAtGrantSkipsTimedExecutor() async throws {
-        let (agent, _, container) = try makeTestContext()
-        defer { withExtendedLifetime(container) {} }
-        let execution = NativeToolExecution(permissionPolicy: AgentPermissionPolicy(
-            builtInGrants: ["read_core": .ask], discoveredGrants: [:], chatGrants: [],
-            canPromptUser: true
-        ))
-        let call = ToolCall(
-            id: "cancel",
-            type: "function",
-            function: .init(name: "read_core", arguments: "{}")
-        )
-        let executor = FakeToolExecutor()
-        execution.onChatGrant = { _ in withUnsafeCurrentTask { $0?.cancel() } }
-        let task = Task {
-            await execution.executeRegistered(call, agent: agent, executor: executor) { _ in
-                .allowForChat
-            }
-        }
-        let cancelled = await task.value
-        #expect(cancelled.result.isError)
-        #expect(cancelled.result.content.utf8.elementsEqual(ToolResult.interruptedContent.utf8))
-        guard case .rejected = cancelled
-        else { Issue.record("Cancelled invocation was assessed"); return }
-        #expect(executor.calls.isEmpty)
-    }
-
-    @Test @MainActor func cancellationBeforeInlineExecutorPreservesContentAcrossBridge(
-    ) async throws {
-        let (agent, provider, container) = try makeTestContext()
-        defer { withExtendedLifetime(container) {} }
-        provider.baseURL = "local://test"
-        let service = FakeChatService()
-        let executor = FakeToolExecutor()
-        let call = ToolCall(
-            id: "cancel-before-executor", type: "function",
-            function: .init(name: "read_core", arguments: "{}")
-        )
-        service.enqueueInlineToolCalls([call])
-        service.enqueueEventStream([.contentDelta("Done"), .finished(.stop)])
-        let loop = ChatTurnPresentation(permissionPolicy: AgentPermissionPolicy(
-            builtInGrants: ["read_core": .ask], discoveredGrants: [:], chatGrants: [],
-            canPromptUser: true
-        ))
-        loop.onChatGrant = { [weak loop] _ in loop?.toolExecution.stop() }
-        let task = Task { @MainActor in
-            try await ChatTurnHost.run(
-                presenting: loop,
-                messages: [ChatMessage(role: "user", content: "Read")],
-                tools: toolDefinitions, agent: agent, provider: provider,
-                chatService: service, toolExecutor: executor
-            )
-        }
-        defer { task.cancel() }
+        defer { _ = loop.stop(); task.cancel() }
         let token = try await nextPrompt(in: loop)
-        loop.resolvePermission(.allowForChat, requestID: token)
+        #expect(loop.toolEvents.first?.status == .awaitingPermission)
+        loop.resolvePermission(approve ? .allowForChat : .deny, requestID: token)
         let output = try await task.value
-        let result = try #require(output.first { $0.toolCallID == call.id })
-        #expect(result.content?.utf8.elementsEqual(ToolResult.interruptedContent.utf8) == true)
-        #expect(executor.calls.isEmpty)
+        #expect(grants == (approve ? [["read_core"]] : []))
+        #expect(executor.calls.map(\.id) == (approve ? ["a", "b", "c"] : []))
+        #expect(loop.toolEvents.map(\.status) == Array(
+            repeating: approve ? ToolEventStatus.completed : .denied,
+            count: 3
+        ))
+        if !approve {
+            let results = output.filter { $0.role == "tool" }
+            #expect(results.count == 3)
+            #expect(results.allSatisfy { $0.toolResultDisposition == .denied })
+            #expect(results.allSatisfy { $0.content?.contains("denied `read_core`") == true })
+        }
+        loop.reset()
+        #expect(loop.permissionPolicy
+            .permissionLevel(for: "read_core") == (approve ? .always : .ask))
+        let retry = Task { try await submit(loop, executor: executor, rounds: [["retry"]]) }
+        defer { retry.cancel() }
+        if !approve {
+            let newToken = try await nextPrompt(in: loop)
+            #expect(newToken != token)
+            loop.resolvePermission(.allowOnce, requestID: newToken)
+        }
+        _ = try await retry.value
+        #expect(executor.calls.last?.id == "retry")
     }
 
     @Test(arguments: ["approve", "deny", "stop"])
     @MainActor func multiplePermissionsIgnoreLateResponses(action: String) async throws {
-        let approveSecond = action == "approve"
-        let (agent, provider, container) = try makeTestContext()
-        _ = container
-        let service = FakeChatService()
+        let loop = approvalLoop()
         let executor = FakeToolExecutor()
-        let calls = ["permission-a", "permission-b"].map {
-            ToolCall(id: $0, type: "function", function: .init(name: "read_core", arguments: "{}"))
-        }
-        service.enqueueEventStream(calls.map { .toolCall($0) } + [.finished(.toolCalls)])
-        service.enqueueEventStream([.contentDelta("Done"), .finished(.stop)])
-        let loop = ChatTurnPresentation(permissionPolicy: AgentPermissionPolicy(
-            builtInGrants: ["read_core": .ask], discoveredGrants: [:],
-            chatGrants: [], canPromptUser: true
-        ))
-        let task = Task { @MainActor in
-            try await ChatTurnHost.run(
-                presenting: loop,
-                messages: [ChatMessage(role: "user", content: "Read twice")],
-                tools: toolDefinitions, agent: agent, provider: provider,
-                chatService: service, toolExecutor: executor
-            )
-        }
+        var statusDuringExecution: ToolEventStatus?
+        executor
+            .onExecute = { [weak loop] in statusDuringExecution = loop?.toolEvents.last?.status }
+        let task = Task { try await submit(loop, executor: executor, rounds: [["a", "b"]]) }
         defer { _ = loop.stop(); task.cancel() }
         let tokenA = try await nextPrompt(in: loop)
         loop.resolvePermission(.allowOnce, requestID: tokenA)
         let tokenB = try await nextPrompt(in: loop)
+        #expect(statusDuringExecution == .executing)
         loop.resolvePermission(.deny, requestID: tokenA)
         loop.resolvePermission(.allowOnce, requestID: "unknown")
         #expect(loop.pendingPermission?.id == tokenB)
-        #expect(executor.calls.map(\.id) == ["permission-a"])
+        #expect(executor.calls.map(\.id) == ["a"])
         if action == "stop" {
-            var queuedStarted = false
-            let queued = Task {
-                queuedStarted = true
-                return await loop.requestPermission(PermissionRequest(
-                    id: "permission-c", toolName: "read_core", toolDisplayName: "Read",
-                    disclosure: nil
-                ))
-            }
-            try await waitForPermissionCondition { queuedStarted }
             let checkpoint = loop.stop()
-            #expect(checkpoint.count { $0.toolCallID == "permission-a" } == 1)
-            #expect(checkpoint.filter { $0.toolCallID == "permission-b" }.map(\.content)
-                == [ToolResult.interruptedContent])
-            loop.resolvePermission(.allowOnce, requestID: tokenB)
-            #expect(await queued.value == .deny)
+            #expect(checkpoint.count { $0.toolCallID == "a" } == 1)
+            #expect(checkpoint.filter { $0.toolCallID == "b" }
+                .map(\.content) == [ToolResult.interruptedContent])
+            loop.resolvePermission(.allowForChat, requestID: tokenB)
             _ = try await task.value
             #expect(loop.pendingPermission == nil)
-            #expect(executor.calls.map(\.id) == ["permission-a"])
+            #expect(executor.calls.map(\.id) == ["a"])
             return
         }
-        loop.resolvePermission(approveSecond ? .allowOnce : .deny, requestID: tokenB)
-        let produced = try await task.value
-        #expect(executor.calls
-            .map(\.id) == (approveSecond ? ["permission-a", "permission-b"] : ["permission-a"]))
-        #expect(loop.toolEvents.last?.status == (approveSecond ? .completed : .denied))
-        let secondResult = try #require(produced.first { $0.toolCallID == "permission-b" })
-        #expect((secondResult.content?.contains("User denied this action.") == true) ==
-            !approveSecond)
+        let approve = action == "approve"
+        loop.resolvePermission(approve ? .allowOnce : .deny, requestID: tokenB)
+        _ = try await task.value
+        #expect(executor.calls.map(\.id) == (approve ? ["a", "b"] : ["a"]))
+        #expect(loop.toolEvents.last?.status == (approve ? .completed : .denied))
     }
 
-    @MainActor
-    private func nextPrompt(in loop: ChatTurnPresentation) async throws -> String {
-        try await waitForPermissionCondition { loop.pendingPermission != nil }
-        return try #require(loop.pendingPermission).id
+    @Test @MainActor func cancellationBeforeInlineExecutorPreservesContentAcrossBridge(
+    ) async throws {
+        let loop = approvalLoop()
+        let executor = FakeToolExecutor()
+        loop.onChatGrant = { [weak loop] _ in loop?.toolExecution.stop() }
+        let task = Task { try await submit(
+            loop,
+            executor: executor,
+            rounds: [["cancel"]],
+            inline: true
+        ) }
+        defer { task.cancel() }
+        let token = try await nextPrompt(in: loop)
+        loop.resolvePermission(.allowForChat, requestID: token)
+        let output = try await task.value
+        #expect(output.first { $0.toolCallID == "cancel" }?.content == ToolResult
+            .interruptedContent)
+        #expect(executor.calls.isEmpty)
     }
 
-    @MainActor
-    private func waitForPermission(_ id: String, in loop: ChatTurnPresentation) async throws {
-        try await waitForPermissionCondition { loop.pendingPermission?.id == id }
-    }
-
-    @MainActor
-    private func waitForPermissionCondition(_ condition: () -> Bool) async throws {
-        let deadline = ContinuousClock.now.advanced(by: .seconds(5))
-        while !condition(), ContinuousClock.now < deadline {
-            try await Task.sleep(for: .milliseconds(10))
+    @Test @MainActor func cancelledPermissionWaitDoesNotConsumeNextResponse() async throws {
+        let loop = approvalLoop()
+        func request(_ id: String) -> PermissionRequest {
+            .init(id: id, toolName: "read_core", toolDisplayName: "Read", disclosure: nil)
         }
-        try #require(condition())
-    }
-
-    @Test @MainActor func overlappingPermissionWaitsKeepTheirOwnResponses() async throws {
-        let loop = ChatTurnPresentation()
-        let a = PermissionRequest(
-            id: "a",
-            toolName: "read_core",
-            toolDisplayName: "Read",
-            disclosure: nil
-        )
-        let b = PermissionRequest(
-            id: "b",
-            toolName: "read_core",
-            toolDisplayName: "Read",
-            disclosure: nil
-        )
-        let first = Task { await loop.requestPermission(a) }
-        try await waitForPermission("a", in: loop)
-        var secondStarted = false
-        let second = Task {
-            secondStarted = true
-            return await loop.requestPermission(b)
-        }
-        try await waitForPermissionCondition { secondStarted }
-        #expect(loop.pendingPermission?.id == "a")
-        loop.resolvePermission(.allowOnce, requestID: "a")
-        try await waitForPermission("b", in: loop)
-        loop.resolvePermission(.deny, requestID: "a")
-        #expect(loop.pendingPermission?.id == "b")
-        loop.resolvePermission(.deny, requestID: "b")
-        #expect(await first.value == .allowOnce)
-        #expect(await second.value == .deny)
-        #expect(loop.pendingPermission == nil)
-    }
-
-    @Test @MainActor func grantingPermissionResumesExecutingStatus() async throws {
-        let (agent, provider, _container) = try makeTestContext()
-        _ = _container
-        let fakeChatService = FakeChatService()
-
-        let call = ToolCall(
-            id: "call_1", type: "function",
-            function: .init(name: "read_core", arguments: "{\"core\":\"identity\"}")
-        )
-
-        fakeChatService.enqueueEventStream([
-            .toolCall(call),
-            .finished(.toolCalls),
-        ])
-        fakeChatService.enqueueEventStream([
-            .contentDelta("Done"),
-            .finished(.stop),
-        ])
-
-        // read_core is `.ask` and prompting is allowed, so the event parks
-        // in `.awaitingPermission` until the user resolves the prompt.
-        let policy = AgentPermissionPolicy(
-            builtInGrants: ["read_core": .ask],
-            discoveredGrants: [:],
-            chatGrants: [],
-            canPromptUser: true
-        )
-        let executor = HookToolExecutor()
-        let loop = ChatTurnPresentation(permissionPolicy: policy)
-        var statusDuringExecution: ToolEventStatus?
-        executor.onExecute = { [weak loop] in
-            // Issue #121 follow-up: after the grant, the row must say
-            // ".executing" again, not stay parked on permission.
-            statusDuringExecution = loop?.toolEvents.first(where: { $0.id == "call_1" })?.status
-        }
-
-        Task { @MainActor in
-            let token = try await nextPrompt(in: loop)
-            loop.resolvePermission(.allowOnce, requestID: token)
-        }
-
-        let produced = try await ChatTurnHost.run(
-            presenting: loop,
-            messages: [ChatMessage(role: "user", content: "Read my identity")],
-            tools: toolDefinitions,
-            agent: agent,
-            provider: provider,
-            chatService: fakeChatService,
-            toolExecutor: executor
-        )
-
-        #expect(statusDuringExecution == .executing)
-        #expect(produced.count == 3)
+        let first = Task { await loop.requestPermission(request("first")) }
+        _ = try await nextPrompt(in: loop)
+        let second = Task { await loop.requestPermission(request("second")) }
+        first.cancel()
+        #expect(await first.value == .deny)
+        let token = try await nextPrompt(in: loop)
+        #expect(token == "second")
+        loop.resolvePermission(.allowForChat, requestID: "first")
+        loop.resolvePermission(.allowOnce, requestID: token)
+        #expect(await second.value == .allowOnce)
     }
 }

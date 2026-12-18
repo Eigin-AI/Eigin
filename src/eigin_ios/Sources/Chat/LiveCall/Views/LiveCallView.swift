@@ -86,9 +86,6 @@ struct LiveCallView: View {
         }
         .onChange(of: scenePhase) { _, newPhase in
             service.isForegrounded = newPhase == .active
-            if newPhase == .background, let request = service.turnPresentation.pendingPermission {
-                service.turnPresentation.resolvePermission(.deny, requestID: request.id)
-            }
             // Leaving the call isn't an answer to a connect request.
             if newPhase == .background, let request = service.turnPresentation.pendingConnection {
                 service.turnPresentation.resolveConnection(.cancelled, requestID: request.id)

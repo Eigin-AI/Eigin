@@ -27,7 +27,8 @@ struct OnboardingChat: View {
     let onComplete: () -> Void
     let onBack: () -> Void
 
-    @State private var turnPresentation = ChatTurnPresentation()
+    @State private var turnPresentation =
+        ChatTurnPresentation(permissionPolicy: AlwaysAllowPolicy(scope: .onboarding))
     @State private var agent: Agent
     @State private var displayedMessages: [ChatMessage] = []
     @State private var messageText = ""
@@ -205,11 +206,10 @@ struct OnboardingChat: View {
                 presenting: turnPresentation,
                 shouldTerminate: { commit != nil },
                 messages: apiMessages,
-                tools: registry.definitions,
                 agent: agent,
                 provider: provider,
                 chatService: chatService,
-                toolExecutor: registry,
+                registry: registry,
                 model: turnModel,
                 routing: routing
             )

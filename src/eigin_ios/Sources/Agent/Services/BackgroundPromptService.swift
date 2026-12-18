@@ -411,7 +411,7 @@ enum BackgroundPromptService {
     ) async throws -> ([ChatMessage], Int) {
         let host = try await ChatTurnHost.headless(
             messages: apiMessages, registry: registry, agent: agent, provider: provider,
-            chatService: chatService, permissionPolicy: AlwaysAllowPolicy(),
+            chatService: chatService, permissionPolicy: permissionPolicy,
             propagatesStreamCancellation: true
         )
         host.shouldTerminate = { signalBox.value != nil }
@@ -419,7 +419,7 @@ enum BackgroundPromptService {
             host.onToolsChanged = {
                 await skillSession.prepareActiveSkills(agent: agent)
                 let tools = skillSession.tools()
-                let updated = ToolRegistry.background(
+                return ToolRegistry.background(
                     accessPolicy: accessPolicy,
                     permissionPolicy: permissionPolicy,
                     agentID: agent.id,
@@ -430,10 +430,9 @@ enum BackgroundPromptService {
                     skillSession: skillSession,
                     onSignal: { signalBox.set($0) }
                 )
-                return (updated.definitions, updated)
             }
         }
-        let operation = host.makeTurn()
+        let operation = try host.makeTurn()
         do {
             let produced = try await host.messages(operation.run())
             try Task.checkCancellation()

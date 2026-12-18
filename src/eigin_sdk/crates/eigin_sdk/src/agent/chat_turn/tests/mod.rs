@@ -13,7 +13,6 @@ use crate::{
     agent::{TurnFailure, TurnSignals},
     inference::{
         InferenceError, InferenceEvent, InferenceFinishReason, InferenceToolCall,
-        InferenceToolDefinition,
         local::LocalToolResult,
         request_driver::{RequestCandidate, RequestError, RequestPlatform},
         routing::{RoutingInventory, RoutingRemoteHealth},
@@ -29,4 +28,4 @@ use std::{
 mod fixtures;
 use fixtures::*;
 mod headless;
-pub(crate) use fixtures::dispatch;
+pub(crate) use fixtures::{dispatch, test_registry};

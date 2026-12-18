@@ -21,8 +21,8 @@ extension ChatTurnPresentationTests {
         ]
         let produced = try await ChatTurnHost.run(
             presenting: loop,
-            messages: messages, tools: nil,
-            agent: agent, provider: provider, chatService: service, toolExecutor: FakeToolExecutor()
+            messages: messages, agent: agent, provider: provider,
+            chatService: service, registry: .init(tools: [])
         )
         #expect(produced.last?.content == "Done.")
         #expect(loop.roundsExecuted == 2)
@@ -64,11 +64,8 @@ extension ChatTurnPresentationTests {
         let produced = try await ChatTurnHost.run(
             presenting: loop,
             messages: messages,
-            tools: nil,
-            agent: agent,
-            provider: provider,
-            chatService: service,
-            toolExecutor: FakeToolExecutor()
+            agent: agent, provider: provider,
+            chatService: service, registry: FakeToolExecutor().registry()
         )
         let captured = requests.withLock { $0 }
         #expect(captured.count == 3)
@@ -114,8 +111,8 @@ extension ChatTurnPresentationTests {
         let loop = ChatTurnPresentation()
         let produced = try await ChatTurnHost.run(
             presenting: loop,
-            messages: [ChatMessage(role: "user", content: "Help")], tools: toolDefinitions,
-            agent: agent, provider: provider, chatService: service, toolExecutor: executor
+            messages: [ChatMessage(role: "user", content: "Help")],
+            agent: agent, provider: provider, chatService: service, registry: executor.registry()
         )
         #expect(executor.calls.count == 1)
         #expect(loop.roundsExecuted == 3)
@@ -145,11 +142,8 @@ extension ChatTurnPresentationTests {
             _ = try await ChatTurnHost.run(
                 presenting: loop,
                 messages: [],
-                tools: toolDefinitions,
-                agent: agent,
-                provider: provider,
-                chatService: service,
-                toolExecutor: executor
+                agent: agent, provider: provider,
+                chatService: service, registry: executor.registry()
             )
             Issue.record("Expected missing reply")
         } catch let error as TurnCompletionError {
@@ -171,8 +165,8 @@ extension ChatTurnPresentationTests {
         loop.onContentDelta = { _ in streamingIDs.append(loop.currentMessageID) }
         let messages = try await ChatTurnHost.run(
             presenting: loop,
-            messages: [], tools: toolDefinitions, agent: agent, provider: provider,
-            chatService: service, toolExecutor: FakeToolExecutor()
+            messages: [], agent: agent, provider: provider,
+            chatService: service, registry: .init(tools: [])
         )
         #expect(streamingIDs.count == 2)
         #expect(Set(streamingIDs).count == 2)
@@ -240,11 +234,8 @@ extension ChatTurnPresentationTests {
         _ = try await ChatTurnHost.run(
             presenting: loop,
             messages: [],
-            tools: toolDefinitions,
-            agent: agent,
-            provider: provider,
-            chatService: service,
-            toolExecutor: FakeToolExecutor()
+            agent: agent, provider: provider,
+            chatService: service, registry: FakeToolExecutor().registry()
         )
         #expect(saved.withLock { $0.contains { $0.toolCallID == "done" } })
     }

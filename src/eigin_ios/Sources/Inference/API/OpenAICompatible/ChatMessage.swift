@@ -1,5 +1,10 @@
 import Foundation
 
+/// Local presentation metadata for a committed tool result. Never sent to a provider.
+enum ToolResultDisposition: String, Codable, Sendable {
+    case denied
+}
+
 /// A single message in an OpenAI-compatible chat conversation, identified by its role (e.g. "user",
 /// "assistant",
 /// "system").
@@ -10,6 +15,7 @@ struct ChatMessage: Codable, Sendable {
     var role: String
     var content: String?
     var toolCallID: String?
+    var toolResultDisposition: ToolResultDisposition?
     /// Function name for tool role messages (OpenAI spec).
     var name: String?
     var toolCalls: [ToolCall]?

@@ -3,7 +3,7 @@ use crate::inference::InferenceError;
 const MAX_BYTES: usize = 1024 * 1024;
 
 #[derive(Default)]
-pub(super) struct SseBuffer {
+pub(crate) struct SseBuffer {
     bytes: Vec<u8>,
     skip_lf: bool,
 }

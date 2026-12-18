@@ -21,6 +21,14 @@ final class URLSessionHTTPTransport: HttpTransport, @unchecked Sendable {
     }
 
     func startRequest(id: UInt64, request: HttpRequest, completion: HttpResponseHeadCallback) {
+        startRequest(id: id, request: request, completion: completion, pinned: false, additionalHeaders: nil)
+    }
+
+    typealias AdditionalHeaders = @Sendable () async throws(HttpTransportError) -> [String: String]
+
+    func startRequest(id: UInt64, request: HttpRequest, completion: HttpResponseHeadCallback,
+                      pinned: Bool, additionalHeaders: AdditionalHeaders?)
+    {
         guard let url = URL(string: request.url) else {
             completion.fail(reason: "Invalid HTTP URL")
             return
@@ -34,9 +42,9 @@ final class URLSessionHTTPTransport: HttpTransport, @unchecked Sendable {
         }
         // Injected sessions can persist streaming responses despite the task delegate's cache veto.
         native.setValue("no-store", forHTTPHeaderField: "Cache-Control")
-        let exchange = URLSessionExchange(session: session, request: native, head: completion)
+        let exchange = URLSessionExchange(session: session, request: native, head: completion, pinned: pinned)
         lock.withLock { exchanges[id] = exchange }
-        exchange.start()
+        exchange.start(additionalHeaders: additionalHeaders)
     }
 
     func read(id: UInt64, completion: HttpBodyChunkCallback) {
@@ -59,6 +67,8 @@ private final class URLSessionExchange: NSObject, URLSessionDataDelegate, @unche
     private let request: URLRequest
     private let head: HttpResponseHeadCallback
     private let lock = NSLock()
+    private let pinned: Bool
+    private var preparation: Task<Void, Never>?
     private var task: URLSessionDataTask?
     private var pending: HttpBodyChunkCallback?
     private var buffer = Data()
@@ -68,13 +78,35 @@ private final class URLSessionExchange: NSObject, URLSessionDataDelegate, @unche
     private var failure: String?
     private var networkError: NSError?
 
-    init(session: URLSession, request: URLRequest, head: HttpResponseHeadCallback) {
+    init(session: URLSession, request: URLRequest, head: HttpResponseHeadCallback, pinned: Bool) {
+        self.pinned = pinned
         self.session = session
         self.request = request
         self.head = head
     }
 
-    func start() {
+    func start(additionalHeaders: URLSessionHTTPTransport.AdditionalHeaders?) {
+        guard let additionalHeaders else { send(request); return }
+        lock.withLock {
+            guard !closed else { return }
+            preparation = Task { [weak self] in
+                do throws(HttpTransportError) {
+                    let headers = try await additionalHeaders()
+                    guard let self, !Task.isCancelled else { return }
+                    var prepared = request
+                    for (key, value) in headers {
+                        prepared.setValue(value, forHTTPHeaderField: key)
+                    }
+                    send(prepared)
+                } catch {
+                    guard !Task.isCancelled else { return }
+                    self?.head.failWithError(error: error)
+                }
+            }
+        }
+    }
+
+    private func send(_ request: URLRequest) {
         lock.withLock {
             guard !closed else { return }
             let task = session.dataTask(with: request)
@@ -117,6 +149,8 @@ private final class URLSessionExchange: NSObject, URLSessionDataDelegate, @unche
             buffer = Data()
             return result
         }
+        let pendingPreparation = lock.withLock { preparation }
+        pendingPreparation?.cancel()
         resources.0?.cancel()
         resources.1?.fail(reason: "HTTP response closed")
         head.fail(reason: "HTTP response closed")
@@ -144,7 +178,7 @@ private final class URLSessionExchange: NSObject, URLSessionDataDelegate, @unche
         _: URLSession, task _: URLSessionTask, willPerformHTTPRedirection _: HTTPURLResponse,
         newRequest: URLRequest, completionHandler: @escaping @Sendable (URLRequest?) -> Void
     ) {
-        guard let original = request.url, let redirected = newRequest.url else { completionHandler(nil); return }
+        guard !pinned, let original = request.url, let redirected = newRequest.url else { completionHandler(nil); return }
         func origin(_ url: URL) -> String {
             "\(url.scheme?.lowercased() ?? "")://\(url.host?.lowercased() ?? ""):\(url.port ?? (url.scheme?.lowercased() == "https" ? 443 : 80))"
         }

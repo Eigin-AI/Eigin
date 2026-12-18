@@ -37,11 +37,8 @@ extension ChatTurnPresentationTests {
         let produced = try await ChatTurnHost.run(
             presenting: loop,
             messages: [ChatMessage(role: "user", content: "Read bad core")],
-            tools: toolDefinitions,
-            agent: agent,
-            provider: provider,
-            chatService: fakeChatService,
-            toolExecutor: fakeToolExecutor
+            agent: agent, provider: provider,
+            chatService: fakeChatService, registry: fakeToolExecutor.registry()
         )
 
         #expect(produced.count == 3)
@@ -98,18 +95,15 @@ extension ChatTurnPresentationTests {
 
         let refreshTools: ChatTurnHost.ToolRefresh = {
             Issue.record("Local inline execution must not refresh the batch registry")
-            return (tools: [], executor: fakeToolExecutor)
+            return .init(tools: [])
         }
 
         let produced = try await ChatTurnHost.run(
             presenting: loop,
             refreshTools: refreshTools,
             messages: [ChatMessage(role: "user", content: "Who am I?")],
-            tools: toolDefinitions,
-            agent: agent,
-            provider: provider,
-            chatService: fakeChatService,
-            toolExecutor: fakeToolExecutor
+            agent: agent, provider: provider,
+            chatService: fakeChatService, registry: fakeToolExecutor.registry()
         )
 
         // Expected: assistant(tool_calls:[inline_1]) + tool(result) + assistant(prose)
@@ -136,8 +130,8 @@ extension ChatTurnPresentationTests {
         let loop = ChatTurnPresentation()
         let produced = try await ChatTurnHost.run(
             presenting: loop,
-            messages: [], tools: nil, agent: agent, provider: provider,
-            chatService: service, toolExecutor: FakeToolExecutor()
+            messages: [], agent: agent, provider: provider,
+            chatService: service, registry: .init(tools: [])
         )
         #expect(produced.count == 1)
         #expect(produced.last?.content == "Hello 🌍!")
@@ -160,8 +154,8 @@ extension ChatTurnPresentationTests {
         let loop = ChatTurnPresentation(permissionPolicy: AlwaysAllowPolicy())
         let produced = try await ChatTurnHost.run(
             presenting: loop,
-            messages: [ChatMessage(role: "user", content: "Read")], tools: toolDefinitions,
-            agent: agent, provider: provider, chatService: service, toolExecutor: executor
+            messages: [ChatMessage(role: "user", content: "Read")],
+            agent: agent, provider: provider, chatService: service, registry: executor.registry()
         )
         #expect(produced.map(\.role) == ["assistant", "tool", "assistant", "tool", "assistant"])
         #expect(produced[0].content == nil)
@@ -197,11 +191,8 @@ extension ChatTurnPresentationTests {
         let produced = try await ChatTurnHost.run(
             presenting: loop,
             messages: [],
-            tools: nil,
-            agent: agent,
-            provider: provider,
-            chatService: service,
-            toolExecutor: executor
+            agent: agent, provider: provider,
+            chatService: service, registry: executor.registry()
         )
         #expect(produced.isEmpty)
         #expect(executor.calls.isEmpty)
@@ -231,11 +222,8 @@ extension ChatTurnPresentationTests {
             try await ChatTurnHost.run(
                 presenting: loop,
                 messages: [],
-                tools: nil,
-                agent: agent,
-                provider: provider,
-                chatService: service,
-                toolExecutor: executor
+                agent: agent, provider: provider,
+                chatService: service, registry: .init(tools: [executor])
             )
         }
         for await _ in entered {
@@ -290,8 +278,8 @@ extension ChatTurnPresentationTests {
         let old = Task {
             try await ChatTurnHost.run(
                 presenting: loop,
-                messages: [], tools: nil, agent: agent, provider: provider,
-                chatService: service, toolExecutor: executor
+                messages: [], agent: agent, provider: provider,
+                chatService: service, registry: .init(tools: [executor])
             )
         }
         for await _ in entered {
@@ -306,8 +294,8 @@ extension ChatTurnPresentationTests {
             nextService.enqueueEventStream([.contentDelta("New answer"), .finished(.stop)])
             newMessages = try await ChatTurnHost.run(
                 presenting: loop,
-                messages: [], tools: nil, agent: agent, provider: provider,
-                chatService: nextService, toolExecutor: FakeToolExecutor()
+                messages: [], agent: agent, provider: provider,
+                chatService: nextService, registry: .init(tools: [])
             )
             #expect(newMessages.map(\.content) == ["New answer"])
         }
@@ -346,20 +334,21 @@ extension ChatTurnPresentationTests {
             [.toolCall(calls[1]), .finished(.toolCalls)],
             [.contentDelta("Done"), .providerMetadata(["final": "omitted"]), .finished(.stop)],
         ])
-        let definitions = toolDefinitions
-        let updated = Array(definitions.prefix(1))
+        let updated = refreshed.registry()
         let loop = ChatTurnPresentation(permissionPolicy: AlwaysAllowPolicy())
-        let refreshTools: ChatTurnHost.ToolRefresh = { (tools: updated, executor: refreshed) }
+        let refreshTools: ChatTurnHost.ToolRefresh = { updated }
         let produced = try await ChatTurnHost.run(
             presenting: loop,
             refreshTools: refreshTools,
-            messages: [ChatMessage(role: "user", content: "Activate")], tools: definitions,
-            agent: agent, provider: provider, chatService: service, toolExecutor: original
+            messages: [ChatMessage(role: "user", content: "Activate")],
+            agent: agent, provider: provider, chatService: service, registry: original.registry([
+                "read_core",
+                "old_tool",
+            ])
         )
         #expect(original.calls.map(\.id) == ["activate"])
         #expect(refreshed.calls.map(\.id) == ["new_tool"])
-        #expect(service.capturedEventTools?.map { $0.function.name } == updated
-            .map { $0.function.name })
+        #expect(service.capturedEventTools?.map { $0.function.name } == ["read_core"])
         #expect(produced[0].providerMetadata == ["signature": "last"])
         #expect(produced.last?.providerMetadata == nil)
         #expect(service.capturedEventMessages.contains { $0.toolCallID == "new_tool" })
@@ -383,11 +372,8 @@ extension ChatTurnPresentationTests {
         _ = try await ChatTurnHost.run(
             presenting: loop,
             messages: [ChatMessage(role: "user", content: "Hello")],
-            tools: nil,
-            agent: agent,
-            provider: provider,
-            chatService: fakeChatService,
-            toolExecutor: fakeToolExecutor
+            agent: agent, provider: provider,
+            chatService: fakeChatService, registry: fakeToolExecutor.registry([])
         )
 
         // The runner is always built and passed; the fake captures it.

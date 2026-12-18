@@ -42,11 +42,8 @@ extension ChatTurnPresentationTests {
         _ = try await ChatTurnHost.run(
             presenting: loop,
             messages: [ChatMessage(role: "user", content: "Read my identity")],
-            tools: toolDefinitions,
-            agent: agent,
-            provider: provider,
-            chatService: fakeChatService,
-            toolExecutor: fakeToolExecutor
+            agent: agent, provider: provider,
+            chatService: fakeChatService, registry: fakeToolExecutor.registry()
         )
 
         #expect(segmentEnds == (hasProse ? 1 : 0))
@@ -70,11 +67,8 @@ extension ChatTurnPresentationTests {
         _ = try await ChatTurnHost.run(
             presenting: loop,
             messages: [ChatMessage(role: "user", content: "Hi")],
-            tools: nil,
-            agent: agent,
-            provider: provider,
-            chatService: fakeChatService,
-            toolExecutor: fakeToolExecutor
+            agent: agent, provider: provider,
+            chatService: fakeChatService, registry: fakeToolExecutor.registry([])
         )
 
         #expect(segmentEnds == 0)
@@ -116,11 +110,8 @@ extension ChatTurnPresentationTests {
         let produced = try await ChatTurnHost.run(
             presenting: loop,
             messages: [ChatMessage(role: "user", content: "Read my identity")],
-            tools: toolDefinitions,
-            agent: agent,
-            provider: provider,
-            chatService: fakeChatService,
-            toolExecutor: fakeToolExecutor
+            agent: agent, provider: provider,
+            chatService: fakeChatService, registry: fakeToolExecutor.registry()
         )
 
         #expect(hookOrder == ["before read_core 0", "after 1", "before read_core 1", "after 2"])
@@ -161,11 +152,8 @@ extension ChatTurnPresentationTests {
         _ = try await ChatTurnHost.run(
             presenting: loop,
             messages: [ChatMessage(role: "user", content: "Read my identity")],
-            tools: toolDefinitions,
-            agent: agent,
-            provider: provider,
-            chatService: fakeChatService,
-            toolExecutor: fakeToolExecutor
+            agent: agent, provider: provider,
+            chatService: fakeChatService, registry: fakeToolExecutor.registry()
         )
 
         #expect(eventStatusAtSuspension == .executing)
@@ -216,12 +204,8 @@ extension ChatTurnPresentationTests {
 
         let produced = try await ChatTurnHost.run(
             presenting: loop,
-            messages: messages,
-            tools: toolDefinitions,
-            agent: agent,
-            provider: provider,
-            chatService: fakeChatService,
-            toolExecutor: fakeToolExecutor
+            messages: messages, agent: agent, provider: provider,
+            chatService: fakeChatService, registry: fakeToolExecutor.registry()
         )
 
         let proseMessages = produced.filter { $0.role == "assistant" && $0.content != nil }

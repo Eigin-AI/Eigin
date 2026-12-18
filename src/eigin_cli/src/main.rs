@@ -25,6 +25,8 @@ enum Command {
 
 #[derive(Subcommand)]
 enum ExperimentalCommand {
+    /// Run one complete SDK chat turn and print its final answer.
+    Turn(inference::turn::Turn),
     /// Discover models and run inference without an agent.
     Inference {
         #[command(subcommand)]
@@ -52,6 +54,9 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
         Command::Experimental {
             command: ExperimentalCommand::Inference { command },
         } => inference::run(command)?,
+        Command::Experimental {
+            command: ExperimentalCommand::Turn(turn),
+        } => futures::executor::block_on(turn.run())?,
     }
     Ok(())
 }

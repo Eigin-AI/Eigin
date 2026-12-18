@@ -30,9 +30,6 @@ packages:
   HighlightSwift:
     url: https://github.com/appstefan/highlightswift
     revision: "99c431b38a1444a5fd6a4978307fbbefe3a7af53"
-  MCP:
-    url: https://github.com/modelcontextprotocol/swift-sdk
-    exactVersion: "0.11.0"
   FluidAudio:
     url: https://github.com/42futures/FluidAudio.git
     revision: "c871ad199339efa2db58d60968d93a4c76417b0b"
@@ -151,7 +148,6 @@ targets:
         product: iosMath
       - package: HighlightSwift
         product: HighlightSwift
-      - package: MCP
       - package: FluidAudio
       - package: swift-transformers
         product: Tokenizers
@@ -383,7 +379,6 @@ targets:
         product: iosMath
       - package: HighlightSwift
         product: HighlightSwift
-      - package: MCP
       - package: FluidAudio
       - package: swift-transformers
         product: Tokenizers

@@ -11,15 +11,16 @@ impl ChatTurnHost for HeadlessHost {
         self.0.prepare(context, inline)
     }
 
-    fn execute(
+    fn invoke_host_tool(
         &self,
+        handle: String,
         call: InferenceToolCall,
         completion: ToolCompletion,
     ) -> BoxFuture<'_, ToolExecution> {
-        self.0.execute(call, completion)
+        self.0.invoke_host_tool(handle, call, completion)
     }
 
-    fn refresh_tools(&self) -> BoxFuture<'_, Option<Vec<InferenceToolDefinition>>> {
+    fn refresh_tools(&self) -> BoxFuture<'_, Option<Arc<TurnToolRegistry>>> {
         self.0.refresh_tools()
     }
 

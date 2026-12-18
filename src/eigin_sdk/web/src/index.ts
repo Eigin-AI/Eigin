@@ -10,6 +10,7 @@ export * from "./knowledge";
 export * from "./system-hints";
 export * from "./inference";
 export * from "./eigin-relay";
+export * as experimentalTurn from "./experimental-turn";
 
 export {
   ModelCatalog,

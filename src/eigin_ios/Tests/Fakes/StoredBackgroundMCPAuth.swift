@@ -3,6 +3,8 @@ import Foundation
 import Testing
 
 struct StoredBackgroundMCPAuth: MCPOAuthService {
+    var beforeToken: (@Sendable () async -> Void)?
+
     func discoverOAuth(for serverURL: URL) async throws -> OAuthConfiguration? {
         Issue.record("Initiative must not discover authorization")
         return nil
@@ -14,7 +16,8 @@ struct StoredBackgroundMCPAuth: MCPOAuthService {
     }
 
     func validToken(for serverID: UUID) async throws -> String? {
-        "stored-token"
+        await beforeToken?()
+        return "stored-token"
     }
 
     func clearTokens(for serverID: UUID) {}

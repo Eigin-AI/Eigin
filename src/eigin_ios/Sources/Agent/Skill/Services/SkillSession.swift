@@ -18,6 +18,7 @@ final class SkillSession {
     struct ToolHandle {
         let tool: any Tool
         let integration: Capability?
+        let providerID: UUID
     }
 
     private var toolsBySkill: [String: [ToolHandle]] = [:]
@@ -83,8 +84,13 @@ final class SkillSession {
     }
 
     func toolHandles(skills: [Skill]? = nil) -> [ToolHandle] {
-        (skills ?? activeSkills).flatMap { toolsBySkill[$0.id] ?? [] }
-            .filter { allows($0.tool.name) }
+        // Several skills can request the same provider. Leave name collisions between providers to
+        // Rust.
+        var seen = [UUID: Set<String>]()
+        return (skills ?? activeSkills).flatMap { toolsBySkill[$0.id] ?? [] }
+            .filter {
+                allows($0.tool) && seen[$0.providerID, default: []].insert($0.tool.name).inserted
+            }
     }
 
     /// Refreshes skill projections and tools from current connections and provider selections.
@@ -195,9 +201,9 @@ final class SkillSession {
         }
     }
 
-    private func allows(_ name: String) -> Bool {
-        if toolAccess == .preparation, !PreparationToolPolicy.allows(name) { return false }
-        let level = permissionPolicy.permissionLevel(for: name)
+    private func allows(_ tool: any Tool) -> Bool {
+        if toolAccess == .preparation, !PreparationToolPolicy.allows(tool.name) { return false }
+        let level = permissionPolicy.permissionLevel(capabilities: tool.capabilities)
         return toolAccess == .interactive ? level != .never : level == .always
     }
 

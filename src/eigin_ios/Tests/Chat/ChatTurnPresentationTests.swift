@@ -12,7 +12,7 @@ struct ChatTurnPresentationTests {
     func makeTestContext() throws -> (Agent, Provider, ModelContainer) {
         let config = ModelConfiguration(isStoredInMemoryOnly: true)
         let container = try ModelContainer(
-            for: Schema(SchemaV1.models, version: SchemaV1.versionIdentifier),
+            for: Schema(SchemaV15.models, version: SchemaV15.versionIdentifier),
             configurations: config
         )
         let provider = Provider(name: "Test", baseURL: "https://fake.local")
@@ -25,28 +25,6 @@ struct ChatTurnPresentationTests {
         container.mainContext.insert(agent)
 
         return (agent, provider, container)
-    }
-
-    @MainActor var toolDefinitions: [ToolDefinition] {
-        Container.shared.knowledgeService.register { PreviewKnowledgeService() }
-        Container.shared.intentService.register { PreviewIntentService() }
-        return ToolRegistry.chat(
-            permissionPolicy: AlwaysAllowPolicy()
-        ).definitions
-    }
-
-    private final class RecordingNativeExecutor: ToolExecutor {
-        let registry: ToolRegistry
-        @MainActor var calls: [String] = []
-
-        init(registry: ToolRegistry) {
-            self.registry = registry
-        }
-
-        @MainActor func dispatch(_ call: ToolCall, agent: Agent) async -> ToolDispatchResult {
-            calls.append(call.id)
-            return await registry.dispatch(call, agent: agent)
-        }
     }
 
     @Test(arguments: [ToolPermissionLevel.always, .ask])
@@ -62,7 +40,6 @@ struct ChatTurnPresentationTests {
         service.enqueueEventStream([.toolCall(call), .finished(.toolCalls)])
         service.enqueueEventStream([.contentDelta("Answer"), .finished(.stop)])
         let registry = ToolRegistry(tools: [ReadCoreTool()])
-        let recorder = RecordingNativeExecutor(registry: registry)
         let policy = AgentPermissionPolicy(
             builtInGrants: ["read_core": permission],
             discoveredGrants: [:], chatGrants: [], canPromptUser: true
@@ -70,7 +47,7 @@ struct ChatTurnPresentationTests {
         let host = await ChatTurnHost(
             request: .init(
                 messages: [ChatMessage(role: "user", content: "Who are you?")],
-                tools: registry.definitions,
+                registry: registry,
                 agent: agent, provider: provider, model: agent.model, cacheKey: nil, sentAt: nil,
                 routing: nil, conversationID: nil, initialInstruction: nil,
                 propagatesStreamCancellation: false
@@ -79,7 +56,6 @@ struct ChatTurnPresentationTests {
                 paging: ContextPagingSession(),
                 routing: Container.shared.modelRouter().inferenceContext(),
                 chatService: service,
-                executor: recorder,
                 refreshCatalog: { _ in nil }
             ),
             toolExecution: NativeToolExecution(permissionPolicy: policy)
@@ -87,10 +63,10 @@ struct ChatTurnPresentationTests {
         let output = try await host.makeTurn().run()
         let results = service.capturedEventMessages
             .filter { $0.role == "tool" && $0.toolCallID == call.id }
-        #expect(recorder.calls == (permission == .always ? [call.id] : []))
         #expect(results.count == 1)
         #expect(results.first?.content?
-            .contains(permission == .always ? "test agent" : "open the app") == true)
+            .contains(permission == .always ? "test agent" :
+                "cannot respond to a permission request") == true)
         #expect(host.messages(output).last?.content == "Answer")
     }
 
@@ -128,14 +104,15 @@ struct ChatTurnPresentationTests {
         if checkpoint {
             refreshTools = {
                 savedCheckpoint = loop.stop()
-                return ([], FakeToolExecutor())
+                return .init(tools: [])
             }
         }
         _ = try await ChatTurnHost.run(
             presenting: loop,
             refreshTools: refreshTools,
-            messages: [ChatMessage(role: "user", content: "Hello")], tools: nil,
-            agent: agent, provider: provider, chatService: service, toolExecutor: FakeToolExecutor()
+            messages: [ChatMessage(role: "user", content: "Hello")],
+            agent: agent, provider: provider, chatService: service,
+            registry: FakeToolExecutor().registry(["lookup"])
         )
         var continuation = service.capturedEventMessages
         if checkpoint {
@@ -207,15 +184,19 @@ struct ChatTurnPresentationTests {
     }
 }
 
-struct SuspendedOptionsExecutor: ToolExecutor {
+struct SuspendedOptionsExecutor: Tool {
     let executeOptions: @MainActor @Sendable (ToolCall) async -> Void
+    let name = "present_options"
+    let displayName = "Options"
+    let executionMode = ToolExecutionMode.interactive
+    let capabilities = [PresentOptionsTool.capability]
 
-    func executionMode(for toolName: String) -> ToolExecutionMode {
-        .interactive
+    func definition() -> ToolDefinition {
+        .init(name: name, description: displayName, parameters: .init(type: "object"))
     }
 
-    @MainActor func dispatch(_ toolCall: ToolCall, agent: Agent) async -> ToolDispatchResult {
+    @MainActor func execute(_ toolCall: ToolCall, agent: Agent) async -> ToolResult {
         await executeOptions(toolCall)
-        return .completed(.init(toolCallID: toolCall.id, content: "Dismissed", isError: false))
+        return .init(toolCallID: toolCall.id, content: "Dismissed", isError: false)
     }
 }

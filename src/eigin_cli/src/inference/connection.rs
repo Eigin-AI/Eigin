@@ -39,6 +39,28 @@ pub(crate) struct Connection {
 }
 
 impl Connection {
+    pub(super) fn relay_config(&self, chat: bool) -> Result<EiginRelayProviderConfig, Error> {
+        if !matches!(self.provider, ProviderKind::EiginRelay) {
+            return Err(invalid("web_search requires --provider eigin-relay"));
+        }
+        if self.api_key_env.is_some() || self.no_auth {
+            return Err(invalid(
+                "EiginRelay uses --relay-key-env and --credit-token-env, not --api-key-env or --no-auth",
+            ));
+        }
+        let key = self
+            .relay_key_env
+            .as_deref()
+            .ok_or_else(|| invalid("EiginRelay requires --relay-key-env NAME"))?;
+        if chat && self.credit_token_env.is_empty() {
+            return Err(invalid("EiginRelay chat requires --credit-token-env NAME"));
+        }
+        Ok(EiginRelayProviderConfig {
+            base_url: self.base_url.clone(),
+            relay_key: secret(key)?,
+        })
+    }
+
     pub(super) fn provider(self, chat: bool) -> Result<Provider, Error> {
         match self.provider {
             ProviderKind::OpenAiCompatible
@@ -68,27 +90,14 @@ impl Connection {
                 })
             }
             ProviderKind::EiginRelay => {
-                if self.api_key_env.is_some() || self.no_auth {
-                    return Err(invalid(
-                        "EiginRelay uses --relay-key-env and --credit-token-env, not --api-key-env or --no-auth",
-                    ));
-                }
-                let key = self
-                    .relay_key_env
-                    .ok_or_else(|| invalid("EiginRelay requires --relay-key-env NAME"))?;
-                if chat && self.credit_token_env.is_empty() {
-                    return Err(invalid("EiginRelay chat requires --credit-token-env NAME"));
-                }
+                let config = self.relay_config(chat)?;
                 let tokens = self
                     .credit_token_env
                     .iter()
                     .map(|name| secret(name))
                     .collect::<Result<Vec<_>, _>>()?;
                 Ok(Provider::EiginRelay(EiginRelayProvider::new(
-                    EiginRelayProviderConfig {
-                        base_url: self.base_url,
-                        relay_key: secret(&key)?,
-                    },
+                    config,
                     Box::new(Wallets(Mutex::new(tokens))),
                 )?))
             }

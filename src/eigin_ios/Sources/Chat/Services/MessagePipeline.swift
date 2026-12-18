@@ -61,10 +61,9 @@ enum MessagePipeline {
         /// Original history order used to retain stored rows through compaction.
         let historyMessageIDs: [String]
         let registry: ToolRegistry
-        let skillSession: SkillSession
+        let refreshTools: ChatTurnHost.ToolRefresh
         let estimatedTokens: Int
         let contextWindow: Int
-        let compactToolRefresh: Bool
         let isSmallContext: Bool
     }
 
@@ -136,24 +135,17 @@ enum MessagePipeline {
         let allActiveSkills = BundledSkill.alwaysActive + skillSession.activeSkills
             .filter { !$0.alwaysActive }
 
-        // Build tool registry
+        let toolContext = ToolContext(
+            voiceNames: voiceNames, accessPolicy: accessPolicy,
+            spaceID: spaceID, chatID: chatID, agentID: agent.id,
+            canPromptUser: permissionPolicy.canPromptUser, skillSession: skillSession,
+            onBrowse: onBrowse, onPresentOptions: onPresentOptions,
+            onConnectCapability: onConnectCapability,
+            skillConnectionGate: skillConnectionGate, userMessageID: userMessageID
+        )
         let catalog = ToolRegistry.chatCatalog(
-            context: ToolContext(
-                voiceNames: voiceNames,
-                accessPolicy: accessPolicy,
-                spaceID: spaceID,
-                chatID: chatID,
-                agentID: agent.id,
-                canPromptUser: permissionPolicy.canPromptUser,
-                skillSession: skillSession,
-                onBrowse: onBrowse,
-                onPresentOptions: onPresentOptions,
-                onConnectCapability: onConnectCapability,
-                skillConnectionGate: skillConnectionGate,
-                userMessageID: userMessageID
-            ),
-            compact: profile.small, permissionPolicy: permissionPolicy,
-            activeSkills: allActiveSkills, mcpSkills: mcpSkills
+            context: toolContext, compact: profile.small,
+            permissionPolicy: permissionPolicy, mcpSkills: mcpSkills
         )
 
         let hintInput = SystemHintInput(
@@ -197,7 +189,10 @@ enum MessagePipeline {
             prepared,
             history: messages,
             registry: catalog.bind(prepared.tools, small: profile.small),
-            skillSession: skillSession,
+            refreshTools: TurnTools.refresh(
+                context: toolContext, session: skillSession, agent: agent,
+                compact: prepared.compactToolRefresh
+            ),
             profile: profile,
             reasoningOrigin: ReasoningOrigin.destination(
                 providerID: agent.providerID, baseURL: provider.baseURL, model: turnModel
@@ -265,7 +260,7 @@ enum MessagePipeline {
         _ prepared: EiginSDK.Experimental.Agent.Prepared,
         history messages: [ChatMessage],
         registry: ToolRegistry,
-        skillSession: SkillSession,
+        refreshTools: @escaping ChatTurnHost.ToolRefresh,
         profile: EiginSDK.Experimental.Agent.ModelProfile,
         reasoningOrigin: ReasoningOrigin?
     ) -> TurnInputs {
@@ -288,10 +283,9 @@ enum MessagePipeline {
             apiMessages: apiMessages,
             historyMessageIDs: messages.map(\.localID),
             registry: registry,
-            skillSession: skillSession,
+            refreshTools: refreshTools,
             estimatedTokens: estimatedTokens,
             contextWindow: Int(profile.contextWindow),
-            compactToolRefresh: prepared.compactToolRefresh,
             isSmallContext: profile.small
         )
     }

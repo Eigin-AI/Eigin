@@ -23,8 +23,8 @@ extension ChatTurnPresentationTests {
         do {
             let produced = try await ChatTurnHost.run(
                 presenting: loop,
-                messages: [], tools: nil, agent: agent, provider: provider,
-                chatService: service, toolExecutor: FakeToolExecutor()
+                messages: [], agent: agent, provider: provider,
+                chatService: service, registry: .init(tools: [])
             )
             #expect(!local)
             #expect(produced.map(\.content) == ["Partial", "Done"])
@@ -46,12 +46,8 @@ extension ChatTurnPresentationTests {
         await #expect(throws: StreamCompletionError.self) {
             try await ChatTurnHost.run(
                 presenting: loop,
-                messages: [],
-                tools: nil,
-                agent: agent,
-                provider: provider,
-                chatService: service,
-                toolExecutor: FakeToolExecutor()
+                messages: [], agent: agent, provider: provider,
+                chatService: service, registry: .init(tools: [])
             )
         }
         #expect(loop.roundsExecuted == 1)
@@ -83,11 +79,8 @@ extension ChatTurnPresentationTests {
         let produced = try await ChatTurnHost.run(
             presenting: loop,
             messages: [ChatMessage(role: "user", content: "Hi")],
-            tools: nil,
-            agent: agent,
-            provider: provider,
-            chatService: fakeChatService,
-            toolExecutor: FakeToolExecutor()
+            agent: agent, provider: provider,
+            chatService: fakeChatService, registry: .init(tools: [])
         )
 
         #expect(refresher.refreshCallCount == 1)
@@ -119,11 +112,8 @@ extension ChatTurnPresentationTests {
         let produced = try await ChatTurnHost.run(
             presenting: loop,
             messages: [ChatMessage(role: "user", content: "Hi")],
-            tools: nil,
-            agent: agent,
-            provider: provider,
-            chatService: fakeChatService,
-            toolExecutor: FakeToolExecutor()
+            agent: agent, provider: provider,
+            chatService: fakeChatService, registry: .init(tools: [])
         )
 
         #expect(produced.count == 1)
@@ -174,11 +164,8 @@ extension ChatTurnPresentationTests {
             try await ChatTurnHost.run(
                 presenting: loop,
                 messages: [ChatMessage(role: "user", content: "Hi")],
-                tools: nil,
-                agent: agent,
-                provider: provider,
-                chatService: service,
-                toolExecutor: FakeToolExecutor()
+                agent: agent, provider: provider,
+                chatService: service, registry: .init(tools: [])
             )
         }
         #expect(agent.model == "gpt-4.1")
@@ -204,11 +191,8 @@ extension ChatTurnPresentationTests {
         _ = try await ChatTurnHost.run(
             presenting: loop,
             messages: [ChatMessage(role: "user", content: "Hi")],
-            tools: nil,
-            agent: agent,
-            provider: provider,
-            chatService: service,
-            toolExecutor: FakeToolExecutor()
+            agent: agent, provider: provider,
+            chatService: service, registry: .init(tools: [])
         )
         #expect(loop.activeModel == "gpt-4.1-mini")
         #expect(agent.model == "gpt-4.1")
@@ -228,11 +212,8 @@ extension ChatTurnPresentationTests {
         _ = try await ChatTurnHost.run(
             presenting: loop,
             messages: [ChatMessage(role: "user", content: "Hi")],
-            tools: nil,
-            agent: agent,
-            provider: provider,
-            chatService: fakeChatService,
-            toolExecutor: FakeToolExecutor(),
+            agent: agent, provider: provider,
+            chatService: fakeChatService, registry: .init(tools: []),
             model: "gemma-4-e2b"
         )
 
@@ -269,11 +250,8 @@ extension ChatTurnPresentationTests {
             try await ChatTurnHost.run(
                 presenting: ChatTurnPresentation(),
                 messages: [ChatMessage(role: "user", content: "Hi")],
-                tools: nil,
-                agent: agent,
-                provider: provider,
-                chatService: fakeChatService,
-                toolExecutor: FakeToolExecutor()
+                agent: agent, provider: provider,
+                chatService: fakeChatService, registry: .init(tools: [])
             )
         }
     }

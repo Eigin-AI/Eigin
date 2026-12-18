@@ -1,6 +1,6 @@
 import EiginSDK
 
-/// Maps host permissions and runner failures without changing chat tool result payloads.
+/// Maps stored permissions and prompt responses to SDK values.
 enum ToolRunnerSDKConversion {
     typealias SDK = EiginSDK.Experimental.Agent
 
@@ -12,19 +12,12 @@ enum ToolRunnerSDKConversion {
         }
     }
 
-    static func grant(_ response: PermissionResponse) -> SDK.Grant {
+    static func grant(_ response: PermissionResponse) -> SDK.Grant? {
         switch response {
         case .allowOnce: .once
         case .allowForChat: .forChat
         case .deny: .deny
-        }
-    }
-
-    static func error(_ reason: SDK.Denial) -> String {
-        switch reason {
-        case .policy: Localized.Permission.toolDeniedByPolicy
-        case .promptUnavailable: "Permission required. Ask the user to open the app to grant permission for this action."
-        case .user: "User denied this action."
+        case .unavailable: nil
         }
     }
 }

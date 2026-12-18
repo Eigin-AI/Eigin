@@ -70,6 +70,12 @@ extension SchemaV12 {
                 attachments: attachments,
                 localID: id.uuidString
             )
+            if role == "tool", let data = toolCallsData {
+                msg.toolResultDisposition = try? JSONDecoder().decode(
+                    ToolResultDisposition.self,
+                    from: data
+                )
+            }
             if let data = reasoningHistoryData {
                 msg.reasoningHistory = ReasoningHistory.decodeStored(data)
             }

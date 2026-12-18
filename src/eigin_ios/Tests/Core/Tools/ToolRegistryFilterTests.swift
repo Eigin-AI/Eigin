@@ -73,14 +73,22 @@ struct ToolRegistryFilterTests {
         }
     }
 
-    @Test @MainActor func noGrantsPreservesAllStandardTools() {
-        let policy = AlwaysAllowPolicy()
-        let filtered = ToolRegistry.chat(permissionPolicy: policy)
-        let baseline = ToolRegistry.chat(permissionPolicy: AlwaysAllowPolicy())
-
-        let filteredNames = Set(filtered.definitions.map(\.function.name))
-        let baselineNames = Set(baseline.definitions.map(\.function.name))
-        #expect(filteredNames == baselineNames)
+    @Test @MainActor func restrictedInventoriesBindOnlyTheirSelectedTools() throws {
+        let policy = AgentPermissionPolicy(
+            builtInGrants: ["web_search": .never], discoveredGrants: [:], chatGrants: [],
+            canPromptUser: true
+        )
+        let selections: [ToolRegistry] = [
+            .chat(permissionPolicy: policy), .smallChat(permissionPolicy: policy),
+            .background(permissionPolicy: policy, onSignal: { _ in }),
+            .onboarding(agentID: UUID(), userName: "Sam", canCommit: false), .spaceBootstrap(),
+        ]
+        for selection in selections {
+            let snapshot = try TurnTools(selection, policy: policy, hasUI: false)
+            let inventory = try snapshot.registry.inventory().map(InferenceSDKConversion.definition)
+            #expect(inventory.map(\.function.name) == selection.definitions.map(\.function.name))
+            #expect(!inventory.contains { $0.function.name == "web_search" })
+        }
     }
 
     @Test @MainActor func followUpAvailabilityIsSeparateFromBackgroundNotify() {

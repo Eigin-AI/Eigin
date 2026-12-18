@@ -3,6 +3,10 @@ use serde::Deserialize;
 // TODO(#430): Retire Foundation compatibility when SDK-owned tool parsing and execution share a contract.
 /// Preserves Foundation's object parser acceptance without changing outgoing arguments.
 pub(crate) fn valid_object(arguments: &str) -> bool {
+    object(arguments).is_some()
+}
+
+pub(crate) fn object(arguments: &str) -> Option<serde_json::Value> {
     let input = arguments.strip_prefix('\u{feff}').unwrap_or(arguments);
     let bytes = input.as_bytes();
     let mut normalized = Vec::with_capacity(bytes.len());
@@ -24,7 +28,7 @@ pub(crate) fn valid_object(arguments: &str) -> bool {
                 b'{' | b'[' => {
                     depth += 1;
                     if depth > 512 {
-                        return false;
+                        return None;
                     }
                 }
                 b'}' | b']' => depth = depth.saturating_sub(1),
@@ -47,8 +51,9 @@ pub(crate) fn valid_object(arguments: &str) -> bool {
     }
     let mut parser = serde_json::Deserializer::from_slice(&normalized);
     parser.disable_recursion_limit();
-    serde_json::Value::deserialize(&mut parser).is_ok_and(|value| value.is_object())
-        && parser.end().is_ok()
+    let value = serde_json::Value::deserialize(&mut parser).ok()?;
+    parser.end().ok()?;
+    value.is_object().then_some(value)
 }
 
 #[cfg(test)]

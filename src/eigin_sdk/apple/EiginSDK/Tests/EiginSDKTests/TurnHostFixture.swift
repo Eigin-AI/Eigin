@@ -17,7 +17,10 @@ struct TurnHostFixture: FixtureAgent.TurnHost, FixtureAgent.TurnPresentation {
     let present: @Sendable (TestTurnPresentation) async -> Void
     let execute: @Sendable (FixtureInference.ToolCall) async -> FixtureInference.LocalToolResult
     var registered: (@Sendable (FixtureInference.ToolCall) async -> FixtureAgent.ToolExecution)?
-    let refresh: @Sendable () async -> [FixtureInference.ToolDefinition]?
+    var approval: @Sendable (FixtureInference.ToolCall) async -> FixtureAgent.Grant? = { _ in nil }
+    var persist: @Sendable ([String]) async -> Void = { _ in }
+    var progress: @Sendable (FixtureInference.ToolCall, FixtureAgent.Status) async -> Void = { _, _ in }
+    let refresh: @Sendable () async -> FixtureAgent.Registry?
     let completion: @Sendable () async -> Bool
     let classify: @Sendable (FixtureInference.RequestFailure) -> FixtureAgent.TurnFailure
 
@@ -26,7 +29,7 @@ struct TurnHostFixture: FixtureAgent.TurnHost, FixtureAgent.TurnPresentation {
         notify: @escaping @Sendable (FixtureAgent.ChatEvent) async -> Void = { _ in },
         present: @escaping @Sendable (TestTurnPresentation) async -> Void = { _ in },
         execute: @escaping @Sendable (FixtureInference.ToolCall) async -> FixtureInference.LocalToolResult,
-        refreshTools: @escaping @Sendable () async -> [FixtureInference.ToolDefinition]?,
+        refreshTools: @escaping @Sendable () async -> FixtureAgent.Registry?,
         completionRequested: @escaping @Sendable () async -> Bool = { false },
         classifyFailure: @escaping @Sendable (FixtureInference.RequestFailure) -> FixtureAgent.TurnFailure
     ) {
@@ -43,12 +46,24 @@ struct TurnHostFixture: FixtureAgent.TurnHost, FixtureAgent.TurnPresentation {
         try await prepareRequest(context, inline)
     }
 
-    func executeTool(_ call: FixtureInference.ToolCall) async -> FixtureAgent.ToolExecution {
+    func prompt(_ call: FixtureInference.ToolCall) async -> FixtureAgent.Grant? {
+        await approval(call)
+    }
+
+    func saveGrant(_ keys: [String]) async {
+        await persist(keys)
+    }
+
+    func toolStatus(_ call: FixtureInference.ToolCall, status: FixtureAgent.Status) async {
+        await progress(call, status)
+    }
+
+    func invokeHostTool(handle _: String, call: FixtureInference.ToolCall) async -> FixtureAgent.ToolExecution {
         if let registered { return await registered(call) }
         return .completed(.init(result: await execute(call)))
     }
 
-    func refreshTools() async -> [FixtureInference.ToolDefinition]? {
+    func refreshTools() async -> FixtureAgent.Registry? {
         await refresh()
     }
 

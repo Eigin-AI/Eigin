@@ -1,4 +1,5 @@
-use super::*;
+use super::dispatch;
+use crate::agent::chat_turn::*;
 use crate::{
     agent::{AgentRound, RoundToolResult, TurnAction},
     conversation::ConversationMessage,
@@ -6,18 +7,7 @@ use crate::{
 };
 
 impl ChatTurn {
-    pub(super) async fn execute_result(
-        &self,
-        call: InferenceToolCall,
-    ) -> crate::inference::local::LocalToolResult {
-        let completion = ToolCompletion {
-            call_id: call.id.clone(),
-            recorder: self.recorder.clone(),
-        };
-        self.host.execute(call, completion).await.0
-    }
-
-    pub(super) async fn execute_tools(
+    pub(in crate::agent::chat_turn) async fn execute_tools(
         &self,
         round: &AgentRound,
         assistant: ConversationMessage,
@@ -36,15 +26,21 @@ impl ChatTurn {
         for call in calls {
             self.present(TurnPresentation::BeforeTool { call: call.clone() })
                 .await?;
-            let result = self.wait(self.execute_result(call)).await?;
+            let reply = self
+                .wait(self.execute_tool(&call, dispatch::ToolExecutionMode::Batched))
+                .await?;
             self.present(TurnPresentation::AfterTool).await?;
-            let entry = self
-                .active_state()?
-                .output
-                .record_result(round.record_result(RoundToolResult {
-                    tool_call_id: result.tool_call_id,
-                    content: result.content,
-                })?)?;
+            let entry = {
+                let state = self.active_state()?;
+                let (result, status) = reply.for_history(&state, &call);
+                state.output.record_tool_result(
+                    round.record_result(RoundToolResult {
+                        tool_call_id: result.tool_call_id,
+                        content: result.content,
+                    })?,
+                    Some(status),
+                )?
+            };
             self.notify(ChatTurnEvent::Output {
                 entries: vec![entry],
             })

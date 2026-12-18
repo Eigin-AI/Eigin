@@ -1,54 +1,31 @@
 import Foundation
 
-/// Collects tools and dispatches calls by name lookup.
-struct ToolRegistry: ToolExecutor {
-    private let toolsByName: [String: any Tool]
+/// Selected implementations and presentation metadata for a turn snapshot.
+struct ToolRegistry: Sendable {
+    let tools: [any Tool]
     let isSmallContext: Bool
 
     private let coordinatesKnowledge: Bool
 
     init(tools: [any Tool], isSmallContext: Bool = false, coordinatesKnowledge: Bool = false) {
         self.coordinatesKnowledge = coordinatesKnowledge
-        var map = [String: any Tool]()
-        for tool in tools {
-            map[tool.name] = tool
-        }
-        toolsByName = map
+        self.tools = tools.sorted { $0.name < $1.name }
         self.isSmallContext = isSmallContext
     }
 
-    /// Tool definitions for passing to the chat service.
+    /// Preflight estimates only. Requests use the SDK turn context's inventory.
     var definitions: [ToolDefinition] {
-        toolsByName.values
-            .map { $0.definition() }
-            .sorted(by: { (a: ToolDefinition, b: ToolDefinition) in
-                a.function.name < b.function.name
-            })
+        tools.map { $0.definition() }
     }
 
     /// Maximum characters for tool result content in small-context mode.
     private static let smallContextResultLimit = 2000
 
-    func executionMode(for toolName: String) -> ToolExecutionMode {
-        toolsByName[toolName]?.executionMode ?? .background
-    }
-
-    func disclosure(for toolCall: ToolCall) -> ToolDisclosure? {
-        toolsByName[toolCall.function.name]?.disclosure(for: toolCall)
-    }
-
-    @MainActor func dispatch(_ toolCall: ToolCall, agent: Agent) async -> ToolDispatchResult {
-        guard let tool = toolsByName[toolCall.function.name] else {
-            AppLogger.warning(
-                "Unknown tool \(public: toolCall.function.name); registered: \(private: toolsByName.keys.sorted().joined(separator: ", "))",
-                category: .tool
-            )
-            return .rejected(.init(
-                toolCallID: toolCall.id,
-                content: ToolHelpers.output(errors: ["Unknown tool: \(toolCall.function.name)"]),
-                isError: true
-            ))
-        }
+    @MainActor func invoke(
+        _ tool: any Tool,
+        call toolCall: ToolCall,
+        agent: Agent
+    ) async -> ToolDispatchResult {
         var result: ToolResult
         if coordinatesKnowledge, tool.category == .knowledge {
             do {

@@ -79,6 +79,7 @@ final class ChatTurnPresentation {
     }
 
     private(set) var throttler: any StreamThrottling
+    var canPresentPermission: () -> Bool = { true }
     private(set) var toolExecution: NativeToolExecution
     var permissionPolicy: ToolPermissionPolicy {
         get { toolExecution.permissionPolicy }
@@ -120,7 +121,7 @@ final class ChatTurnPresentation {
 
     init(
         throttler: any StreamThrottling = StreamThrottler(),
-        permissionPolicy: ToolPermissionPolicy = AlwaysAllowPolicy()
+        permissionPolicy: ToolPermissionPolicy = AgentPermissionPolicy.defaults
     ) {
         self.throttler = throttler
         toolExecution = NativeToolExecution(permissionPolicy: permissionPolicy)
@@ -214,7 +215,7 @@ final class ChatTurnPresentation {
     }
 
     func beforeTool(_ call: EiginSDK.Experimental.Inference.ToolCall) async {
-        toolExecution.seedToolEvent(id: call.id, toolName: call.name, arguments: call.arguments)
+        toolExecution.update(call, status: .executing)
         await beforeToolCall?(call.name)
     }
 
@@ -258,7 +259,8 @@ final class ChatTurnPresentation {
     }
 
     func requestPermission(_ request: PermissionRequest) async -> PermissionResponse {
-        await toolExecution.requestPermission(request)
+        guard canPresentPermission() else { return .unavailable }
+        return await toolExecution.requestPermission(request)
     }
 
     /// Presents a browsing request and suspends until the UI resolves it.
@@ -323,8 +325,8 @@ final class ChatTurnPresentation {
     /// Stops the stream and returns a checkpoint of safe messages.
     /// Returns only messages that were safely committed before the stop point.
     func stop() -> [ChatMessage] {
-        guard startingTurn || activeOperation != nil || chatPhase != .idle || toolExecution
-            .activeCalls > 0 || pendingPermission != nil
+        guard startingTurn || activeOperation != nil || chatPhase != .idle || pendingPermission !=
+            nil
         else { return [] }
         shouldStop = true
         let checkpoint = activeOperation?.stop() ?? []

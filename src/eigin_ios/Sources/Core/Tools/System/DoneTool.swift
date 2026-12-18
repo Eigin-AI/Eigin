@@ -9,6 +9,10 @@ struct DoneTool: Tool {
     )
 
     let name = "done"
+    var capabilities: [ToolCapability] {
+        [Self.capability]
+    }
+
     var displayName: String {
         Self.capability.displayName
     }

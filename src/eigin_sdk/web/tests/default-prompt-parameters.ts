@@ -287,5 +287,17 @@ export const defaultPromptParameters = {
     "user"
   ],
   "title/first.jinja": [],
-  "title/retry.jinja": []
+  "title/retry.jinja": [],
+  "tools/approval_unavailable.jinja": [
+    "tool_name"
+  ],
+  "tools/invalid_arguments.jinja": [],
+  "tools/permission_blocked.jinja": [
+    "tool_name"
+  ],
+  "tools/timed_out.jinja": [],
+  "tools/unavailable.jinja": [],
+  "tools/user_denied.jinja": [
+    "tool_name"
+  ]
 };

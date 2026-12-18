@@ -25,7 +25,7 @@ import Foundation
 struct InlineToolRunner: Sendable {
     /// Execute a tool call and return its result.
     ///
-    /// Runs on the main actor — matching `ToolExecutor.execute` and the chat
+    /// Runs on the main actor — matching `Tool.execute` and the chat
     /// loop's `@MainActor` isolation — so the closure can touch UI state,
     /// update permissions, and append messages to the loop's history.
     let run: @MainActor @Sendable (ToolCall) async -> ToolResult

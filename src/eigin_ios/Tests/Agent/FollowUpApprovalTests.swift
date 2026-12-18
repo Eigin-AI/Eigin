@@ -72,11 +72,10 @@ struct FollowUpApprovalTests {
             let result = try await ChatTurnHost.run(
                 presenting: loop,
                 messages: [ChatMessage(role: "user", content: "Notify me in an hour")],
-                tools: registry.definitions,
                 agent: agent,
                 provider: provider,
                 chatService: chatService,
-                toolExecutor: registry
+                registry: registry
             )
             finished = true
             return result

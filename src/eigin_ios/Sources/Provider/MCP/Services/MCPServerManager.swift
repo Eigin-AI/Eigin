@@ -1,191 +1,136 @@
-import Factory
 import Foundation
 import Observation
 
-/// Manages connections to all configured MCP servers.
-///
-/// Lazily connects on the first chat send, caches connections for the session.
+/// Keeps live SDK sessions separate from the offline skill catalog.
+@MainActor
 @Observable
-final class MCPServerManager: @unchecked Sendable {
+final class MCPServerManager {
     private let httpConfiguration: URLSessionConfiguration
-    private let keychainService: any KeychainService
     private let oauthService: any MCPOAuthService
     private var connections: [UUID: MCPServerConnection] = [:]
+    @ObservationIgnored private var connecting: [UUID: MCPDiscovery] = [:]
     private(set) var connectionErrors: [UUID: String] = [:]
 
-    init(
-        keychainService: any KeychainService,
+    nonisolated init(
+        keychainService _: any KeychainService,
         oauthService: any MCPOAuthService,
         httpConfiguration: URLSessionConfiguration = .default
     ) {
         self.httpConfiguration = httpConfiguration
-        self.keychainService = keychainService
         self.oauthService = oauthService
     }
 
-    /// Ensures the given servers are connected, skipping already-connected ones.
-    /// Any tracked connection whose server isn't in `servers` (or has been
-    /// disabled) is torn down. Callers pass the specific servers they need
-    /// connected — e.g. those backing active skills in a chat, not every
-    /// enabled server (see ``MCPServerSkill``, whose catalog needs no connection).
+    /// Only keep sessions for enabled servers backing active skills.
     func ensureConnected(servers: [MCPServer]) async {
         let targetIDs = Set(servers.filter(\.isEnabled).map(\.id))
         for id in connections.keys where !targetIDs.contains(id) {
-            AppLogger.info("Disconnecting unneeded server \(public: id)", category: .mcp)
-            await connections[id]?.disconnect()
-            connections.removeValue(forKey: id)
-            connectionErrors.removeValue(forKey: id)
+            disconnect(serverID: id)
         }
-
         for server in servers where server.isEnabled {
-            guard connections[server.id] == nil else { continue }
             _ = await connect(server: server)
         }
     }
 
-    /// Connects a single server, caching its discovered tool names and
-    /// instructions on success. Used by ``ActivateSkillTool`` so activation
-    /// can report success or an actionable error immediately.
-    ///
-    /// Returns `nil` on success (or if already connected), or an error
-    /// description on failure.
+    /// Returns an actionable error on failure. Only successful discovery updates the catalog.
     func connect(server: MCPServer) async -> String? {
-        if connections[server.id] != nil { return nil }
-
-        guard let endpoint = URL(string: server.url) else {
-            AppLogger.warning(
-                "Invalid URL for MCP server \(public: server.name)",
-                category: .mcp
-            )
-            let message = "Invalid URL"
-            connectionErrors[server.id] = message
-            return message
+        let id = server.id
+        guard server.isEnabled else {
+            disconnect(serverID: id)
+            return "Server disabled"
         }
-
-        let authProvider: any MCPAuthProvider = switch server.authType {
-        case .oauth:
-            OAuthAuthProvider(oauthService: oauthService, serverID: server.id)
-        case .none:
-            NoAuthProvider()
+        guard let connection = connection(for: server) else {
+            connectionErrors[id] = "Invalid URL"
+            return connectionErrors[id]
         }
-
-        let connection = MCPServerConnection(
-            serverName: server.name,
-            endpoint: endpoint,
-            authProvider: authProvider,
-            httpConfiguration: httpConfiguration,
-            toolNamespace: server.toolNamespace
-        )
-
-        // Bound the connect on the activation/turn path so a slow or dead server
-        // surfaces as an actionable error instead of hanging the turn. Nested
-        // optional: outer `nil` = timed out; inner `nil` = success; inner value
-        // = the connect error's description.
-        let outcome: String?? = await withTimeout(duration: Self.connectTimeout) {
-            do {
-                try await connection.connect()
-                return nil
-            } catch {
-                return error.localizedDescription
-            }
+        let discovery = connecting[id] ?? MCPDiscovery()
+        connecting[id] = discovery
+        let error = await discovery.wait(for: connection) {
+            if self.connecting[id] === discovery { self.disconnect(serverID: id) }
         }
-
-        guard let connectError = outcome else {
-            let message = "Connection timed out"
-            AppLogger.error(
-                "Timed out connecting MCP server \(public: server.name)",
-                category: .mcp
-            )
-            connectionErrors[server.id] = message
-            return message
+        guard !Task.isCancelled, connections[id] === connection else { return "Disconnected" }
+        if connecting[id] === discovery { connecting[id] = nil }
+        guard server.isEnabled, connection.matches(server) else {
+            disconnect(serverID: id)
+            return "Disconnected"
         }
-
-        if let connectError {
-            AppLogger.error(
-                "Failed to connect MCP server \(public: server.name): \(public: connectError)",
-                category: .mcp
-            )
-            connectionErrors[server.id] = connectError
-            return connectError
+        if let error {
+            disconnect(serverID: id)
+            connectionErrors[id] = error
+            return error
         }
-
-        connections[server.id] = connection
-        connectionErrors.removeValue(forKey: server.id)
-
-        // Cache discovered tool names + instructions for the cache-driven catalog.
-        let tools = await connection.tools()
-        server.cachedToolNames = tools.map(\.name)
-        server.serverInstructions = await connection.instructions()
-        server.updatedAt = .now
+        let names = connection.tools().map(\.name)
+        let instructions = connection.instructions()
+        if names != server.cachedToolNames || instructions != server.serverInstructions {
+            server.cachedToolNames = names
+            server.serverInstructions = instructions
+            server.updatedAt = .now
+        }
         return nil
     }
 
-    /// Max time to wait for an MCP connect before failing with an actionable
-    /// error — keeps auto-activation from hanging a turn on a slow/dead server.
-    private static let connectTimeout: Duration = .seconds(8)
-
-    /// Connects to servers and returns tool proxies ready for use.
-    /// Registers display names on ToolRegistry so both chat and live call stay in sync.
-    func prepareTools(servers: [MCPServer]) async -> [any Tool] {
-        await ensureConnected(servers: servers)
-        let tools: [any Tool] = await toolProxies()
-        await MainActor.run {
-            for tool in tools {
-                ToolRegistry.dynamicDisplayNames[tool.name] = tool.displayName
-            }
+    private func connection(for server: MCPServer) -> MCPServerConnection? {
+        let id = server.id
+        if let existing = connections[id], existing.matches(server),
+           connecting[id] != nil || existing.isCurrent
+        {
+            return existing
         }
-        return tools
+        disconnect(serverID: id)
+        guard let endpoint = URL(string: server.url), endpoint.host != nil else { return nil }
+        let provider: any MCPAuthProvider = switch server.authType {
+        case .oauth: OAuthAuthProvider(oauthService: oauthService, serverID: id)
+        case .none: NoAuthProvider()
+        }
+        let connection = MCPServerConnection(
+            serverName: server.name, endpoint: endpoint, authProvider: provider,
+            httpConfiguration: httpConfiguration, toolNamespace: server.toolNamespace
+        )
+        // Track pending discovery so removal can also cancel its HTTP requests.
+        connections[id] = connection
+        return connection
     }
 
-    /// Returns proxy tools for all connected servers.
-    func toolProxies() async -> [MCPToolProxy] {
-        var proxies: [MCPToolProxy] = []
-        for (_, connection) in connections {
-            let serverName = connection.serverName
-            let tools = await connection.tools()
-            for tool in tools {
-                proxies.append(MCPToolProxy(
-                    mcpTool: tool,
-                    serverName: serverName,
-                    connection: connection
-                ))
-            }
-        }
-        return proxies
+    /// Connects to servers and registers their display names for chat and live calls.
+    func prepareTools(servers: [MCPServer]) async -> [any Tool] {
+        await ensureConnected(servers: servers)
+        return toolProxies()
+    }
+
+    func toolProxies() -> [MCPToolProxy] {
+        connections.keys.flatMap { toolProxies(serverID: $0) }
     }
 
     /// Proxies for one activated server, without changing other connections.
-    func toolProxies(serverID: UUID) async -> [MCPToolProxy] {
+    func toolProxies(serverID: UUID) -> [MCPToolProxy] {
         guard let connection = connections[serverID] else { return [] }
-        let tools = await connection.tools().map {
-            MCPToolProxy(mcpTool: $0, serverName: connection.serverName, connection: connection)
+        return connection.tools().map {
+            let proxy = MCPToolProxy(remoteTool: $0.remoteTool, serverName: connection.serverName)
+            ToolRegistry.dynamicDisplayNames[proxy.name] = proxy.displayName
+            return proxy
         }
-        await MainActor.run {
-            for tool in tools {
-                ToolRegistry.dynamicDisplayNames[tool.name] = tool.displayName
-            }
-        }
-        return tools
     }
 
-    /// Disconnects a specific server.
-    func disconnect(serverID: UUID) async {
-        await connections[serverID]?.disconnect()
-        connections.removeValue(forKey: serverID)
+    func disconnect(serverID: UUID) {
+        connecting.removeValue(forKey: serverID)?.cancel()
+        connections.removeValue(forKey: serverID)?.disconnect()
         connectionErrors.removeValue(forKey: serverID)
     }
 
-    /// Disconnects all servers.
-    func disconnectAll() async {
-        for (_, connection) in connections {
-            await connection.disconnect()
+    func disconnectAll() {
+        for id in connections.keys {
+            disconnect(serverID: id)
         }
-        connections.removeAll()
         connectionErrors.removeAll()
     }
 
-    /// Whether a specific server is currently connected.
     func isConnected(serverID: UUID) -> Bool {
-        connections[serverID] != nil
+        connections[serverID]?.isCurrent == true
+    }
+}
+
+private extension MCPServerConnection {
+    func matches(_ server: MCPServer) -> Bool {
+        endpoint.absoluteString == server.url && serverName == server.name &&
+            toolNamespace == server.toolNamespace && requiresAuth == (server.authType == .oauth)
     }
 }

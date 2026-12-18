@@ -1,6 +1,5 @@
 @testable import Eigin
 import Foundation
-import MCP
 import Testing
 
 @Suite("MCP preset discovery")
@@ -107,7 +106,7 @@ struct MCPPresetSkillTests {
             .requiredTools)
     }
 
-    @Test func manualAndPresetConnectionsHaveIndependentTools() throws {
+    @Test @MainActor func manualAndPresetConnectionsHaveIndependentTools() async throws {
         let preset = MCPServer(name: "Dinero", url: MCPPreset.dinero.endpoint.absoluteString)
         preset.presetID = MCPPreset.dinero.id
         let manual = MCPServer(name: "Dinero", url: preset.url)
@@ -124,18 +123,7 @@ struct MCPPresetSkillTests {
             .connectionPresetID == "dinero")
         #expect(MCPServerSkill.server(forSkillID: MCPPreset.dinero.skillID, servers: [preset])?
             .id == preset.id)
-        let connection = MCPServerConnection(
-            serverName: preset.name, endpoint: MCPPreset.dinero.endpoint,
-            authProvider: NoAuthProvider(), toolNamespace: preset.toolNamespace
-        )
-        let proxy = MCPToolProxy(
-            mcpTool: MCP.Tool(
-                name: "report",
-                description: "Read a report",
-                inputSchema: .object([:])
-            ),
-            serverName: preset.name, connection: connection
-        )
+        let proxy = try await discover(server: preset, remoteName: "report")
         let skill = try #require(skills.first { $0.id == MCPPreset.dinero.skillID })
         #expect(skill.requiredTools.map(\.key).contains(proxy.name))
     }
@@ -144,22 +132,11 @@ struct MCPPresetSkillTests {
         "get_account_balance", String(repeating: "a", count: 64),
         String(repeating: "a", count: 63) + "b", "reports.balance", "kontoplan_æøå",
     ])
-    func toolDefinitionsFitProviderLimits(remoteName: String) throws {
+    @MainActor func toolDefinitionsFitProviderLimits(remoteName: String) async throws {
         let server = MCPServer(name: "Dinero", url: MCPPreset.dinero.endpoint.absoluteString)
         server.presetID = MCPPreset.dinero.id
-        server.cachedToolNames = [remoteName]
-        let connection = MCPServerConnection(
-            serverName: server.name, endpoint: MCPPreset.dinero.endpoint,
-            authProvider: NoAuthProvider(), toolNamespace: server.toolNamespace
-        )
-        let proxy = MCPToolProxy(
-            mcpTool: MCP.Tool(
-                name: remoteName,
-                description: "Read accounting",
-                inputSchema: .object([:])
-            ),
-            serverName: server.name, connection: connection
-        )
+        let proxy = try await discover(server: server, remoteName: remoteName)
+        #expect(server.cachedToolNames == [remoteName])
         let name = proxy.definition().function.name
         #expect(name.utf8.count <= 64)
         #expect(name.range(of: "^[a-zA-Z0-9_-]+$", options: .regularExpression) != nil)
@@ -173,6 +150,23 @@ struct MCPPresetSkillTests {
             toolName: remoteName + "_other"
         )
         #expect(name != other)
+    }
+
+    @MainActor private func discover(
+        server: MCPServer,
+        remoteName: String
+    ) async throws -> MCPToolProxy {
+        let configuration = URLSessionConfiguration.ephemeral
+        configuration.protocolClasses = [InitiativeMCPProtocol.self]
+        let manager = MCPServerManager(
+            keychainService: FakeKeychainService(), oauthService: StoredBackgroundMCPAuth(),
+            httpConfiguration: configuration
+        )
+        server.url = URL(string: "https://catalog.test")!.appendingPathComponent(remoteName)
+            .absoluteString
+        server.authType = .oauth
+        #expect(await manager.connect(server: server) == nil)
+        return try #require(manager.toolProxies(serverID: server.id).first)
     }
 
     @Test func disabledPresetNeedsApprovalAndHasNoTools() throws {

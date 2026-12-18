@@ -28,8 +28,8 @@ extension ChatTurnPresentationTests {
         let task = Task {
             try await ChatTurnHost.run(
                 presenting: loop,
-                messages: [], tools: nil, agent: agent, provider: provider,
-                chatService: service, toolExecutor: executor
+                messages: [], agent: agent, provider: provider,
+                chatService: service, registry: .init(tools: [executor])
             )
         }
         for await _ in entered {
@@ -82,11 +82,8 @@ extension ChatTurnPresentationTests {
                 try await ChatTurnHost.run(
                     presenting: loop,
                     messages: [],
-                    tools: nil,
-                    agent: agent,
-                    provider: provider,
-                    chatService: service,
-                    toolExecutor: executor
+                    agent: agent, provider: provider,
+                    chatService: service, registry: .init(tools: [executor])
                 )
             }
         }
@@ -131,8 +128,8 @@ extension ChatTurnPresentationTests {
         loop.onContentDelta = { _ in checkpoint = loop.stop() }
         let produced = try await ChatTurnHost.run(
             presenting: loop,
-            messages: [], tools: nil, agent: agent, provider: provider,
-            chatService: service, toolExecutor: FakeToolExecutor()
+            messages: [], agent: agent, provider: provider,
+            chatService: service, registry: .init(tools: [])
         )
         #expect(produced.isEmpty)
         #expect(checkpoint.map(\.content) == ["Partial"])
@@ -158,8 +155,8 @@ extension ChatTurnPresentationTests {
         loop.beforeToolCall = { _ in checkpoint = loop.stop() }
         _ = try await ChatTurnHost.run(
             presenting: loop,
-            messages: [], tools: nil, agent: agent, provider: provider,
-            chatService: service, toolExecutor: executor
+            messages: [], agent: agent, provider: provider,
+            chatService: service, registry: executor.registry()
         )
         #expect(executor.calls.isEmpty)
         #expect(checkpoint.map(\.role) == ["assistant", "tool", "tool"])
@@ -193,12 +190,8 @@ extension ChatTurnPresentationTests {
         }
         _ = try await ChatTurnHost.run(
             presenting: loop,
-            messages: [],
-            tools: nil,
-            agent: agent,
-            provider: provider,
-            chatService: service,
-            toolExecutor: executor
+            messages: [], agent: agent, provider: provider,
+            chatService: service, registry: executor.registry(calls.map(\.function.name))
         )
         #expect(executor.calls.map(\.id) == ["first"])
         let persisted = try reloadMessages(
@@ -219,12 +212,8 @@ extension ChatTurnPresentationTests {
         ])
         let reply = try await ChatTurnHost.run(
             presenting: loop,
-            messages: persisted,
-            tools: nil,
-            agent: agent,
-            provider: provider,
-            chatService: service,
-            toolExecutor: executor,
+            messages: persisted, agent: agent, provider: provider,
+            chatService: service, registry: executor.registry(calls.map(\.function.name)),
             continuationInstruction: Prompt.Hints.Continuation.interrupted
         )
         #expect(reply.last?.content?.contains("first action completed") == true)

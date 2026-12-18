@@ -4,6 +4,8 @@ import SwiftData
 /// Persists permission overrides for one agent; absent rows inherit defaults.
 @MainActor
 struct ToolGrantStore {
+    static let didChange = Notification.Name("ToolGrantStore.didChange")
+
     let context: ModelContext
     let agentID: UUID
     var save: (ModelContext) throws -> Void = { try $0.save() }
@@ -50,6 +52,7 @@ struct ToolGrantStore {
                 }
             }
             try save(context)
+            NotificationCenter.default.post(name: Self.didChange, object: agentID)
         } catch {
             context.rollback()
             throw error

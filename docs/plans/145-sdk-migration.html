@@ -214,7 +214,8 @@
       <div class="why">
         <p><strong>SDK today.</strong> Rust drives inference attempts, tool sequencing, recovery and checkpoints. It also owns paging selection, knowledge ranking and system hint composition.</p>
         <div class="links"><a href="../../src/eigin_sdk/crates/eigin_sdk/src/agent/chat_turn/driver.rs">Turn driver</a><a href="../../src/eigin_sdk/crates/eigin_sdk/src/context/">Context</a><a href="../../src/eigin_sdk/crates/eigin_sdk/src/system_hints/">Hints</a></div>
-        <p><strong>Shared today.</strong> Swift prepares request capabilities, refreshes the tool inventory and connects the SDK runner to native execution.</p>
+        <p><strong>Shared today.</strong> For <a href="https://code.eigin.ai/dev/eigin/-/issues/556">#556</a>, Swift supplies registrations, stored grants, approval UI and authenticated HTTP. Rust authorizes cloud and inline calls, runs Relay search and MCP, and selects native handles. Fetch and visible browsing stay native.</p>
+        <p><strong>Review checks.</strong> Compare one CLI and browser turn with all three tool kinds. Check suspended approvals and cancellation on Apple devices. A lost MCP reply can still cause duplicate effects on retry.</p>
         <div class="links"><a href="../../src/eigin_sdk/crates/eigin_sdk/src/agent/chat_turn/types.rs">Host contract</a><a href="../../src/eigin_ios/Sources/Chat/Services/ChatTurnHost.swift">iOS adapter</a></div>
         <p><strong>Long-term boundary.</strong> The SDK manages credentials and persistence. Hosts present the UI and supply platform capabilities such as Keychain, networking and ML runtimes.</p>
         <div class="links"><a href="../src/sdk/turn-progression.md">Turn integration</a><a href="../../src/eigin_sdk/crates/eigin_sdk/src/http/types.rs">HTTP interface</a></div>
@@ -241,9 +242,9 @@
 <!-- EDIT HERE: records, proposals, engineering notes. No external files or build step. -->
 <script type="application/json" id="migration-data">
 {
-  "recommended": "tools",
-  "reason": "One authorization path benefits every tool. A single MCP call tests that path across hosts before storage moves. Skill ranking is cheaper if reducing risk matters more than breadth.",
-  "revisit": "Reconsider if the MCP pilot needs a temporary credential database or a different protocol client per platform.",
+  "recommended": "skills",
+  "reason": "Skill ranking can reuse the existing candidate list and optional embedding scores without moving storage or credentials.",
+  "revisit": "Reconsider if ranking needs repeated calls into host storage or cannot distinguish unavailable embeddings from empty matches.",
   "inventory": [
     {"domain": "Conversation", "items": [
       {"id": "turn-progression", "name": "Turn progression", "owner": "SDK", "note": "Rust drives requests, tool rounds, recovery and cancellation.", "sources": ["src/eigin_sdk/crates/eigin_sdk/src/agent/chat_turn/"]},
@@ -273,12 +274,12 @@
       {"id": "ml-acceleration", "name": "ML acceleration", "owner": "Host", "note": "Device-specific runtimes load and execute the model.", "sources": ["src/eigin_ios/Sources/Inference/Clients/Local/Gemma4/GemmaRuntime.swift"]}
     ]},
     {"domain": "Tools & trust", "items": [
-      {"id": "tool-dispatch", "name": "Tool dispatch", "owner": "Shared", "note": "Rust sequences calls. Swift registers tools and dispatches implementations.", "sources": ["src/eigin_sdk/crates/eigin_sdk/src/agent/chat_turn/", "src/eigin_ios/Sources/Core/Tools/ToolExecutor.swift"]},
+      {"id": "tool-dispatch", "name": "Tool dispatch", "owner": "SDK", "note": "Rust advertises and dispatches from one registry. Swift registers capabilities and invokes the selected native handle.", "sources": ["src/eigin_sdk/crates/eigin_sdk/src/agent/chat_turn/tools/dispatch/call.rs", "src/eigin_sdk/crates/eigin_sdk/src/agent/tool_registry/", "src/eigin_ios/Sources/Chat/Services/TurnTools.swift"]},
       {"id": "permissions", "name": "Permissions", "parts": [
         {"id": "permission-evaluation", "name": "Permission evaluation", "owner": "SDK"},
-        {"id": "denial-for-the-rest-of-the-turn", "name": "Denial for the rest of the turn", "owner": "Open"},
+        {"id": "denial-for-the-rest-of-the-turn", "name": "Denial for the rest of the turn", "owner": "SDK"},
         {"id": "reusable-grant-storage", "name": "Reusable grant storage", "owner": "iOS"}
-      ], "note": "Rust evaluates permission inputs. Swift supplies grant state and coordinates approvals.", "sources": ["src/eigin_sdk/crates/eigin_sdk/src/agent/tool_runner.rs", "src/eigin_ios/Sources/Core/Tools/ToolGrantStore.swift"]},
+      ], "note": "Rust resolves grants and remembers explicit denials by tool name for one submission. Swift presents prompts and stores reusable grants.", "sources": ["src/eigin_sdk/crates/eigin_sdk/src/agent/tool_registry/grants.rs", "src/eigin_sdk/crates/eigin_sdk/src/agent/chat_turn/tools/dispatch/call.rs", "src/eigin_ios/Sources/Core/Tools/ToolGrantStore.swift"]},
       {"id": "result-screening", "name": "Result screening", "owner": "Shared", "note": "The SDK defines screening and normalizes inputs. Detection, admission and review still need work.", "sources": ["src/eigin_sdk/crates/eigin_sdk/src/screening.rs", "src/eigin_ios/Sources/Core/Tools/ScreeningExcerpt.swift"]},
       {"id": "skill-retrieval", "name": "Skill retrieval", "parts": [
         {"id": "eligible-skill-selection", "name": "Eligible skill selection", "owner": "SDK"},
@@ -288,11 +289,11 @@
         {"id": "activation", "name": "Activation", "owner": "iOS"}
       ], "note": "Rust builds hint queries. Swift combines lexical and semantic scores and manages activation.", "sources": ["src/eigin_sdk/crates/eigin_sdk/src/system_hints/sections/skills/", "src/eigin_ios/Sources/Agent/Skill/Services/"]},
       {"id": "mcp-client", "name": "MCP client", "parts": [
-        {"id": "remote-tool-invocation", "name": "Remote tool invocation", "owner": "iOS"},
+        {"id": "remote-tool-invocation", "name": "Remote tool invocation", "owner": "SDK"},
         {"id": "account-setup", "name": "Server account setup", "owner": "iOS"}
-      ], "note": "Swift connects, discovers tools, authenticates and invokes them.", "sources": ["src/eigin_ios/Sources/Provider/MCP/"]},
+      ], "note": "Rust manages reusable sessions, discovery and calls over non-streaming HTTP. Swift owns OAuth, credential refresh and saved metadata.", "sources": ["src/eigin_sdk/crates/eigin_sdk/src/agent/tool_registry/mcp/", "src/eigin_ios/Sources/Provider/MCP/"]},
       {"id": "account-integrations", "name": "Account integrations", "owner": "iOS", "note": "Swift manages connected accounts and provider-specific operations such as mail.", "sources": ["src/eigin_ios/Sources/Provider/Integration/"]},
-      {"id": "web-tools", "name": "Web tools", "owner": "Shared", "note": "Rust provides Relay search and Markdown helpers. Swift orchestrates fetching and browsing.", "sources": ["src/eigin_sdk/crates/eigin_sdk/src/relay/", "src/eigin_ios/Sources/Agent/Web/Tools/"]},
+      {"id": "web-tools", "name": "Web tools", "owner": "Shared", "note": "Rust runs web_search through Relay. Swift runs web_fetch and visible browsing.", "sources": ["src/eigin_sdk/crates/eigin_sdk/src/agent/tools/web_search.rs", "src/eigin_ios/Sources/Agent/Web/Tools/"]},
       {"id": "device-access", "name": "Device access", "parts": [
         {"id": "approval-prompt", "name": "Approval prompt", "owner": "Host"}
       ], "note": "OS prompts and device services such as HealthKit stay native.", "sources": ["src/eigin_ios/Sources/Agent/Health/"]}
@@ -335,25 +336,6 @@
   ],
   "candidates": [
     {
-      "id": "tools",
-      "name": "Tool runtime + MCP",
-      "benefit": "One permission path for remote tools",
-      "scope": "Large",
-      "wiring": "Medium",
-      "storage": "Low for pilot",
-      "title": "Share MCP tool execution.",
-      "payoff": "Start with one remote tool. Share the denial rule across hosts while leaving reusable grants in iOS.",
-      "service": "MCP tool execution",
-      "upstream": "turn-progression",
-      "downstream": "result-screening",
-      "before": "Swift supplies permission state and invokes the remote tool. Rust already runs the turn.",
-      "after": "Rust remembers denials for this turn and calls the server through a supplied transport. iOS presents the prompt.",
-      "native": "Approval UI · Keychain · URLSession",
-      "show": ["permissions.permission-evaluation", "permissions.denial-for-the-rest-of-the-turn", "mcp-client.remote-tool-invocation", "mcp-client.account-setup", "permissions.reusable-grant-storage", "device-access.approval-prompt"],
-      "toSDK": ["permissions.denial-for-the-rest-of-the-turn", "mcp-client.remote-tool-invocation"],
-      "related": ["tool-dispatch"]
-    },
-    {
       "id": "skills",
       "name": "Skill ranking",
       "benefit": "Same matches without an embedder",
@@ -361,7 +343,7 @@
       "wiring": "Low",
       "storage": "None",
       "title": "Share skill ranking across hosts.",
-      "payoff": "Move lexical scoring and fallback together. A smaller win than the tool runtime, but it needs only a batch of candidates and optional semantic scores.",
+      "payoff": "Move lexical scoring and fallback together. Hosts supply a batch of candidates and optional semantic scores.",
       "service": "Skill retrieval",
       "upstream": "system-hints",
       "downstream": "tool-dispatch",
@@ -418,19 +400,17 @@
 
 Sources: Issue #145 (https://code.eigin.ai/dev/eigin/-/issues/145) · SDK milestone (https://code.eigin.ai/dev/eigin/-/milestones/2) · SDK guide (src/eigin_sdk/README.md)
 
-### Turn-scoped denial · proposed check
+### Tool registry and MCP · #556 review checks
 
-Scope: A denial only needs to last for this turn. Swift currently supplies permission state to the SDK runner. Move that decision into Rust and keep the prompt native.
-Test: Deny a tool, then retry with different arguments. No second prompt or execution. Reusable grants are a separate storage decision.
+Bind the advertised definition and implementation together. Invalidate withdrawn bindings before accepting a pending approval. Deny a tool, change arguments and refresh the registry: expect no second prompt or execution. Missing UI must never count as a user denial. Start a new submission to reset denials.
 
-Sources: Execution (src/eigin_ios/Sources/Chat/Services/NativeToolExecution.swift) · #478 (https://code.eigin.ai/dev/eigin/-/issues/478) · Screening #546 (https://code.eigin.ai/dev/eigin/-/issues/546)
+Carry terminal tool status separately from model-facing text through checkpoints and saved history. A tool that returns the exact denial message must not appear user-denied. See src/eigin_sdk/crates/eigin_sdk/src/agent/output.rs and src/eigin_ios/Tests/Chat/ChatItemBuildTests.swift.
 
-### MCP portability · proposed check
+Reuse MCP sessions across turns while keeping approvals and HTTP cancellation scoped to each registry. Revoke one turn during reconnect and verify another can still use the same session (src/eigin_sdk/crates/eigin_sdk/src/agent/tool_registry/mcp/tests/mcp.rs). Check disconnect during approval and rediscovery after a lost reply. Replay requires a current, unchanged tool and can duplicate an effect. Keep retry policy and screening admission as separate follow-ups.
 
-First integration: Supply one server configuration and a transport. Let Rust discover and call a tool under the same authorization rules. Verify that a headless client can do it too.
-Before expanding: Check browser support and OAuth. Return metadata updates to SwiftData while the SDK takes over session management.
+Exercise print, web_search and a discovered tool together against controlled endpoints. Check ordered results and actual invocations. The CLI preauthorizes selected tools. The browser adapter uses one cloud provider and a fixed registry. Verify device cancellation, deployed CORS and live authentication separately.
 
-Sources: Manager (src/eigin_ios/Sources/Provider/MCP/Services/MCPServerManager.swift) · Proxy (src/eigin_ios/Sources/Provider/MCP/Tools/MCPToolProxy.swift)
+Sources: #556 (https://code.eigin.ai/dev/eigin/-/issues/556) · #478 (https://code.eigin.ai/dev/eigin/-/issues/478) · Screening #546 (https://code.eigin.ai/dev/eigin/-/issues/546) · Host guide (docs/src/sdk/turn-progression.md) · CLI (src/eigin_cli/src/inference/turn.rs) · Browser (src/eigin_sdk/web/src/experimental-turn.ts)
 
 ### Provider and recovery tradeoffs
 

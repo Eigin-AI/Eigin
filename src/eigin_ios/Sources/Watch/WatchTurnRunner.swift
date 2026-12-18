@@ -76,7 +76,8 @@ enum WatchTurnRunner {
             permissionPolicy: context.permissionPolicy, model: model, routing: routing,
             conversationID: context.chat.id
         )
-        let operation = host.makeTurn()
+        host.onToolsChanged = turn.refreshTools
+        let operation = try host.makeTurn()
         let produced: [ChatMessage]
         do {
             produced = try await host.messages(operation.run())

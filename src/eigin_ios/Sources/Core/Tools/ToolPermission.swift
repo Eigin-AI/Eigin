@@ -1,12 +1,10 @@
+import EiginSDK
 import Foundation
 
 /// How a tool call should be authorized.
 enum ToolPermissionLevel: String, Codable, CaseIterable {
-    /// Block the tool call entirely.
     case never
-    /// Ask the user for permission before executing.
     case ask
-    /// Allow without prompting.
     case always
 
     var displayName: String {
@@ -24,79 +22,74 @@ enum GrantKind: String, Codable {
     case discovered
 }
 
-/// Decides the permission level for a given tool call.
+/// Supplies the same permission facts for selection and execution.
 protocol ToolPermissionPolicy: Sendable {
-    func permissionLevel(for toolName: String) -> ToolPermissionLevel
+    var grants: EiginSDK.Experimental.Agent.Grants { get }
 }
 
-/// Allows all tool calls without prompting. Used during bootstrap.
+extension ToolPermissionPolicy {
+    func permissionLevel(for toolName: String) -> ToolPermissionLevel {
+        permissionLevel(capabilities: ToolRegistry.capabilities(for: toolName))
+    }
+
+    func permissionLevel(capabilities: [ToolCapability]) -> ToolPermissionLevel {
+        switch EiginSDK.Experimental.Agent.permission(
+            grants: grants, capabilities: capabilities.map(\.sdkCapability)
+        ) {
+        case .always: .always
+        case .ask: .ask
+        case .never: .never
+        }
+    }
+}
+
+extension ToolCapability {
+    var sdkCapability: EiginSDK.Experimental.Agent.Capability {
+        .init(
+            key: key,
+            defaultPermission: ToolRunnerSDKConversion.permission(defaultPermissionLevel),
+            userConfigurable: isUserConfigurable,
+            discovered: kind == .discovered
+        )
+    }
+}
+
+/// Explicit authorization for restricted bootstrap inventories.
 struct AlwaysAllowPolicy: ToolPermissionPolicy {
-    func permissionLevel(for toolName: String) -> ToolPermissionLevel {
-        .always
+    var scope: EiginSDK.Experimental.Agent.GrantScope = .preauthorized
+
+    var grants: EiginSDK.Experimental.Agent.Grants {
+        .init(builtIn: [:], discovered: [:], chat: [], canPrompt: false, scope: scope)
     }
 }
 
-/// Per-agent permission policy that resolves capabilities against stored
-/// agent grants and per-chat grants.
-///
-/// Resolution for discovered (MCP) capabilities:
-///   per-tool discovered grant → `mcpServer` built-in fallback → default (.ask)
-///
-/// Resolution for built-in capabilities:
-///   agent grant → capability default
-///
-/// Non-user-configurable capabilities (agent machinery like `done` or skill
-/// flows) always resolve `.always` — no stored grant can break them.
+/// Stored agent and chat grants, plus prompt availability for the current turn.
 struct AgentPermissionPolicy: ToolPermissionPolicy {
-    /// Built-in capability key → configured level from agent-level grants.
-    let builtInGrants: [String: ToolPermissionLevel]
-    /// Discovered capability key → configured level from agent-level grants.
-    let discoveredGrants: [String: ToolPermissionLevel]
-    /// Capability keys granted for this chat session.
-    private(set) var chatGrants: Set<String>
-    /// Whether the UI can present a permission prompt (false during live calls / backgrounded).
-    let canPromptUser: Bool
+    static let defaults = AgentPermissionPolicy(
+        builtInGrants: [:], discoveredGrants: [:], chatGrants: [], canPromptUser: false
+    )
 
-    /// Records chat-level grants so subsequent checks in the same loop return `.always`.
-    mutating func grantForChat(_ capabilities: [ToolCapability]) {
-        for capability in capabilities {
-            chatGrants.insert(capability.key)
-        }
+    let builtInGrants: [String: ToolPermissionLevel]
+    let discoveredGrants: [String: ToolPermissionLevel]
+    private(set) var chatGrants: Set<String>
+    var canPromptUser: Bool
+    var fromStore = false
+
+    func prompting(_ enabled: Bool) -> Self {
+        var copy = self
+        copy.canPromptUser = enabled
+        return copy
     }
 
-    func permissionLevel(for toolName: String) -> ToolPermissionLevel {
-        let capabilities = ToolRegistry.capabilities(for: toolName)
+    mutating func grantForChat(_ capabilities: [ToolCapability]) {
+        chatGrants.formUnion(capabilities.map(\.key))
+    }
 
-        // Discovered capabilities — per-tool grant, then mcpServer fallback
-        for cap in capabilities where cap.kind == .discovered {
-            if let level = discoveredGrants[cap.key] {
-                if level == .ask, chatGrants.contains(cap.key) { return .always }
-                return level
-            }
-            // Fall back to the built-in mcpServer capability grant
-            let fallback = builtInGrants[MCPToolProxy.defaultCapability.key]
-                ?? MCPToolProxy.defaultCapability.defaultPermissionLevel
-            if fallback == .ask, chatGrants.contains(cap.key) { return .always }
-            return fallback
-        }
-
-        // Built-in capabilities (existing merge logic)
-        guard !capabilities.isEmpty else { return .ask }
-
-        // Agent machinery is always allowed — grants for it are never consulted
-        if capabilities.allSatisfy(\.isUserConfigurable) == false { return .always }
-
-        var effective: ToolPermissionLevel = .always
-        for cap in capabilities {
-            let level = builtInGrants[cap.key] ?? cap.defaultPermissionLevel
-
-            // Chat grant upgrades ask → always for this session
-            if level == .ask, chatGrants.contains(cap.key) {
-                continue
-            }
-            if level == .never { return .never }
-            if level == .ask { effective = .ask }
-        }
-        return effective
+    var grants: EiginSDK.Experimental.Agent.Grants {
+        .init(
+            builtIn: builtInGrants.mapValues(ToolRunnerSDKConversion.permission),
+            discovered: discoveredGrants.mapValues(ToolRunnerSDKConversion.permission),
+            chat: Array(chatGrants), canPrompt: canPromptUser, scope: .chat
+        )
     }
 }

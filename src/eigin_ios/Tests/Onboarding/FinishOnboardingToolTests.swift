@@ -91,17 +91,16 @@ struct FinishOnboardingToolTests {
         let committed = Committed()
         let registry = ToolRegistry
             .onboarding(agentID: agent.id, userName: "Sam") { committed.value = $0 }
-        let loop = ChatTurnPresentation()
+        let loop = ChatTurnPresentation(permissionPolicy: AlwaysAllowPolicy())
 
         let produced = try await ChatTurnHost.run(
             presenting: loop,
             shouldTerminate: { committed.value != nil },
             messages: [ChatMessage(role: "user", content: "Ford it is")],
-            tools: registry.definitions,
             agent: agent,
             provider: provider,
             chatService: service,
-            toolExecutor: registry
+            registry: registry
         )
 
         #expect(produced.map(\.role) == ["assistant", "tool"])

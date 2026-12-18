@@ -704,14 +704,14 @@ struct ConnectIntegrationSheet: View {
         )
         do {
             try await connection.connect()
-            let tools = await connection.tools()
-            let instructions = await connection.instructions()
-            await connection.disconnect()
+            let tools = connection.tools()
+            let instructions = connection.instructions()
+            connection.disconnect()
             guard attempt == connectAttempt else { throw CancellationError() }
             discoveredToolNames = tools.map(\.name)
             discoveredInstructions = instructions
         } catch {
-            await connection.disconnect()
+            connection.disconnect()
             throw error
         }
     }

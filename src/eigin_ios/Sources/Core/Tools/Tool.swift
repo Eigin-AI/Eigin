@@ -19,7 +19,7 @@ protocol Tool: Sendable {
     /// Whether this tool is operating in a small-context environment.
     /// Tools can use this to produce shorter definitions and results.
     var isSmallContext: Bool { get set }
-    /// Capabilities this tool requires permission for. Empty means no permission check.
+    /// The SDK asks for approval when no capability is declared.
     var capabilities: [ToolCapability] { get }
     /// Category for grouping in the permissions UI.
     var category: ToolCapability.Category { get }

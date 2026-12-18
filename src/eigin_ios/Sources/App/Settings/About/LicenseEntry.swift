@@ -112,14 +112,6 @@ struct LicenseEntry: Identifiable {
             copyright: "Copyright (c) 2023 Stefan Britton"
         ),
         LicenseEntry(
-            name: "MCP Swift SDK",
-            repository: URL(string: "https://github.com/modelcontextprotocol/swift-sdk"),
-            version: "0.11.0",
-            distribution: nil,
-            kind: .apache2,
-            copyright: "Copyright The MCP Swift SDK Authors"
-        ),
-        LicenseEntry(
             name: "Factory",
             repository: URL(string: "https://github.com/hmlongco/Factory"),
             version: "2.4.0",

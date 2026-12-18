@@ -4,7 +4,7 @@ import Foundation
 @MainActor
 struct ChatTurnRequest {
     let messages: [ChatMessage]
-    let tools: [ToolDefinition]?
+    let registry: ToolRegistry
     let agent: Agent
     let provider: Provider
     let model: String
@@ -22,6 +22,5 @@ struct ChatTurnEnvironment {
     let paging: ContextPagingSession
     let routing: InferenceRoutingContext
     let chatService: ChatService
-    let executor: ToolExecutor
     let refreshCatalog: @MainActor @Sendable (UUID) async -> RoutingProvider?
 }

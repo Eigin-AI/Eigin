@@ -15,6 +15,8 @@ pub enum HttpTransportError {
     },
     #[error("HTTP operation already in use")]
     Busy,
+    #[error("HTTP credentials unavailable")]
+    CredentialsUnavailable,
 }
 
 /// A fully encoded request; adapters must not retry non-idempotent requests.

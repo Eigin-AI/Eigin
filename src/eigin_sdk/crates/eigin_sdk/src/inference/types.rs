@@ -172,6 +172,11 @@ impl From<crate::http::HttpTransportError> for InferenceError {
         match error {
             crate::http::HttpTransportError::Cancelled => Self::Cancelled,
             crate::http::HttpTransportError::Busy => Self::Busy,
+            crate::http::HttpTransportError::CredentialsUnavailable => Self::Transport {
+                reason: error.to_string(),
+                domain: None,
+                code: None,
+            },
             crate::http::HttpTransportError::Failed {
                 reason,
                 domain,

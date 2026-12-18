@@ -16,7 +16,7 @@ pub struct RelayApiClient {
 
 #[uniffi::export]
 impl RelayApiClient {
-    /// Validate the host-provided base URL and Relay key.
+    /// Require HTTPS except for literal loopback addresses on local development servers.
     #[uniffi::constructor]
     pub fn new(base_url: String, api_key: String) -> Result<Arc<Self>, RelayApiError> {
         if api_key.trim().is_empty() {
@@ -24,7 +24,11 @@ impl RelayApiClient {
         }
         let base = url::Url::parse(&base_url)
             .ok()
-            .filter(|url| url.scheme() == "https")
+            .filter(|url| match url.scheme() {
+                "https" => true,
+                "http" => literal_loopback(url, &base_url),
+                _ => false,
+            })
             .filter(|url| url.host().is_some())
             .filter(|url| url.query().is_none() && url.fragment().is_none())
             .ok_or(RelayApiError::NotConfigured)?;
@@ -125,6 +129,23 @@ impl RelayApiClient {
     }
 }
 
+fn literal_loopback(url: &Url, input: &str) -> bool {
+    if !url.username().is_empty() || url.password().is_some() {
+        return false;
+    }
+    match url.host() {
+        // URL parsing normalizes shorthand hosts like 127.1. Require dotted decimal.
+        Some(url::Host::Ipv4(ip)) => {
+            let host = input
+                .split_once("://")
+                .and_then(|(_, rest)| rest.split([':', '/']).next());
+            ip.is_loopback() && host == url.host_str()
+        }
+        Some(url::Host::Ipv6(ip)) => ip.is_loopback(),
+        _ => false,
+    }
+}
+
 impl RelayApiClient {
     fn credit_request(&self, action: &str, proof: CreditProof) -> HttpRequest {
         let mut request = self.request("POST", self.endpoint(&["credits", action]));
@@ -138,7 +159,7 @@ impl RelayApiClient {
     fn endpoint(&self, segments: &[&str]) -> Url {
         let mut url = self.base_url.clone();
         url.path_segments_mut()
-            .expect("HTTPS URLs have path segments")
+            .expect("HTTP(S) URLs have path segments")
             .pop_if_empty()
             .push("v1")
             .extend(segments);
@@ -151,6 +172,46 @@ impl RelayApiClient {
             url: url.into(),
             headers: HashMap::from([("X-Eigin-Key".into(), self.api_key.clone())]),
             body: Vec::new(),
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn plaintext_relay_requires_a_literal_loopback_address() {
+        for base in [
+            "http://127.0.0.1:8080/prefix",
+            "http://[::1]:8000",
+            "http://127.0.0.2",
+        ] {
+            assert!(
+                RelayApiClient::new(base.into(), "test".into()).is_ok(),
+                "{base}"
+            );
+        }
+        for base in [
+            "http://localhost",
+            "http://127.1",
+            "http://2130706433",
+            "http://127.0.0.1.example.org",
+            "http://127.0.0.1@relay.test",
+            "http:relay.test/path://127.0.0.1",
+            "http://192.168.1.1",
+            "http://[::]",
+            "ftp://127.0.0.1",
+            "http://127.0.0.1/?q=test",
+            "http://[::1]/#fragment",
+        ] {
+            assert!(
+                matches!(
+                    RelayApiClient::new(base.into(), "test".into()),
+                    Err(RelayApiError::NotConfigured)
+                ),
+                "{base}"
+            );
         }
     }
 }

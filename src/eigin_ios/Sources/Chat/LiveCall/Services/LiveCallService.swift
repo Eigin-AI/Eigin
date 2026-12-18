@@ -63,7 +63,14 @@ final class LiveCallService: @unchecked Sendable {
     var transcription = ""
     var error: String?
     var isMuted = false
-    var isForegrounded = true
+    var isForegrounded = true {
+        didSet {
+            if !isForegrounded, let pending = turnPresentation.pendingPermission {
+                turnPresentation.resolvePermission(.unavailable, requestID: pending.id)
+            }
+        }
+    }
+
     var speakingText: String {
         speech.speakingText
     }
@@ -233,12 +240,7 @@ final class LiveCallService: @unchecked Sendable {
         error = nil
 
         // Inherit chat permissions — prompting is dynamically gated by isForegrounded
-        permissionPolicy = AgentPermissionPolicy(
-            builtInGrants: context.permissionPolicy.builtInGrants,
-            discoveredGrants: context.permissionPolicy.discoveredGrants,
-            chatGrants: context.permissionPolicy.chatGrants,
-            canPromptUser: isForegrounded
-        )
+        permissionPolicy = context.permissionPolicy.prompting(isForegrounded)
         chatID = context.chatID
         spaceID = context.spaceID
         space = context.space

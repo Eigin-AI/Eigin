@@ -25,26 +25,3 @@ enum ToolDispatchResult {
         }
     }
 }
-
-/// Executes tool calls against an Agent model.
-protocol ToolExecutor: Sendable {
-    @MainActor func dispatch(_ toolCall: ToolCall, agent: Agent) async -> ToolDispatchResult
-    /// Returns the execution mode for a tool by name. Defaults to `.background`.
-    func executionMode(for toolName: String) -> ToolExecutionMode
-    /// Disclosure for a tool call, for the permission sheet. Defaults to `nil`.
-    func disclosure(for toolCall: ToolCall) -> ToolDisclosure?
-}
-
-extension ToolExecutor {
-    @MainActor func execute(_ toolCall: ToolCall, agent: Agent) async -> ToolResult {
-        await dispatch(toolCall, agent: agent).result
-    }
-
-    func executionMode(for toolName: String) -> ToolExecutionMode {
-        .background
-    }
-
-    func disclosure(for toolCall: ToolCall) -> ToolDisclosure? {
-        nil
-    }
-}

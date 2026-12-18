@@ -7,7 +7,7 @@ use std::{sync::Mutex, time::Duration};
 const TIMEOUT_MS: u32 = 30_000;
 
 /// Effective permission for this call after applying the host's stored grants.
-#[derive(uniffi::Enum)]
+#[derive(Clone, Copy, Debug, Eq, PartialEq, uniffi::Enum)]
 pub enum CallPermission {
     Always,
     Ask,
@@ -15,7 +15,7 @@ pub enum CallPermission {
 }
 
 /// A host prompt's response, scoped to this call or the current chat.
-#[derive(uniffi::Enum)]
+#[derive(Clone, Copy, Debug, Eq, PartialEq, uniffi::Enum)]
 pub enum CallGrant {
     Once,
     ForChat,

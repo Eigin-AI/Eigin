@@ -20,7 +20,7 @@ struct ToolDefinition: Encodable, Sendable {
 /// Minimal JSON Schema representation for encoding tool parameter schemas.
 /// OpenAI requires `properties` to be present when type is "object",
 /// so we default to an empty dictionary.
-struct JSONSchema: Encodable, Sendable {
+struct JSONSchema: Codable, Sendable {
     let type: String
     var properties: [String: Property]?
     var required: [String]?
@@ -37,7 +37,7 @@ struct JSONSchema: Encodable, Sendable {
         case type, properties, required
     }
 
-    struct Property: Encodable, Sendable {
+    struct Property: Codable, Sendable {
         let type: String
         var description: String
         var `enum`: [String]?
@@ -49,7 +49,7 @@ struct JSONSchema: Encodable, Sendable {
             case `enum`
         }
 
-        struct Items: Encodable, Sendable {
+        struct Items: Codable, Sendable {
             let type: String
             var properties: [String: Property]?
             var required: [String]?

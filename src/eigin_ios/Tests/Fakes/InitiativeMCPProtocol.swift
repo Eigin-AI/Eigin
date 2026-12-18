@@ -60,9 +60,7 @@ final class InitiativeMCPProtocol: URLProtocol, @unchecked Sendable {
                 "instructions": "Use current GitLab data.",
             ]
         case "tools/list":
-            result = ["tools": ["list_issues", "read_file", "delete_issue", "new_tool"].map {
-                ["name": $0, "description": $0, "inputSchema": ["type": "object"]] as [String: Any]
-            }]
+            result = ["tools": tools()]
         case "tools/call":
             let name = params["name"] as? String ?? ""
             Self.calls.withLock { $0.append(name) }
@@ -72,6 +70,18 @@ final class InitiativeMCPProtocol: URLProtocol, @unchecked Sendable {
             return
         }
         respond(status: 200, payload: ["jsonrpc": "2.0", "id": id, "result": result])
+    }
+
+    private func tools() -> [[String: Any]] {
+        if let url = request.url, url.host == "catalog.test" {
+            return [[
+                "name": url.lastPathComponent, "title": "Read report",
+                "inputSchema": ["type": "object"],
+            ]]
+        }
+        return ["list_issues", "read_file", "delete_issue", "new_tool"].map {
+            ["name": $0, "description": $0, "inputSchema": ["type": "object"]]
+        }
     }
 
     private func respond(status: Int, payload: [String: Any]) {

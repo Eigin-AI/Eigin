@@ -25,6 +25,14 @@ pub(super) struct Host {
     pub(super) waits: Mutex<HashMap<String, oneshot::Receiver<()>>>,
     pub(super) inline: Mutex<Vec<Arc<InlineTurnTools>>>,
     pub(super) refreshes: AtomicUsize,
+    replacement: Mutex<Option<Arc<TurnToolRegistry>>>,
+    prompts: Mutex<Vec<String>>,
+    decisions: Mutex<VecDeque<Option<CallGrant>>>,
+    prompt_wait: Mutex<Option<oneshot::Receiver<()>>>,
+    terminal_wait: Mutex<Option<oneshot::Receiver<()>>>,
+    start_wait: Mutex<Option<oneshot::Receiver<()>>>,
+    saved: Mutex<Vec<Vec<String>>>,
+    statuses: Mutex<Vec<(String, ToolStatus)>>,
     pub(super) local: AtomicBool,
     pub(super) search_result: AtomicBool,
     pub(super) terminate: AtomicBool,
@@ -93,12 +101,14 @@ impl ChatTurnHost for Host {
         }
         .boxed()
     }
-    fn execute(
+    fn invoke_host_tool(
         &self,
+        handle: String,
         call: InferenceToolCall,
         completion: ToolCompletion,
     ) -> BoxFuture<'_, ToolExecution> {
         async move {
+            assert_eq!(handle, format!("native:{}", call.name));
             self.executed.lock().unwrap().push(call.clone());
             let wait = self.waits.lock().unwrap().remove(&call.id);
             if let Some(wait) = wait {
@@ -137,14 +147,52 @@ impl ChatTurnHost for Host {
         }
         .boxed()
     }
-    fn refresh_tools(&self) -> BoxFuture<'_, Option<Vec<InferenceToolDefinition>>> {
+    fn prompt(&self, call: InferenceToolCall) -> BoxFuture<'_, Option<CallGrant>> {
+        async move {
+            self.prompts.lock().unwrap().push(call.id);
+            let decision = self
+                .decisions
+                .lock()
+                .unwrap()
+                .pop_front()
+                .expect("unexpected prompt");
+            let wait = self.prompt_wait.lock().unwrap().take();
+            if let Some(wait) = wait {
+                let _ = wait.await;
+            }
+            decision
+        }
+        .boxed()
+    }
+
+    fn save_grant(&self, keys: Vec<String>) -> BoxFuture<'_, ()> {
+        async move { self.saved.lock().unwrap().push(keys) }.boxed()
+    }
+
+    fn tool_status(&self, call: InferenceToolCall, status: ToolStatus) -> BoxFuture<'_, ()> {
+        async move {
+            self.statuses.lock().unwrap().push((call.id, status));
+            let gate = if status == ToolStatus::Started {
+                &self.start_wait
+            } else {
+                &self.terminal_wait
+            };
+            let wait = gate.lock().unwrap().take();
+            if let Some(wait) = wait {
+                let _ = wait.await;
+            }
+        }
+        .boxed()
+    }
+
+    fn refresh_tools(&self) -> BoxFuture<'_, Option<Arc<TurnToolRegistry>>> {
         async move {
             self.refreshes.fetch_add(1, Ordering::SeqCst);
-            Some(vec![InferenceToolDefinition {
-                name: "refreshed".into(),
-                description: "".into(),
-                parameters_json: "{}".into(),
-            }])
+            self.replacement
+                .lock()
+                .unwrap()
+                .clone()
+                .or_else(|| Some(super::super::test_registry(&["refreshed", "lookup"])))
         }
         .boxed()
     }
@@ -269,10 +317,22 @@ fn configured_turn(
     host: Arc<dyn ChatTurnHost>,
     recorder: Option<crate::screening::AssessmentRecorder>,
 ) -> Arc<ChatTurn> {
+    registered_turn(
+        host,
+        recorder,
+        super::super::test_registry(&["lookup", "get_weather"]),
+    )
+}
+
+fn registered_turn(
+    host: Arc<dyn ChatTurnHost>,
+    recorder: Option<crate::screening::AssessmentRecorder>,
+    registry: Arc<TurnToolRegistry>,
+) -> Arc<ChatTurn> {
     ChatTurn::with_recorder(
         ChatTurnInput {
             messages: vec![],
-            tools: None,
+            tools: Some(registry),
             model: "model".into(),
             initial_instruction: None,
             allow_interruption_recovery: true,
@@ -308,7 +368,47 @@ pub(crate) fn dispatch(events: Vec<InferenceEvent>) -> (bool, Vec<InferenceToolC
     (completed, calls)
 }
 
+mod registry;
+
 pub(super) const SEARCH: &str = include_str!(concat!(
     env!("CARGO_MANIFEST_DIR"),
     "/../eigin_screening/tests/fixtures/tool-results/search.json"
 ));
+
+pub(crate) fn test_registry(names: &[&str]) -> std::sync::Arc<TurnToolRegistry> {
+    use crate::{agent::tool_registry::*, inference::InferenceToolDefinition};
+    let tools = names
+        .iter()
+        .map(|name| ToolRegistration {
+            binding: ToolBinding::Host {
+                handle: format!("native:{name}"),
+                definition: InferenceToolDefinition {
+                    name: name.to_string(),
+                    description: String::new(),
+                    parameters_json: "{}".into(),
+                },
+            },
+            interactive: false,
+            capabilities: vec![],
+        })
+        .collect();
+    TurnToolRegistry::new(
+        tools,
+        GrantContext {
+            scope: crate::agent::tool_registry::ToolGrantScope::Preauthorized,
+            ..Default::default()
+        },
+    )
+    .unwrap()
+}
+
+impl ChatTurn {
+    pub(in crate::agent::chat_turn) async fn execute_result(
+        &self,
+        call: InferenceToolCall,
+    ) -> LocalToolResult {
+        self.execute_tool(&call, super::super::tools::ToolExecutionMode::Batched)
+            .await
+            .into_result(&call)
+    }
+}

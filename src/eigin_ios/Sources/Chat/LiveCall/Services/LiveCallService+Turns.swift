@@ -90,12 +90,7 @@ extension LiveCallService {
         speech.voiceIdentifier = agent.voiceIdentifier
 
         // Build a policy with dynamic canPromptUser based on foreground state
-        let livePolicy = AgentPermissionPolicy(
-            builtInGrants: policy.builtInGrants,
-            discoveredGrants: policy.discoveredGrants,
-            chatGrants: policy.chatGrants,
-            canPromptUser: isForegrounded
-        )
+        let livePolicy = policy.prompting(true)
 
         turnPresentation = ChatTurnPresentation(
             throttler: PassthroughThrottler(), permissionPolicy: livePolicy
@@ -115,7 +110,7 @@ extension LiveCallService {
 
             let turn = try await MessagePipeline.prepareTurn(
                 messages: messages, agent: agent, model: routedModel, space: space,
-                permissionPolicy: policy,
+                permissionPolicy: livePolicy,
                 spaceID: spaceID, chatID: chatID,
                 integrations: fetchEnabledIntegrations(),
                 activeSkills: activeSkills,
@@ -131,21 +126,13 @@ extension LiveCallService {
 
             let apiMessages = turn.apiMessages
 
-            let refreshTools = toolRefresh(
-                turn,
-                agent: agent,
-                policy: policy,
-                userMessageID: userMessage.localID
-            )
-
             do {
                 let produced = try await ChatTurnHost.run(
                     presenting: invocation,
-                    refreshTools: refreshTools,
+                    refreshTools: turn.refreshTools,
                     messages: apiMessages,
-                    tools: turn.registry.definitions,
                     agent: agent, provider: provider,
-                    chatService: chatService, toolExecutor: turn.registry,
+                    chatService: chatService, registry: turn.registry,
                     cacheKey: chatID?.uuidString,
                     model: routedModel,
                     routing: routing,
@@ -186,6 +173,7 @@ extension LiveCallService {
     }
 
     private func configureTurnCallbacks() {
+        turnPresentation.canPresentPermission = { [weak self] in self?.isForegrounded == true }
         turnPresentation.onChatGrant = { [weak self] capabilities in
             guard let self else { return }
             if var p = permissionPolicy {
@@ -231,36 +219,6 @@ extension LiveCallService {
             // block's onAudioStarted flips us back to speaking.
             guard phase == .processing || phase == .speaking else { return }
             startThinkingPhase()
-        }
-    }
-
-    private func toolRefresh(
-        _ turn: MessagePipeline.TurnInputs,
-        agent: Agent,
-        policy: AgentPermissionPolicy,
-        userMessageID: String
-    ) -> ChatTurnHost.ToolRefresh {
-        let connect = connectHandler
-        return { [weak self] in
-            guard let self else {
-                return (tools: turn.registry.definitions, executor: turn.registry)
-            }
-            await turn.skillSession.prepareActiveSkills(agent: agent)
-            let updatedSkills = turn.skillSession.activeSkills
-            let updatedRegistry = ToolRegistry.chat(
-                compact: turn.compactToolRefresh,
-                spaceID: spaceID, chatID: chatID,
-                agentID: agent.id,
-                permissionPolicy: policy,
-                activeSkills: BundledSkill.alwaysActive
-                    + updatedSkills.filter { !$0.alwaysActive },
-                skillSession: turn.skillSession,
-                mcpSkills: turn.skillSession.mcpSkills(context: agent.modelContext),
-                onConnectCapability: connect,
-                skillConnectionGate: skillConnectionGate,
-                userMessageID: userMessageID
-            )
-            return (tools: updatedRegistry.definitions, executor: updatedRegistry)
         }
     }
 

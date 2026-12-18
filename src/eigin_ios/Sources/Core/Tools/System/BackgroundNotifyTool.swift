@@ -6,7 +6,6 @@ enum BackgroundToolSignal {
 }
 
 /// Background-only tool: agent calls this when it has something worth sharing.
-/// Fires a callback — NOT registered in ToolRegistry.
 struct BackgroundNotifyTool: Tool {
     static let capability = ToolCapability(
         kind: .builtIn, key: "background_notify",
@@ -16,6 +15,10 @@ struct BackgroundNotifyTool: Tool {
     )
 
     let name = "background_notify"
+    var capabilities: [ToolCapability] {
+        [Self.capability]
+    }
+
     var displayName: String {
         Self.capability.displayName
     }

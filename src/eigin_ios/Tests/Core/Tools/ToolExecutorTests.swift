@@ -183,15 +183,10 @@ struct ToolExecutorTests {
         #expect(agent.emoji == "🎉")
     }
 
-    // MARK: - Unknown tool
-
-    @Test @MainActor func unknownToolReturnsError() async throws {
-        let (agent, _container) = try makeAgent()
-        _ = _container
-        let call = makeCall(name: "nonexistent_tool", arguments: "{}")
-        let result = await makeExecutor().execute(call, agent: agent)
-
-        #expect(result.isError)
-        #expect(result.content.contains("Unknown tool"))
+    @Test @MainActor func duplicateRegistrationsCannotBeAdvertised() {
+        let selection = ToolRegistry(tools: [ReadCoreTool(), ReadCoreTool()])
+        #expect(throws: (any Error).self) {
+            try TurnTools(selection, policy: AlwaysAllowPolicy(), hasUI: true)
+        }
     }
 }

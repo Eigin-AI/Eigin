@@ -14,7 +14,7 @@ use crate::screening::ToolResultPolicy;
 use crate::{
     agent::{TurnFailure, TurnSignals},
     inference::{
-        InferenceError, InferenceToolCall, InferenceToolDefinition,
+        InferenceError, InferenceToolCall,
         local::LocalToolResult,
         request_driver::{
             RequestError,

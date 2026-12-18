@@ -54,12 +54,7 @@ struct WatchAgentContext {
             chat: chat,
             // Nobody can answer a permission sheet from a wrist, so a tool set
             // to "ask" resolves to deny rather than hanging the turn.
-            permissionPolicy: AgentPermissionPolicy(
-                builtInGrants: stored.builtInGrants,
-                discoveredGrants: stored.discoveredGrants,
-                chatGrants: stored.chatGrants,
-                canPromptUser: false
-            ),
+            permissionPolicy: stored.prompting(false),
             mcpServers: (try? context.fetch(
                 FetchDescriptor<MCPServer>(predicate: #Predicate { $0.isEnabled })
             )) ?? [],
