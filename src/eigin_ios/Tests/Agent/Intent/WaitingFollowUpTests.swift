@@ -190,6 +190,42 @@ import UserNotifications
         #expect(throws: (any Error).self) { try service.openFollowUp(requestID: id) }
     }
 
+    @Test func briefingSurvivesReopeningAndRejectsMismatchedLinks() throws {
+        let (container, agent, _) = try fixture()
+        let id = try add(container, agent: agent, due: baseline)
+        let chatID = try WaitingMessageStore.openFollowUp(
+            id: id, context: container.mainContext, now: baseline
+        )
+        let context = ModelContext(container)
+        let request = try #require(context.fetch(FetchDescriptor<AgentInitiativeRequest>()).first)
+        let rows = try context
+            .fetch(FetchDescriptor<Message>(sortBy: [SortDescriptor(\.timestamp)]))
+        var later = ChatMessage(role: "system", content: "obsolete")
+        later.isCompactionSummary = true
+        let history = rows.map { $0.toChatMessage() } + [later]
+        func prepared() throws -> [ChatMessage] {
+            try RequestHistory.messages(
+                history,
+                chatID: chatID,
+                agentID: agent.id,
+                context: context
+            )
+        }
+        let result = try prepared()
+        #expect(result.count(where: { $0.content?.contains("Earlier context") == true }) == 1)
+        #expect(result.last?.content == "Prepared message")
+        #expect(!result.contains { $0.content == "obsolete" })
+        request.summary = "unrelated"
+        try context.save()
+        #expect(try prepared().map(\.content) == ["Prepared message"])
+        context.delete(request)
+        try context.save()
+        #expect(try prepared().map(\.content) == result.map(\.content))
+        rows[1].timestamp = rows[0].timestamp
+        try context.save()
+        #expect(try prepared().map(\.content) == ["Prepared message"])
+    }
+
     @Test func legacyOpeningIsIdempotentButHandledLegacyCannotResurrect() throws {
         let (container, agent, space) = try fixture()
         let id = try add(container, agent: agent, due: nil)

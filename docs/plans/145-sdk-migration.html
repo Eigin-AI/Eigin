@@ -250,7 +250,6 @@
       {"id": "request-preparation", "name": "Request preparation", "owner": "SDK", "note": "History selection and outgoing message preparation run in Rust.", "sources": ["src/eigin_sdk/crates/eigin_sdk/src/conversation/preparation.rs"]},
       {"id": "context-paging", "name": "Context paging", "owner": "SDK", "note": "Rust chooses retained history and masks tool results.", "sources": ["src/eigin_sdk/crates/eigin_sdk/src/context/request_page.rs"]},
       {"id": "system-hints", "name": "System hints", "owner": "SDK", "note": "The SDK selects, orders and renders sections from supplied context.", "sources": ["src/eigin_sdk/crates/eigin_sdk/src/system_hints/"]},
-      {"id": "compaction", "name": "Compaction", "owner": "Shared", "note": "Rust handles summary windows. Swift coordinates generation and retries.", "sources": ["src/eigin_sdk/crates/eigin_sdk/src/context/summary.rs", "src/eigin_ios/Sources/Chat/Services/CompactionService.swift"]},
       {"id": "conversation-recovery", "name": "Conversation recovery", "parts": [
         {"id": "checkpoint-creation", "name": "Checkpoint creation", "owner": "SDK"},
         {"id": "durable-message-identities", "name": "Durable message identities", "owner": "iOS"},
@@ -364,7 +363,7 @@
       "payoff": "A new host could resume a turn without reconstructing the transcript. Doing this now risks building a temporary SwiftData API.",
       "service": "Conversation recovery",
       "upstream": "turn-progression",
-      "downstream": "compaction",
+      "downstream": "context-paging",
       "before": "Rust produces checkpoints. Swift maps message identities and restores the saved paging state.",
       "after": "With SDK storage, Rust can load stable identities and paging state together. First prove an interrupted import can recover.",
       "native": "Filesystem · App lifecycle · Conversation UI",
@@ -409,6 +408,7 @@ Sources: #556 (https://code.eigin.ai/dev/eigin/-/issues/556) · #478 (https://co
 
 ### Structure and ownership
 
+- Legacy history: Swift resolves the shared storage marker for compaction and follow-up briefings before SDK preparation. Preserve the opening row ID for paging. Debug transfers omit initiative requests, so unlinked briefings require an unambiguous stored opening pair. Sources: #566 (https://code.eigin.ai/dev/eigin/-/issues/566), src/eigin_ios/Sources/Chat/Services/RequestHistory.swift, src/eigin_ios/Sources/App/Debug/DataExport.swift.
 - Extract a usable responsibility. Inspect callers, preserve supported behavior, wire the real app path, and remove the replaced implementation. A collection of disconnected utilities does not establish an SDK integration. Source: #145 (https://code.eigin.ai/dev/eigin/-/issues/145).
 
 - Keep domain behavior together. Provider-specific behavior belongs under its provider module; shared messages and events belong at the inference root. Promote shared code when two implementations need it, rather than designing a provider framework upfront. Sources: #332 (https://code.eigin.ai/dev/eigin/-/issues/332), #335 (https://code.eigin.ai/dev/eigin/-/issues/335).

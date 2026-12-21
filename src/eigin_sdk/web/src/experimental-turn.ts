@@ -60,7 +60,7 @@ export function runTurn(
   const operation = new ChatTurnOperation(
     {
       model,
-      messages: [{ role: "user", content: prompt, isCompactionSummary: false }],
+      messages: [{ role: "user", content: prompt }],
       tools,
       allowInterruptionRecovery: false,
       propagateStreamCancellation: true,

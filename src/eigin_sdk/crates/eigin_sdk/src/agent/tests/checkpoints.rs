@@ -136,8 +136,6 @@ fn preserves_multiple_results_and_existing_global_unicode_id_matching() {
 fn done_returns_every_value_unchanged_and_prefix_is_bounded() {
     let mut message = batch(&["a"]);
     message.source_index = Some(42);
-    message.is_compaction_summary = true;
-    message.compaction_retained_message_count = Some(7);
     message.attachments = Some(vec![crate::conversation::ConversationAttachmentReference {
         id: "attachment".into(),
         kind: "image".into(),

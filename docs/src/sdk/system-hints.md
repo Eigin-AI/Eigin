@@ -41,7 +41,7 @@ let hint = try await composer.compose(turn, host: host)
 let options = EiginSDK.Experimental.Conversation.Options(
     systemPrompt: systemPrompt, systemHint: hint, supportsVision: supportsVision
 )
-let messages = EiginSDK.Experimental.Conversation.prepare(selected, options: options)
+let messages = EiginSDK.Experimental.Conversation.prepare(history, options: options)
 ```
 
 Continuation/paging callers construct `Conversation.Hint(sections: [instruction])` and call `appendHint`. Browsers call `initialize()` first, then use `SystemHint`, `conversationPrepare`, or `conversationAppendHint`.

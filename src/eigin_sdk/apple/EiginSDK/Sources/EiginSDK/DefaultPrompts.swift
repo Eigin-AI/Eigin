@@ -61,15 +61,6 @@ extension EiginSDK {
 
         }
 
-        /// Compaction prompt templates.
-        public enum Compaction {
-            /// Renders `compaction/main.jinja`.
-            public static func main(retainedCount: String) -> String {
-                EiginSDK.DefaultPrompts.render("compaction/main.jinja", ["retainedCount": retainedCount])
-            }
-
-        }
-
         /// Hints prompt templates.
         public enum Hints {
             /// Chat prompt templates.

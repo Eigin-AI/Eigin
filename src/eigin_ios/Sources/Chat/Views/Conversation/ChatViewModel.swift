@@ -4,7 +4,7 @@ import Foundation
 import SwiftData
 import SwiftUI
 
-/// Orchestrates chat state: messaging, streaming, pagination, compaction, and persistence.
+/// Orchestrates chat state: messaging, streaming, pagination, and persistence.
 @Observable @MainActor
 final class ChatViewModel {
     // MARK: - Configuration

@@ -164,8 +164,8 @@ struct ImageWireConversionTests {
             content: "image",
             attachments: [$0]
         ) }
-        let prepared = try MessagePreparationSDKConversion.prepare(
-            MessagePreparationSDKConversion.select(history), history: history,
+        let prepared = MessagePreparationSDKConversion.prepare(
+            history: history,
             systemPrompt: "system", systemHint: nil, supportsVision: supportsVision
         )
         #expect(store.loadedIDs.isEmpty)

@@ -8,7 +8,7 @@ Eigin pages conversation history early to limit context rot: long histories can 
 - When the conversation grows, omit older tool outputs first, then older turns as needed.
 - Preserve the full stored transcript. Paging changes only what is sent to the model.
 
-Chat, live calls, and watch share this behavior. Paging runs locally without requesting a summary. Existing summaries remain readable.
+Chat, live calls, and watch share this behavior. Paging runs locally without requesting a summary. Older chats use the same paging rules. Saved summaries remain in storage but are hidden from the feed and excluded from requests. Opening follow-up briefings provide model context only.
 
 ## Recover earlier text
 

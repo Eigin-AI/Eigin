@@ -16,8 +16,6 @@ fn repairs_rounds_before_inserting_synthetic_system_message() {
     }
     let after_system = [vec![text("system", "existing")], valid.clone()].concat();
     assert_eq!(prepare(after_system, true, None).len(), 2);
-    let after_summary = [vec![summary("memory", 0)], valid].concat();
-    assert_eq!(prepare(after_summary, true, None).len(), 6);
 }
 
 #[test]
@@ -76,9 +74,6 @@ fn duplicate_equivalence_preserves_optional_metadata_and_reasoning() {
     variations.push(changed);
     let mut changed = original.clone();
     changed.name = Some("lookup".into());
-    variations.push(changed);
-    let mut changed = original.clone();
-    changed.compaction_retained_message_count = Some(0);
     variations.push(changed);
     let mut changed = original.clone();
     changed.reasoning_history = Some(InferenceReasoningHistory {

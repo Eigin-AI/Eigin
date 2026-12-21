@@ -4,7 +4,7 @@ import Foundation
 ///
 /// The local LiteRT engine supports only one active session, so generation is
 /// serialized. An `.interactive` request (a foreground chat send) preempts a
-/// running `.background` request (compaction, title generation) so the user is
+/// running `.background` request (title generation) so the user is
 /// never blocked behind best-effort work.
 enum LocalGenerationPriority: Sendable {
     case interactive

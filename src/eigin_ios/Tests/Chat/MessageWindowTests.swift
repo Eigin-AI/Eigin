@@ -4,6 +4,24 @@ import Testing
 @MainActor
 @Suite("MessageWindow")
 struct MessageWindowTests {
+    @Test func olderPageSkipsHiddenSummariesForWeightAndMinimumCount() {
+        let window = MessageWindow(pageBudget: 2, maxBudget: 20, minMessages: 2)
+        let marker = Message(role: "system", content: String(repeating: "x", count: 3000))
+        marker.isCompactionSummary = true
+        window.allPersisted = [
+            Message(role: "user", content: "first"), marker,
+            Message(role: "assistant", content: "second"),
+            Message(role: "user", content: "third"), Message(role: "assistant", content: "fourth"),
+        ]
+        window.isPreloaded = true
+        window.messages = window.loadInitialWindow()
+        #expect(window.windowStartIndex == 3)
+        window.loadOlderMessages()
+        #expect(window.messages.first?.content == "first")
+        #expect(window.totalWeight(of: window.messages) == 4)
+        #expect(!window.hasOlderMessages)
+    }
+
     // MARK: - Helpers
 
     private func userMsg(

@@ -27,11 +27,9 @@ struct ChatMessage: Codable, Sendable {
     /// Not part of CodingKeys — passed to the SDK for provider-specific request conversion.
     var providerMetadata: [String: String]?
 
-    /// Compaction event, local-only (not sent to the API): this message is a
-    /// compaction summary, and how many messages immediately before it are kept
-    /// verbatim. ``MessagePipeline.prepareTurn`` honours the count when
-    /// reassembling the conversation on later turns.
+    /// Compatibility with older chats: legacy summaries and follow-up briefings share this flag.
     var isCompactionSummary: Bool = false
+    /// Older compaction records may carry a retained count; briefings never do.
     var compactionRetainedMessageCount: Int? = nil
 
     /// Lightweight references to locally-stored attachments (images, etc.).

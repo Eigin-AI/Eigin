@@ -219,9 +219,7 @@ fn history_output(previous: &HintInitiativeOccurrence) -> Option<HistoryOutput<'
 }
 
 fn is_output(message: &HintInitiativeOutput) -> bool {
-    message.role == HintMessageRole::Assistant
-        && !message.is_compaction_summary
-        && !message.content.is_empty()
+    message.role == HintMessageRole::Assistant && !message.content.is_empty()
 }
 
 fn select_outputs<'a>(

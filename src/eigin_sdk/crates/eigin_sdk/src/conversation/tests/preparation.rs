@@ -2,41 +2,32 @@ use super::fixtures::*;
 use crate::conversation::*;
 
 #[test]
-fn assembles_summary_hint_and_preserves_inputs() {
-    let selected =
-        conversation_select(vec![summary("memory", 0), image("user", "question")]).unwrap();
-    let snapshot = selected.clone();
-    let output = conversation_prepare(selected.clone(), options(true, Some("hint")));
+fn assembles_hint_and_preserves_inputs() {
+    let history = vec![text("user", "old"), image("user", "question")];
+    let snapshot = history.clone();
+    let output = conversation_prepare(history.clone(), options(true, Some("hint")));
     assert_eq!(
         contents(&output),
         vec![
             "instructions",
-            "<conversation_summary>\nmemory\n</conversation_summary>",
-            ACKNOWLEDGEMENT,
+            "old",
             "question\n\n<system_hint>\nhint\n</system_hint>"
         ]
     );
     assert_eq!(
-        output[3].origin,
+        output[2].origin,
         PreparedConversationOrigin::History { source_index: 1 }
     );
-    assert!(output[3].message.attachments.is_some());
-    assert_eq!(selected, snapshot);
+    assert!(output[2].message.attachments.is_some());
+    assert_eq!(history, snapshot);
     assert_eq!(
         output,
-        conversation_prepare(selected, options(true, Some("hint")))
+        conversation_prepare(history, options(true, Some("hint")))
     );
 }
 
 #[test]
-fn hint_falls_back_to_summary_or_new_user_and_empty_hint_is_ignored() {
-    let output = prepare(vec![summary("memory", 0)], true, Some("hint"));
-    assert_eq!(
-        output[1].message.content.as_deref(),
-        Some(
-            "<conversation_summary>\nmemory\n</conversation_summary>\n\n<system_hint>\nhint\n</system_hint>"
-        )
-    );
+fn hint_falls_back_to_new_user_and_empty_hint_is_ignored() {
     let output = prepare(vec![], true, Some("hint"));
     assert_eq!(output[1].origin, PreparedConversationOrigin::HintFallback);
     assert_eq!(output[1].message.role, "user");
@@ -44,7 +35,7 @@ fn hint_falls_back_to_summary_or_new_user_and_empty_hint_is_ignored() {
         contents(&prepare(vec![text("user", "")], true, Some("hint"))),
         vec!["instructions", "<system_hint>\nhint\n</system_hint>"]
     );
-    assert_eq!(prepare(vec![summary("", 0)], true, Some("")).len(), 1);
+    assert_eq!(prepare(vec![], true, Some("")).len(), 1);
     assert_eq!(prepare(vec![], true, None).len(), 1);
 }
 

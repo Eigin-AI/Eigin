@@ -3,8 +3,6 @@ export {
   SystemHint,
   conversationAppendHint,
   conversationPrepare,
-  conversationSelect,
-  ConversationPreparationError,
   PreparedConversationOrigin,
 } from "./generated";
 export type {
@@ -12,6 +10,5 @@ export type {
   ConversationMessage,
   ConversationAttachmentReference,
   ConversationPreparationOptions,
-  SelectedConversation,
   PreparedConversationMessage,
 } from "./generated";

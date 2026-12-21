@@ -7,11 +7,6 @@ enum ChatItem: Identifiable {
     case error(id: String, error: ConnectionError)
     case toolGroup(id: String, tools: [ToolCallInfo])
     case options(id: String, set: OptionSet)
-    case compaction(
-        id: String,
-        progress: Float?,
-        summary: String?
-    ) // nil progress = finished, 0–1 = in-progress
 
     var id: String {
         switch self {
@@ -20,7 +15,6 @@ enum ChatItem: Identifiable {
         case .error(let id, _): id
         case .toolGroup(let id, _): id
         case .options(let id, _): id
-        case .compaction(let id, _, _): id
         }
     }
 }
@@ -70,7 +64,7 @@ extension ChatItem {
             pendingGroupID = nil
         }
 
-        for message in messages {
+        for message in messages where !message.isCompactionSummary {
             switch message.role {
             case "assistant":
                 if let prose = assistantProse(message) {
@@ -150,16 +144,6 @@ extension ChatItem {
     }
 
     private static func conversationItem(_ message: ChatMessage) -> ChatItem? {
-        if message.isCompactionSummary {
-            return .compaction(
-                id: "compaction-\(message.localID)",
-                progress: nil,
-                summary: message.content?.replacingOccurrences(
-                    of: "Summary of earlier conversation:\n\n",
-                    with: ""
-                )
-            )
-        }
         let displayContent = ChatTags.stripAll(from: message.content ?? "")
         let attachments = message.attachments ?? []
         guard !displayContent.isEmpty || !attachments.isEmpty else { return nil }

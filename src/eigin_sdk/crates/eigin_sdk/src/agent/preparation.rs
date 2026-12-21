@@ -75,10 +75,10 @@ pub struct TurnPreparationRequest {
     pub tools: TurnToolCatalog,
 }
 
-/// Single-turn selection, static prefix and cancellable host hint acquisition.
+/// Single-turn history, static prefix and cancellable host hint acquisition.
 #[derive(uniffi::Object)]
 pub struct TurnPreparation {
-    selected: SelectedConversation,
+    history: Vec<ConversationMessage>,
     prefix: String,
     vision: bool,
     tools: Vec<u64>,
@@ -89,13 +89,13 @@ pub struct TurnPreparation {
 
 #[uniffi::export]
 impl TurnPreparation {
-    /// Select history before giving the Gatekeeper its scoped conversation.
+    /// Prepare the Gatekeeper’s conversation from the supplied history.
     #[uniffi::constructor]
     pub fn new(
         request: TurnPreparationRequest,
         composer: Arc<SystemHintComposer>,
         host: Box<dyn SystemHintHost>,
-    ) -> Result<Arc<Self>, ConversationPreparationError> {
+    ) -> Arc<Self> {
         let TurnPreparationRequest {
             model,
             identity,
@@ -104,13 +104,12 @@ impl TurnPreparation {
             tools: mut catalog,
         } = request;
         let profile = turn_model_profile(model);
-        let selected = conversation_select(history)?;
         if let Some(skills) = &facts.agent.skills {
             catalog
                 .active_integrations
                 .retain(|cap| skills.connected_capabilities.contains(cap));
         }
-        prepare_hint_facts(&mut facts, &selected, &profile);
+        prepare_hint_facts(&mut facts, &history, &profile);
         let prefix = system_prefix(identity, profile.small);
         let names: Vec<_> = catalog
             .candidates
@@ -122,15 +121,15 @@ impl TurnPreparation {
         let skill_discovery = selected_name("activate_skill") && selected_name("search_skills");
         let compact_tool_refresh = profile.small
             && facts.conversation.interaction.mode != Some(SystemHintInteractionMode::LiveCall);
-        Ok(Arc::new(Self {
-            selected,
+        Arc::new(Self {
+            history,
             prefix,
             vision: profile.supports_vision,
             tools,
             skill_discovery,
             compact_tool_refresh,
             hints: SystemHintOperation::new(composer, facts, host),
-        }))
+        })
     }
 
     /// Gather hints once and produce request-local messages with source provenance.
@@ -138,7 +137,7 @@ impl TurnPreparation {
         self.hints
             .finish_with(self.skill_discovery, |hint| {
                 let messages = conversation_prepare(
-                    self.selected.clone(),
+                    self.history.clone(),
                     ConversationPreparationOptions {
                         system_prompt: self.prefix.clone(),
                         system_hint: hint,
@@ -162,11 +161,10 @@ impl TurnPreparation {
 
 fn prepare_hint_facts(
     facts: &mut SystemHintTurn,
-    selected: &SelectedConversation,
+    history: &[ConversationMessage],
     profile: &TurnModelProfile,
 ) {
-    facts.conversation.messages = selected
-        .messages
+    facts.conversation.messages = history
         .iter()
         .map(|message| HintMessage {
             role: system_hint_message_role(message.role.clone()),

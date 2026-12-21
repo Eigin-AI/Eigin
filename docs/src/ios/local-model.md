@@ -38,7 +38,7 @@ Multi-token prediction (speculative decoding) is enabled when the build supports
 
 Output streams as it's generated, and is always finalized on completion so the chat layer can commit the message; cancelling the consuming task stops decoding promptly.
 
-LiteRT allows only **one session per engine**, so all generation is serialized through `LiteRTSessionGate`. Requests carry a priority, propagated as a task-local: a foreground send (`.interactive`) preempts and cancels running or queued `.background` work (compaction, title generation), so the user is never blocked behind best-effort jobs.
+LiteRT allows only **one session per engine**, so all generation is serialized through `LiteRTSessionGate`. Requests carry a priority, propagated as a task-local: a foreground send (`.interactive`) preempts and cancels running or queued `.background` work (title generation), so the user is never blocked behind best-effort jobs.
 
 ## Memory eviction
 

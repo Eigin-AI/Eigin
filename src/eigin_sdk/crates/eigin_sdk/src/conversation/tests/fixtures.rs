@@ -1,7 +1,6 @@
 use crate::conversation::*;
 use crate::inference::InferenceToolCall;
 
-pub(super) const ACKNOWLEDGEMENT: &str = "Understood — continuing from there.";
 pub(super) const VISION_UNSUPPORTED: &str =
     "[an image was attached here, but this model cannot view images]";
 pub(super) const INTERRUPTED: &str = "Tool execution was interrupted. Completion is unknown; do not repeat the action without checking its state.";
@@ -11,13 +10,6 @@ pub(super) fn text(role: &str, content: &str) -> ConversationMessage {
         role: role.into(),
         content: Some(content.into()),
         ..Default::default()
-    }
-}
-pub(super) fn summary(content: &str, retained: i64) -> ConversationMessage {
-    ConversationMessage {
-        is_compaction_summary: true,
-        compaction_retained_message_count: Some(retained),
-        ..text("system", content)
     }
 }
 pub(super) fn call(ids: &[&str]) -> ConversationMessage {
@@ -66,7 +58,7 @@ pub(super) fn prepare(
     vision: bool,
     hint: Option<&str>,
 ) -> Vec<PreparedConversationMessage> {
-    conversation_prepare(conversation_select(history).unwrap(), options(vision, hint))
+    conversation_prepare(history, options(vision, hint))
 }
 pub(super) fn contents(messages: &[PreparedConversationMessage]) -> Vec<&str> {
     messages

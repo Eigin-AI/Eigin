@@ -5,28 +5,13 @@ import Foundation
 enum MessagePreparationSDKConversion {
     typealias SDK = EiginSDK.Experimental.Conversation
 
-    static func select(_ history: [ChatMessage]) throws -> SDK.Selection {
-        try SDK.select(history.map(message))
-    }
-
     static func prepare(
-        _ selected: SDK.Selection, history: [ChatMessage],
+        history: [ChatMessage],
         systemPrompt: String, systemHint: SDK.Hint?, supportsVision: Bool
     ) -> [ChatMessage] {
-        SDK.prepare(selected, options: .init(
+        SDK.prepare(history.map(message), options: .init(
             systemPrompt: systemPrompt, systemHint: systemHint, supportsVision: supportsVision
         )).map { restore($0, history: history) }
-    }
-
-    static func conversation(_ selected: SDK.Selection, history: [ChatMessage]) -> [ChatMessage] {
-        selected.messages.map { value in
-            guard let index = value.sourceIndex
-            else { preconditionFailure("Missing history provenance") }
-            return restore(
-                .init(origin: .history(sourceIndex: index), message: value),
-                history: history
-            )
-        }
     }
 
     static func appendHint(_ hint: SDK.Hint, to messages: [ChatMessage]) -> [ChatMessage] {
@@ -56,9 +41,7 @@ enum MessagePreparationSDKConversion {
                 origin: InferenceSDKConversion.origin($0.origin), format: $0.format,
                 payload: $0.payload, visibleText: $0.visibleText,
                 additionalInputTokens: Int64($0.additionalInputTokens)
-            ) },
-            isCompactionSummary: message.isCompactionSummary,
-            compactionRetainedMessageCount: message.compactionRetainedMessageCount.map(Int64.init)
+            ) }
         )
     }
 
@@ -74,10 +57,6 @@ enum MessagePreparationSDKConversion {
                 preconditionFailure("Invalid SDK history provenance")
             }
             result = history[index]
-        case .summary:
-            result = ChatMessage(role: "user", content: "", localID: "context-summary")
-        case .summaryAcknowledgement:
-            result = ChatMessage(role: "assistant", content: "", localID: "context-summary-ack")
         case .system, .hintFallback, .supplied:
             result = ChatMessage(
                 role: entry.message.role,
@@ -125,8 +104,6 @@ enum MessagePreparationSDKConversion {
                 additionalInputTokens: Int(reasoning.additionalInputTokens)
             )
         }
-        result.isCompactionSummary = value.isCompactionSummary
-        result.compactionRetainedMessageCount = value.compactionRetainedMessageCount.map { Int($0) }
         return result
     }
 }

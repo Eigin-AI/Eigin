@@ -53,16 +53,28 @@ struct ContextPagingSessionTests {
         return (container, agent, chat)
     }
 
-    @Test func masksResultsWithoutChangingTranscriptAndReopensWithSameSelection() throws {
-        let (container, agent, chat) = try store()
-        let input = history()
-        for (index, value) in input.dropFirst().enumerated() {
+    private func persistCompactedHistory(
+        _ input: [ChatMessage],
+        chat: Chat,
+        context: ModelContext
+    ) throws {
+        var rows = input
+        var marker = ChatMessage(role: "system", content: "obsolete")
+        marker.isCompactionSummary = true
+        rows.insert(marker, at: 2)
+        for (index, value) in rows.dropFirst().enumerated() {
             let message = Message.from(value)
             message.timestamp = Date(timeIntervalSince1970: Double(index))
             message.chat = chat
-            container.mainContext.insert(message)
+            context.insert(message)
         }
-        try container.mainContext.save()
+        try context.save()
+    }
+
+    @Test func masksResultsWithoutChangingTranscriptAndReopensWithSameSelection() throws {
+        let (container, agent, chat) = try store()
+        let input = history()
+        try persistCompactedHistory(input, chat: chat, context: container.mainContext)
         let session = try ContextPagingSession(agent: agent, chatID: chat.id)
         let otherSurface = try ContextPagingSession(agent: agent, chatID: chat.id)
         let result = try session.prepare(
@@ -90,8 +102,14 @@ struct ContextPagingSessionTests {
         )
         #expect(shared.map(\.content) == result.map(\.content))
         let reopened = try ContextPagingSession(agent: agent, chatID: chat.id)
+        let stored = chat.messages.sorted { $0.timestamp < $1.timestamp }.map { $0.toChatMessage() }
         let replay = try reopened.prepare(
-            input,
+            [input[0]] + RequestHistory.messages(
+                stored,
+                chatID: chat.id,
+                agentID: agent.id,
+                context: container.mainContext
+            ),
             tools: nil,
             model: "test-model",
             origin: nil,
@@ -288,6 +306,11 @@ struct ContextPagingSessionTests {
             message.id = messageID
             message.chat = chat
             old.mainContext.insert(message)
+            let summary = Message(role: "system", content: "Legacy summary")
+            summary.isCompactionSummary = true
+            summary.timestamp = message.timestamp.addingTimeInterval(1)
+            summary.chat = chat
+            old.mainContext.insert(summary)
             try old.mainContext.save()
         }
         let migrated = try ModelContainer(
@@ -295,8 +318,13 @@ struct ContextPagingSessionTests {
             migrationPlan: EiginMigrationPlan.self,
             configurations: ModelConfiguration(url: url)
         )
-        let messages = try migrated.mainContext.fetch(FetchDescriptor<Message>())
-        #expect(messages.count == 1)
+        let messages = try migrated.mainContext
+            .fetch(FetchDescriptor<Message>(sortBy: [SortDescriptor(\.timestamp)]))
+        #expect(messages.count == 2)
+        let history = try RequestHistory.messages(messages.map { $0.toChatMessage() })
+        #expect(history.map(\.localID) == [messageID.uuidString])
+        #expect(messages.last?.isCompactionSummary == true)
+        #expect(messages.last?.content == "Legacy summary")
         #expect(messages.first?.id == messageID)
         #expect(messages.first?.content == "Keep this transcript")
         #expect(try migrated.mainContext.fetch(FetchDescriptor<ContextPage>()).isEmpty)
@@ -354,21 +382,23 @@ struct ContextPagingSessionTests {
         second.isCompactionSummary = true
         second.compactionRetainedMessageCount = 3
         let recent = ChatMessage(role: "user", content: "Recent")
-        let split = MessagePreparationTestSupport.splitAtLatestSummary([
+        let original = ChatMessage(role: "user", content: "Original")
+        let history = try RequestHistory.messages([
+            original,
             first,
             recent,
             ChatMessage(role: "assistant", content: "OK"),
             second,
         ])
-        #expect(split.summary == "New summary")
-        #expect(split.conversation.map(\.role) == ["user", "assistant"])
+        #expect(history.map(\.role) == ["user", "user", "assistant"])
+        #expect(history.first?.localID == original.localID)
         let result = try ContextPagingSession().prepare(
-            split.conversation,
+            history,
             tools: nil,
             model: "test-model",
             origin: nil
         )
-        #expect(result.map(\.content) == split.conversation.map(\.content))
+        #expect(result.map(\.content) == history.map(\.content))
     }
 
     @Test func chatlessLoopRetainsItsPageAcrossUserTurns() async throws {

@@ -10,8 +10,6 @@ mod request_page;
 mod request_page_types;
 pub use request_page::*;
 pub use request_page_types::*;
-mod selection;
-mod summary;
 
 pub use estimate::{
     ContextMessage, ContextToolCall, estimate_messages, estimate_request, estimate_text,
@@ -23,8 +21,6 @@ pub use paging::{
 };
 pub use policy::default_paging_policy;
 pub use request::{estimate_request_with_tools, estimate_serialized_tools};
-pub use selection::{ContextSelection, retained_tail, truncate_for_budget, windowed_for_budget};
-pub use summary::{SummaryParseResult, parse_summary};
 
 #[cfg(test)]
 mod tests;

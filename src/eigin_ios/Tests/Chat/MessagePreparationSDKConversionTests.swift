@@ -5,7 +5,7 @@ import Testing
 
 @Suite("SDK outgoing preparation integration")
 struct MessagePreparationSDKConversionTests {
-    @Test func preservesMetadataIdentityAndAttachmentsWithoutMutatingHistory() throws {
+    @Test func preservesMetadataIdentityAndAttachmentsWithoutMutatingHistory() {
         let attachment = MessageAttachment(
             kind: .image,
             mimeType: "image/png",
@@ -32,9 +32,8 @@ struct MessagePreparationSDKConversionTests {
             reasoningHistory: reasoning
         )
         let history = [user, assistant]
-        let selected = try MessagePreparationSDKConversion.select(history)
         let result = MessagePreparationSDKConversion.prepare(
-            selected, history: history, systemPrompt: "system",
+            history: history, systemPrompt: "system",
             systemHint: .init(sections: ["hint"]),
             supportsVision: true
         )
@@ -61,32 +60,7 @@ struct MessagePreparationSDKConversionTests {
         #expect(result[1].content == "question\n\n<system_hint>\nhint\n</system_hint>")
     }
 
-    @Test func selectionFeedsHintsAndAssemblyPreservesSummaryIdentity() throws {
-        let old = ChatMessage(role: "user", content: "old")
-        let retained = ChatMessage(role: "user", content: "retained")
-        var summary = ChatMessage(role: "system", content: "memory")
-        summary.isCompactionSummary = true
-        summary.compactionRetainedMessageCount = 1
-        let history = [old, retained, summary]
-        let selected = try MessagePreparationSDKConversion.select(history)
-        let hintHistory = MessagePreparationSDKConversion.conversation(selected, history: history)
-        #expect(hintHistory.map(\.localID) == [retained.localID])
-        let result = MessagePreparationSDKConversion.prepare(
-            selected, history: history, systemPrompt: "small prompt",
-            systemHint: .init(sections: ["hint"]),
-            supportsVision: false
-        )
-        #expect(result.map(\.role) == ["system", "user", "assistant", "user"])
-        #expect(result[0].content == "small prompt")
-        #expect(result[1].localID == "context-summary")
-        #expect(result[2].localID == "context-summary-ack")
-        #expect(result[3].localID == retained.localID)
-        #expect(result[3].content == "retained\n\n<system_hint>\nhint\n</system_hint>")
-        #expect(summary.isCompactionSummary)
-        #expect(summary.content == "memory")
-    }
-
-    @Test func nonVisionPreparationStripsOnlyOutgoingReferences() throws {
+    @Test func nonVisionPreparationStripsOnlyOutgoingReferences() {
         let attachment = MessageAttachment(kind: .image, mimeType: "image/png", byteCount: 123)
         let user = ChatMessage(
             role: "user",
@@ -94,9 +68,8 @@ struct MessagePreparationSDKConversionTests {
             providerMetadata: ["key": "value"],
             attachments: [attachment]
         )
-        let selected = try MessagePreparationSDKConversion.select([user])
         let output = MessagePreparationSDKConversion.prepare(
-            selected, history: [user], systemPrompt: "system", systemHint: nil,
+            history: [user], systemPrompt: "system", systemHint: nil,
             supportsVision: false
         )
         #expect(output[1].attachments == nil)
@@ -106,15 +79,6 @@ struct MessagePreparationSDKConversionTests {
         #expect(output[1].providerMetadata == user.providerMetadata)
         #expect(user.attachments == [attachment])
         #expect(user.content == nil)
-    }
-
-    @Test func invalidSummaryFailsSafely() {
-        var summary = ChatMessage(role: "system", content: "memory")
-        summary.isCompactionSummary = true
-        summary.compactionRetainedMessageCount = -1
-        #expect(throws: EiginSDK.Experimental.Conversation.PreparationError.self) {
-            try MessagePreparationSDKConversion.select([summary])
-        }
     }
 
     @Test func duplicateRepairPreservesSwiftUnicodeEquality() throws {
@@ -140,8 +104,8 @@ struct MessagePreparationSDKConversionTests {
         )
         #expect(first.content == duplicate.content)
         let history = [calls, first, duplicate]
-        let output = try MessagePreparationSDKConversion.prepare(
-            MessagePreparationSDKConversion.select(history), history: history,
+        let output = MessagePreparationSDKConversion.prepare(
+            history: history,
             systemPrompt: "system", systemHint: nil, supportsVision: true
         )
         #expect(output.count == 3)
@@ -152,21 +116,18 @@ struct MessagePreparationSDKConversionTests {
 }
 
 extension MessagePreparationSDKConversionTests {
-    @Test func longHistoryConversionPreservesSourceIdentity() throws {
+    @Test func longHistoryConversionPreservesSourceIdentity() {
         let history = (0 ..< 1000).map { index in
             ChatMessage(
                 role: index.isMultiple(of: 2) ? "user" : "assistant",
                 content: "\(index):" + String(repeating: "x", count: 1000)
             )
         }
-        let selected = try MessagePreparationSDKConversion.select(history)
-        let hintHistory = MessagePreparationSDKConversion.conversation(selected, history: history)
         let output = MessagePreparationSDKConversion.prepare(
-            selected, history: history, systemPrompt: "system",
+            history: history, systemPrompt: "system",
             systemHint: .init(sections: ["hint"]),
             supportsVision: true
         )
-        #expect(hintHistory.map(\.localID) == history.map(\.localID))
         #expect(output.dropFirst().map(\.localID) == history.map(\.localID))
     }
 }
