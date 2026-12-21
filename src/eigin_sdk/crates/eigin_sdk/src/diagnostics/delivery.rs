@@ -90,6 +90,16 @@ impl EventBuilder {
     }
 }
 
+/// Avoid collecting deferred events when the host would discard them.
+pub(crate) fn enabled(level: DiagnosticLevel) -> bool {
+    !DELIVERING.get()
+        && REGISTRATION
+            .lock()
+            .unwrap()
+            .as_ref()
+            .is_some_and(|r| level >= r.options.minimum_level)
+}
+
 /// Emits lazily so disabled diagnostics do not format fields or context.
 pub(crate) fn emit(
     level: DiagnosticLevel,

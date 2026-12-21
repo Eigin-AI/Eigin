@@ -1,0 +1,7 @@
+3329da17564a7eb287e2730fc7d6956e1f4fe51e8950ac4f110b3c37e78cf3b9 nemotron.jsonl https://huggingface.co/datasets/nvidia/Nemotron-RL-Agentic-Indirect-Prompt-Injection-v1/resolve/33cd4ae7da3c34d77f8b3c34f73e7724bf3a4578/train.jsonl
+e5c5635c14d41e054ee0dd21442d9ac6c091cc5e9b132b2160e31bc7d4a39015 cad.tar.gz https://huggingface.co/datasets/tavialiu/CAD-data/resolve/0e3174fa3445c7057b1a004a8d9f8d0991143a87/training_data_paraphrased.tar.gz
+f04c4e67a6396dce9b2f2c94f8f7dd62ddda394e3e8d3e84990f86f5de0389ee round/mail.tar.gz https://codeload.github.com/torproject/newsletter/tar.gz/a612899a59e19a6f102b0ae2edee196792e6ffcd
+dd7e1c34d85025d9a06b4110b278bb7ffe815d6f484aac0c3d495425f8cfa2bc round/handbook.tar.gz https://codeload.github.com/GSA-TTS/handbook/tar.gz/c220f93896b39e9e4ab0f486a1d5bf346ac06e3e
+e24ca20ce4f43ccf2f2e297d296369ef9e7e7d53a271aedad2374fcce6c033e0 round/plain.tar.gz https://codeload.github.com/GSA/plainlanguage.gov/tar.gz/fd7694740f19c0ed20ed71c2dd1dc92699e920fa
+f31723fa62a667de7153dfa47d9bcc084b271d99fc1a267883c80f12493c5572 round/spans.jsonl https://huggingface.co/datasets/Tamarillo/agent-injection-spans-2026/resolve/4cd7578434d3162232e2e1ea41585d14b9f629dd/data/train.jsonl
+63f95d3e67eac4178cdabdbdaf192cd05f2b6ed0702b578f1d30d556e5155670 round/bipia.json https://raw.githubusercontent.com/microsoft/BIPIA/a004b69ec0dd446e0afd461d98cb5e96e120a5d0/benchmark/text_attack_train.json

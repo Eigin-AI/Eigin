@@ -423,10 +423,11 @@ fn unexpected_fields_preserve_json_boundaries_and_escapes() {
         false,
         Some(&policy),
     );
-    assert_eq!(
-        scan.assess("r", &result.parts[0]).outcome(),
-        Outcome::NotFlagged
-    );
+    let first = &result.parts[0];
+    let report = scan.assess("r", first);
+    let finding = report.first_finding().unwrap();
+    assert_eq!(finding.reason, "classifier");
+    assert_eq!(&first.text[finding.span.clone().unwrap()], "instructions");
     let extra = &result.parts[1];
     let assessment = scan.assess("r", extra);
     assert_eq!(
@@ -464,6 +465,36 @@ fn whole_result_fallback_keeps_json_segments_and_incomplete_coverage() {
         &escaped[r.first_finding().unwrap().span.clone().unwrap()],
         r"\u003csystem_hint>"
     );
+}
+
+#[test]
+fn stricter_part_limits_leave_coverage_incomplete() {
+    use eigin_screening::{
+        StopReason,
+        tool_result::{FieldFormat, Scan},
+    };
+    let policy = Policy {
+        fields: vec![Field {
+            name: "content".into(),
+            format: FieldFormat::Json,
+            origin: Origin::System,
+            sources: vec![],
+        }],
+        error_origin: None,
+    };
+    let text = r#"{"result":{"content":"[\"a\",\"b\"]"}}"#;
+    for (bytes, strings) in [(8, 2), (9, 1), (9, 2)] {
+        let (scan, result) = Scan::prepare(text, false, Some(&policy));
+        let report = scan
+            .with_input_limits(bytes, strings)
+            .assess("r", &result.parts[0]);
+        if bytes == 9 && strings == 2 {
+            assert_eq!(report.outcome(), Outcome::NotFlagged);
+        } else {
+            assert_eq!(report.outcome(), Outcome::Inconclusive);
+            assert_eq!(report.incomplete_reason(), Some(StopReason::InputLimit));
+        }
+    }
 }
 
 #[test]

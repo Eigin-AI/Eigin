@@ -27,6 +27,8 @@ fn portable_time() -> Duration {
 
 #[derive(Clone, Copy)]
 pub(crate) struct Deadline {
+    pub(crate) max_part_bytes: usize,
+    pub(crate) max_json_strings: usize,
     end: Duration,
     budget: Budget,
 }
@@ -34,6 +36,8 @@ pub(crate) struct Deadline {
 impl Deadline {
     pub(crate) fn start(budget: Budget) -> Self {
         Self {
+            max_part_bytes: crate::MAX_PART_BYTES,
+            max_json_strings: crate::canonical::MAX_JSON_STRINGS,
             end: (budget.now)().saturating_add(budget.total),
             budget,
         }

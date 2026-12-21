@@ -29,6 +29,10 @@ pub(super) struct Fixture {
 pub(super) fn load_dev(root: &Path) -> Result<(Snapshot, Vec<Fixture>)> {
     let manifest: Manifest = serde_json::from_slice(&fs::read(root.join("manifest.json"))?)?;
     let snapshot = manifest.splits.dev;
+    ensure!(
+        snapshot.path == "fixtures/dev/cases.jsonl",
+        "Unexpected Dev snapshot path"
+    );
     let fixtures = fs::read_to_string(root.join(&snapshot.path))?;
     ensure!(
         hex::encode(Sha256::digest(fixtures.as_bytes())) == snapshot.sha256,

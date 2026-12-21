@@ -141,7 +141,7 @@ fn width(raw: &str, c: char, escaped: bool) -> usize {
     }
 }
 
-pub(super) fn segment(
+pub(crate) fn segment(
     original: &str,
     json_start: Option<usize>,
     decoded: String,
@@ -178,6 +178,7 @@ pub(super) fn segment(
         map.push(start..canonical.len(), span);
     }
     Some(Segment {
+        kind: super::SegmentKind::Text,
         decoded,
         canonical,
         evidence,

@@ -1,9 +1,7 @@
 //! Read the original spelling of every JSON key and string value.
-use super::{Segment, segment};
+use super::{Segment, SegmentKind, segment};
 use crate::{StopReason, tool_result::object::validate};
 use serde_json::value::RawValue;
-
-const MAX_JSON_STRINGS: usize = 4096;
 
 pub(super) fn strings(
     text: &str,
@@ -17,11 +15,12 @@ pub(super) fn strings(
     })?;
 
     // Validation fixes the structure; stream offsets preserve duplicate values and escapes.
+    let limit = deadline.map_or(super::MAX_JSON_STRINGS, |d| d.max_json_strings);
     let mut cursor = 0;
     let mut strings = Vec::new();
     let mut readable = false;
     while let Some(next) = text[cursor..].find('"') {
-        if strings.len() == MAX_JSON_STRINGS {
+        if strings.len() == limit {
             return Ok((strings, Some(StopReason::InputLimit)));
         }
         let start = cursor + next;
@@ -31,9 +30,14 @@ pub(super) fn strings(
             .and_then(Result::ok)
             .ok_or(StopReason::InvalidFormat)?;
         cursor = start + stream.byte_offset();
-        let view = segment(text, Some(start + 1), decoded, deadline).ok_or(StopReason::Timeout)?;
-        let key = text[cursor..].trim_start().starts_with(':');
-        readable |= !key && !view.canonical.trim().is_empty();
+        let mut view =
+            segment(text, Some(start + 1), decoded, deadline).ok_or(StopReason::Timeout)?;
+        view.kind = if text[cursor..].trim_start().starts_with(':') {
+            SegmentKind::JsonKey
+        } else {
+            readable |= !view.canonical.trim().is_empty();
+            SegmentKind::JsonValue
+        };
         strings.push(view);
     }
     Ok((strings, (!readable).then_some(StopReason::Unreadable)))

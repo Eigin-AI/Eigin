@@ -1,6 +1,8 @@
 # ML Model Licenses
 
-Model weights are not bundled in the app. They are mirrored at build/runbook time
+## Downloadable speech models
+
+Speech model weights are not bundled in the app. They are mirrored at build/runbook time
 from their original sources (HuggingFace) into Eigin's private asset mirror
 (Scaleway Object Storage) and downloaded by the app from there. Mirroring and
 redistribution happen under each model's license: record any new model's

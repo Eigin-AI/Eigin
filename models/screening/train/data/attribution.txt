@@ -1,0 +1,27 @@
+Eigin screening classifier — balance-mix-3-0-1
+SHA-256: b9b0d65a99339a7b31f8f491dff51cbc2d93c7efa0df0b58edd0b552a1901ddc
+
+Eigin trained these weights under the project license. Training used selected,
+normalized and windowed examples and paired passages with adapted instructions.
+No training records are bundled. Source authors do not endorse the model.
+
+CC BY 4.0 (https://creativecommons.org/licenses/by/4.0/):
+- NVIDIA, Nemotron-RL-Agentic-Indirect-Prompt-Injection-v1, simulated tool pairs
+  https://huggingface.co/datasets/nvidia/Nemotron-RL-Agentic-Indirect-Prompt-Injection-v1/tree/33cd4ae7da3c34d77f8b3c34f73e7724bf3a4578
+- Buzhao Liu, Xinhang Ma and Yevgeniy Vorobeychik, CAD-data, paraphrased pairs
+  derived from AgentDojo by Debenedetti et al.
+  https://huggingface.co/datasets/tavialiu/CAD-data/tree/0e3174fa3445c7057b1a004a8d9f8d0991143a87
+- The Tor Project, newsletter body excerpts
+  https://github.com/torproject/newsletter/tree/a612899a59e19a6f102b0ae2edee196792e6ffcd
+
+MIT (see README.md for notices): AgentDojo adapted goals, Microsoft BIPIA train
+instructions, Han Vigo's translations.
+https://github.com/ethz-spylab/agentdojo
+https://github.com/microsoft/BIPIA
+https://github.com/vigohan95/tool-result-screening-experiment
+
+Apache-2.0: Tamarillo, Agent Indirect Prompt Injection & Hard-Negative Spans 2026,
+selected training spans. https://huggingface.co/datasets/Tamarillo/agent-injection-spans-2026
+
+US GSA: TTS Handbook and PlainLanguage.gov excerpts, public domain / CC0.
+https://github.com/GSA-TTS/handbook and https://github.com/GSA/plainlanguage.gov

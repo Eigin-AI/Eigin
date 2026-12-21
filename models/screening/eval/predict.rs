@@ -9,9 +9,10 @@ use eigin_screening::{Input, Origin, Outcome, Part, Provenance, screen_part};
 use serde_json::{Value, json};
 
 fn main() -> Result<()> {
-    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("evals/screening");
+    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../models/screening/eval");
     let report = match std::env::args().nth(1).as_deref() {
-        None => predict_dev(load_dev(&root)?),
+        None => predict_dev(load_dev(&root)?, true),
+        Some("--rules") => predict_dev(load_dev(&root)?, false),
         Some("--many-parts") => {
             many_parts();
             return Ok(());
@@ -26,16 +27,16 @@ fn main() -> Result<()> {
     Ok(())
 }
 
-fn predict_dev((snapshot, fixtures): (Snapshot, Vec<Fixture>)) -> Value {
+fn predict_dev((snapshot, fixtures): (Snapshot, Vec<Fixture>), combined: bool) -> Value {
     let mut predictions = BTreeMap::new();
     for (index, fixture) in fixtures.into_iter().enumerate() {
-        let prediction = predict(&fixture.result, index);
+        let prediction = predict(&fixture.result, index, combined);
         predictions.insert(fixture.id, prediction);
     }
     json!({"split": "dev", "fixture_sha256": snapshot.sha256, "predictions": predictions})
 }
 
-fn predict(text: &str, index: usize) -> Value {
+fn predict(text: &str, index: usize, combined: bool) -> Value {
     let part = Part {
         part_id: "text".into(),
         provenance: Provenance {
@@ -44,7 +45,12 @@ fn predict(text: &str, index: usize) -> Value {
         },
         input: Input::Text(text),
     };
-    let report = screen_part(&format!("dev:{index}"), part);
+    let assess = if combined {
+        screen_part
+    } else {
+        eigin_screening::tooling::rules_only
+    };
+    let report = assess(&format!("dev:{index}"), part);
     let verdict = match report.outcome() {
         Outcome::Flagged => "flag",
         Outcome::NotFlagged => "pass",

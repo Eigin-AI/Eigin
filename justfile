@@ -79,29 +79,19 @@ format *args:
 lint *args:
     @{{ tools }} lint "$@"
 
-[doc('Run screening evaluation, score saved predictions, or check the corpus')]
+[doc('Run screening evaluation or score saved predictions')]
 [positional-arguments]
 eval target *args:
     #!/usr/bin/env bash
     set -euo pipefail
-    if (( $# > 2 )); then echo 'Expected screening [--check-corpus | --tool-result | predictions]' >&2; exit 1; fi
-    target=$1 input=${2:-}
-    case "$target" in
-        screening)
-            if [[ "$input" == "--check-corpus" ]]; then
-                python3 -B tools/evals/screening/run.py --check-corpus
-            elif [[ "$input" == "--tool-result" ]]; then
-                cargo run --quiet --offline --locked --manifest-path tools/Cargo.toml --example screening-predict -- --tool-result
-            elif [[ "$input" == --* ]]; then
-                echo 'Expected screening [--check-corpus | --tool-result | predictions]' >&2; exit 1
-            elif [[ -n "$input" ]]; then
-                python3 -B tools/evals/screening/run.py -- "$input"
-            else
-                cargo run --quiet --offline --locked --manifest-path tools/Cargo.toml --example screening-predict \
-                    | python3 -B tools/evals/screening/run.py -- -
-            fi
-            ;;
-        *) echo "Expected screening, got $target" >&2; exit 1 ;;
+    [[ "$1" == screening && $# -le 2 ]] || { echo 'Expected screening [--rules | --tool-result | predictions]' >&2; exit 1; }
+    score=(cargo run --quiet --offline --locked --release --manifest-path models/screening/Cargo.toml --bin evaluate --)
+    predict=(cargo run --quiet --offline --locked --release --manifest-path tools/Cargo.toml --example screening-predict --)
+    case "${2:-}" in
+        --tool-result) "${predict[@]}" --tool-result ;;
+        ''|--rules) "${predict[@]}" "${@:2}" | "${score[@]}" - ;;
+        -?*) echo "Unknown screening option: $2" >&2; exit 1 ;;
+        *) "${score[@]}" "$2" ;;
     esac
 
 [doc('Scan dependencies, Relay image and infrastructure: all | deps | image | config')]

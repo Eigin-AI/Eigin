@@ -91,6 +91,13 @@ impl Scan {
         (scan, prepared)
     }
 
+    /// Tighten per-part limits without extending the deadline or exceeding SDK ceilings.
+    pub fn with_input_limits(mut self, max_part_bytes: usize, max_json_strings: usize) -> Self {
+        self.0.max_part_bytes = self.0.max_part_bytes.min(max_part_bytes);
+        self.0.max_json_strings = self.0.max_json_strings.min(max_json_strings);
+        self
+    }
+
     /// Assess one prepared part with the remaining time for this result.
     pub fn assess(&self, revision: &str, part: &PreparedPart) -> Assessment {
         crate::screen::assess(

@@ -6,13 +6,21 @@ edition = "2024"
 publish = false
 build = "src/rules/build.rs"
 
+[features]
+tooling = ["dep:sha2"]
+
 [dependencies]
+safetensors = { version = "=0.8.0", default-features = false, features = ["alloc"] }
+sha2 = { version = "0.10", optional = true }
 web-time = "1"
 icu_casemap = "2"
 icu_properties = "2"
 serde = { version = "1", features = ["derive"] }
 serde_json = { version = "1.0.157", features = ["raw_value"] }
 unicode-normalization = "0.1"
+
+[dev-dependencies]
+sha2 = "0.10"
 
 [build-dependencies]
 icu_casemap = "2"

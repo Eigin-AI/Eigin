@@ -9,15 +9,18 @@
 
 mod json;
 mod normalize;
+
 #[cfg(test)]
 mod tests;
 use crate::budget::Deadline;
 use crate::{Identity, Input, InvalidSpan, StopReason};
-use normalize::{Map, segment};
+use normalize::Map;
+pub(crate) use normalize::segment;
 use std::ops::Range;
 
 /// Maximum UTF-8 bytes processed per part, before normalization.
 pub const MAX_PART_BYTES: usize = 128 * 1024;
+pub(crate) const MAX_JSON_STRINGS: usize = 4096;
 
 /// A removed default-ignorable scalar and its location in both views.
 pub struct Invisible {
@@ -59,8 +62,17 @@ impl Invisible {
     }
 }
 
+/// How a segment participates in screening.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum SegmentKind {
+    Text,
+    JsonKey,
+    JsonValue,
+}
+
 /// One decoded string or plain text fallback, with a matching copy.
 pub struct Segment {
+    pub kind: SegmentKind,
     pub decoded: String,
     pub canonical: String,
     pub evidence: Vec<Invisible>,
@@ -139,7 +151,7 @@ fn matching_views(
     json: bool,
     deadline: Option<&Deadline>,
 ) -> (Vec<Segment>, Option<StopReason>) {
-    if text.len() > MAX_PART_BYTES {
+    if text.len() > deadline.map_or(MAX_PART_BYTES, |d| d.max_part_bytes) {
         return (vec![], Some(StopReason::InputLimit));
     }
     let plain = || segment(text, None, text.into(), deadline);
@@ -157,4 +169,8 @@ fn matching_views(
     };
     let unreadable = view.canonical.trim().is_empty();
     (vec![view], unreadable.then_some(StopReason::Unreadable))
+}
+
+pub(crate) fn readable_unit(text: &str) -> bool {
+    text.len() <= MAX_PART_BYTES && !text.trim().is_empty()
 }

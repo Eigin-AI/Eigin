@@ -12,7 +12,7 @@ impl ToolExecution {
 
 /// Single-use handle for reporting a finished tool call, even after the turn stops.
 pub struct ToolCompletion {
-    pub(in crate::agent::chat_turn) call_id: String,
+    pub(in crate::agent::chat_turn) call: crate::screening::ScreeningCall,
     pub(in crate::agent::chat_turn) recorder: Option<crate::screening::AssessmentRecorder>,
 }
 
@@ -23,7 +23,7 @@ impl ToolCompletion {
         result: LocalToolResult,
         policy: Option<crate::screening::ToolResultPolicy>,
     ) -> ToolExecution {
-        crate::screening::assess_tool_result(self.call_id, &result, policy, self.recorder.as_ref());
+        crate::screening::assess_tool_result(self.call, &result, policy, self.recorder.as_ref());
         ToolExecution(result)
     }
 }
