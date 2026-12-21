@@ -3,6 +3,9 @@ import {
   SpokenTextLocale,
   htmlToMarkdown,
   initialize,
+  rankSkills,
+  skillRankingDefaults,
+  SkillRanking,
   truncateMarkdown,
 } from "../src";
 import { diagnostics } from "./diagnostics";
@@ -36,6 +39,30 @@ async function rejection(operation: Promise<unknown>): Promise<unknown> {
 
 export const contracts = {
   knowledgeWorkspaceContract,
+  async skillRanking() {
+    await initialize();
+    const embeddingSpace = { model: "test", revision: "1", encoding: "mean" };
+    const query = {
+      text: "git",
+      embedding: { embeddingSpace, values: [1, 0] },
+    };
+    const candidate = {
+      id: "server",
+      name: "GitLab",
+      descriptor: "",
+      toolKeys: [],
+      embedding: { embeddingSpace, values: [0, 1] },
+    };
+    const defaults = skillRankingDefaults();
+    const result = rankSkills(
+      [query],
+      [candidate],
+      defaults.hintThreshold,
+      defaults.hintLimit,
+    );
+    assert(SkillRanking.Matches.instanceOf(result), "expected matches");
+    return result.inner.hits;
+  },
   screening(content: string) {
     const parts = prepareToolScreening(
       "fixture",

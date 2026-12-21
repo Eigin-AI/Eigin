@@ -41,16 +41,7 @@ pub fn knowledge_cosine_similarity(lhs: Vec<f64>, rhs: Vec<f64>) -> f64 {
 }
 
 fn cosine(lhs: &[f64], rhs: &[f64]) -> f64 {
-    if lhs.is_empty() || lhs.len() != rhs.len() {
-        return 0.0;
-    }
-    let dot: f64 = lhs.iter().zip(rhs).map(|(a, b)| a * b).sum();
-    let norm_a = lhs.iter().map(|v| v * v).sum::<f64>().sqrt();
-    let norm_b = rhs.iter().map(|v| v * v).sum::<f64>().sqrt();
-    if norm_a == 0.0 || norm_b == 0.0 {
-        return 0.0;
-    }
-    dot / (norm_a * norm_b)
+    crate::text::retrieval::cosine(lhs, rhs).unwrap_or_default()
 }
 
 /// Computes recency-decayed access activation, capped before decay.
@@ -156,9 +147,7 @@ pub fn knowledge_rank_results(
         results.retain(|result| result.relevance >= threshold);
     }
     results.sort_by(|a, b| {
-        b.score
-            .total_cmp(&a.score)
-            .then_with(|| a.qualified_id.cmp(&b.qualified_id))
+        crate::text::retrieval::rank_order(a.score, &a.qualified_id, b.score, &b.qualified_id)
     });
     if let Some(limit) = limit {
         results.truncate(usize::try_from(limit).unwrap_or(usize::MAX));

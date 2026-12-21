@@ -2,9 +2,8 @@ use super::types::*;
 use std::collections::HashSet;
 
 use crate::prompts::catalog::PromptCatalogError;
+use crate::skills::skill_ranking_defaults;
 use crate::system_hints::{SystemHintProfile, render, text};
-
-const SKILL_SEARCH_LIMIT: usize = 4;
 
 /// Selects recent context and caps language-aware sentence parts before retrieval.
 pub fn prepare_hint_skill_query(
@@ -38,8 +37,8 @@ pub fn prepare_hint_skill_query(
     Some(HintSkillQuery {
         parts,
         eligible_ids: eligible.iter().map(|skill| skill.id.clone()).collect(),
-        threshold: 0.55,
-        limit: SKILL_SEARCH_LIMIT as u64,
+        threshold: skill_ranking_defaults().hint_threshold,
+        limit: skill_ranking_defaults().hint_limit,
         has_context: !context.is_empty(),
     })
 }
@@ -159,7 +158,7 @@ pub(in crate::system_hints) fn available_skills_hint(
                     .iter()
                     .filter(|id| seen.insert(*id))
                     .filter_map(|id| eligible.iter().find(|skill| skill.id == *id).copied())
-                    .take(SKILL_SEARCH_LIMIT)
+                    .take(skill_ranking_defaults().hint_limit as usize)
                     .collect(),
                 0,
             )
