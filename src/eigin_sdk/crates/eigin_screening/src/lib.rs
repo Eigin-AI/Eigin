@@ -17,9 +17,14 @@
 mod assessment;
 mod budget;
 mod canonical;
+mod classifier;
+
 mod part;
 mod rules;
 mod screen;
+/// Offline model development and paired evaluation.
+#[cfg(any(test, feature = "tooling"))]
+pub mod tooling;
 mod types;
 
 pub use assessment::Assessment;

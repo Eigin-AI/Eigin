@@ -39,7 +39,10 @@ impl ResolvedToolCall<'_> {
         deadline: Option<Duration>,
     ) -> Result<Completion, Rejection> {
         let completion = ToolCompletion {
-            call_id: self.call.id.clone(),
+            call: crate::screening::ScreeningCall {
+                tool: self.call.name.clone(),
+                call_id: self.call.id.clone(),
+            },
             recorder: self.turn.recorder.clone(),
         };
 

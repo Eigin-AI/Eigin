@@ -35,16 +35,16 @@ sha2 = "0.10"
 tokio = { version = "1.53.1", features = ["rt"] }
 
 [dev-dependencies]
-eigin_screening = { path = "../src/eigin_sdk/crates/eigin_screening" }
+eigin_screening = { path = "../src/eigin_sdk/crates/eigin_screening", features = ["tooling"] }
 tempfile = "3"
 
 [[example]]
 name = "screening-predict"
-path = "evals/screening/predict.rs"
+path = "../models/screening/eval/predict.rs"
 
 [[example]]
 name = "screening-bench"
-path = "evals/screening/bench.rs"
+path = "../models/screening/eval/bench.rs"
 
 [profile.dev]
 debug = "line-tables-only"

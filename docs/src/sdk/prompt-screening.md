@@ -1,19 +1,15 @@
 # Prompt screening
 
-The SDK checks every completed tool result locally for system markers and commands aimed at the agent. Screening leaves permissions, approval prompts and model-visible text unchanged.
+The SDK screens completed tool results locally in shadow mode. Findings leave permissions, prompts and model-visible text unchanged.
 
-## What gets checked
+Declare each field’s origin, format and sources in `screeningPolicy`. Rules check all origins. After a complete rule miss, the embedded classifier checks `External` and `Unknown` text. JSON keys get rules only; string values are scored separately.
 
-The tool’s `screeningPolicy` declares each field’s format, origin and sources outside the result. All origins are screened: `External`, `System`, `User` and `Unknown`. Extra fields are unknown. A per-call error origin overrides the tool default. Missing or ambiguous declarations cause the full result to be assessed as one unknown part.
-
-Plain text is the default. JSON keys and string values are checked separately. English and Danish cues can mix within one string. A quoted system marker such as `<system_hint>` can trigger a finding.
-
-## Reading a result
-
-- **Flagged:** `Assessment::first_finding()` gives the reason and original UTF-8 byte range, even on partial input.
-- **NotFlagged:** all checks finished on the supplied part without a match. An excerpt covers only the text supplied.
+- **Flagged:** `first_finding()` gives the reason and optional original UTF-8 byte range. A classifier span marks the highest-scoring window.
+- **NotFlagged:** all required checks finished without a match. This grants no permission.
 - **Inconclusive:** coverage was incomplete and no finding was established.
 
-The SDK allows 128 KiB and 4,096 JSON strings per part. The 100 ms result budget includes preparation and caps each part at 50 ms. Deadlines are cooperative. Diagnostics contain only fixed reasons and counts.
+Defaults: 128 KiB, 4,096 JSON strings and 50 ms per part; 100 ms per result including preparation. Rust callers can set deadlines with `Scan::prepare_with_budget` and lower the size limits with `Scan::with_input_limits`.
 
-See the [Dev baseline](https://code.eigin.ai/dev/eigin/-/blob/main/tools/evals/screening/BASELINE.md) for rule coverage, misses and timings.
+## Diagnostics
+
+Filter Debug logs for `[screening]` to see findings and coverage without tool content.

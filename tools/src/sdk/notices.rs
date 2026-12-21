@@ -489,7 +489,7 @@ fn license_text(path: &Path) -> Result<String> {
         "Empty license text: {}",
         path.display()
     );
-    Ok(text)
+    Ok(text.replace("\r\n", "\n"))
 }
 
 fn is_license(name: &str) -> bool {

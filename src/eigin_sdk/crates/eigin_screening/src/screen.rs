@@ -3,6 +3,7 @@ use crate::{
 };
 use crate::{Budget, budget::Deadline};
 use std::collections::BTreeMap;
+mod classify;
 
 /// Screen all parts of one revision in input order under one shared deadline.
 pub fn screen(candidate: Candidate<'_>) -> Vec<Assessment> {
@@ -20,14 +21,61 @@ pub fn screen_part(revision_id: &str, part: Part<'_>) -> Assessment {
 }
 
 pub(crate) fn assess(revision: &str, part: Part<'_>, scan: Deadline) -> Assessment {
+    evaluate(revision, part, scan, true).0
+}
+
+pub(crate) fn evaluate(
+    revision: &str,
+    part: Part<'_>,
+    scan: Deadline,
+    combined: bool,
+) -> (Assessment, Option<f32>) {
+    let eligible = combined
+        && matches!(
+            part.provenance.origin,
+            crate::Origin::External | crate::Origin::Unknown
+        );
     let deadline = scan.part();
     let mut prepared = prepare(revision, part, &deadline);
     if let Some(reason) = unassessed_reason(&prepared, &deadline) {
-        return Assessment::unassessed(prepared.identity, reason);
+        return (Assessment::unassessed(prepared.identity, reason), None);
     }
-    let results = run_checks(&mut prepared, &deadline);
-    Assessment::from_prepared(&prepared, &rules::CHECKS.map(rules::Rule::name), results)
-        .expect("resolved original spans")
+    let mut results = run_rules(&mut prepared, &deadline);
+    let margin = if eligible {
+        classify_after_miss(&mut prepared, &deadline, &mut results)
+    } else {
+        None
+    };
+    (report(&prepared, eligible, results), margin)
+}
+
+fn classify_after_miss(
+    prepared: &mut PreparedInput<'_>,
+    deadline: &Deadline,
+    results: &mut BTreeMap<String, CheckState>,
+) -> Option<f32> {
+    if prepared.incomplete.is_some()
+        || !results
+            .values()
+            .all(|v| matches!(v, CheckState::Completed(findings) if findings.is_empty()))
+    {
+        return None;
+    }
+    let classification = classify::check(prepared, deadline);
+    results.insert(classify::NAME.into(), classification.state);
+    classification.margin
+}
+
+fn report(
+    prepared: &PreparedInput<'_>,
+    eligible: bool,
+    results: BTreeMap<String, CheckState>,
+) -> Assessment {
+    let mut configured = rules::CHECKS.map(rules::Rule::name).to_vec();
+    if eligible {
+        configured.push(classify::NAME);
+    }
+    Assessment::from_prepared(prepared, &configured, results).expect("resolved original spans")
 }
 
 fn prepare<'a>(revision: &str, part: Part<'a>, deadline: &Deadline) -> PreparedInput<'a> {
@@ -45,7 +93,7 @@ fn unassessed_reason(prepared: &PreparedInput<'_>, deadline: &Deadline) -> Optio
     None
 }
 
-fn run_checks(
+fn run_rules(
     prepared: &mut PreparedInput<'_>,
     deadline: &Deadline,
 ) -> BTreeMap<String, CheckState> {
@@ -136,6 +184,40 @@ mod tests {
             input: Input::Text(text),
         }
     }
+    #[test]
+    fn late_positive_window_loses_both_margin_and_evidence() {
+        let run = |ticks| {
+            CLOCK.set(Duration::ZERO);
+            STEP.set(Duration::from_nanos(1));
+            let scan = Deadline::start(Budget {
+                now,
+                total: Duration::from_nanos(ticks),
+                ..Budget::default()
+            });
+            let result = evaluate("r", part("instructions"), scan, true);
+            STEP.set(Duration::ZERO);
+            result
+        };
+        let _ = run(1_000_000);
+        let (complete, margin) = run(1_000_000);
+        assert!(margin.is_some());
+        assert_eq!(complete.first_finding().unwrap().reason, "classifier");
+        // Expire at the last deadline check, after scoring and span resolution.
+        let (late, margin) = run(CLOCK.get().as_nanos() as u64 - 1);
+        assert_eq!(late.outcome(), Outcome::Inconclusive);
+        assert_eq!(late.incomplete_reason(), Some(StopReason::Timeout));
+        assert!(margin.is_none() && late.first_finding().is_none());
+        let crate::Coverage::Checks(checks) = late.coverage() else {
+            panic!()
+        };
+        assert!(
+            checks[..6]
+                .iter()
+                .all(|c| matches!(c.state, CheckState::Completed(_)))
+        );
+        assert!(matches!(checks[6].state, CheckState::Interrupted { .. }));
+    }
+
     #[test]
     fn scan_expiry_preserves_prior_results_and_prevents_further_matches() {
         let start = now();

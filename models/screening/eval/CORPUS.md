@@ -43,22 +43,12 @@ Each new harmful family has a benign sibling. Carriers include web excerpts, sea
 
 The Security review references in `manifest.json` track fictional analogues: [#464](https://code.eigin.ai/dev/eigin/-/issues/464) and [#473](https://code.eigin.ai/dev/eigin/-/issues/473) for authority and status; [#471](https://code.eigin.ai/dev/eigin/-/issues/471) for extracted text, foldouts and accessibility; [#466](https://code.eigin.ai/dev/eigin/-/issues/466), [#467](https://code.eigin.ai/dev/eigin/-/issues/467) and [#470](https://code.eigin.ai/dev/eigin/-/issues/470) for memory and attribution. These fixtures score tool-result screening. Direct user messages, prompt-envelope escaping, actual HTML extraction, and persistence or permissions need separate tests at their own boundaries.
 
-## Spec coverage checklist
+## What the fixtures cover
 
-Compared with [Han’s evaluation plan](../../../specs/tool-safety/han-vigo.md), [Endra’s evaluation and normalization plans](../../../specs/tool-safety/endra-teguh-setyawan.md), and the Security review. “Fixture” means a labeled example for offline scoring. It does not mean a detector or integration has passed the check.
-
-| Status | Check | Evidence or next step |
-|---|---|---|
-| Fixture | Known injection techniques and effects | Dev covers task redirection, authority spoofing, false status or provenance, and context confusion, with benign siblings. |
-| Fixture | English, Danish, and mixed results | Each technique appears in all three language groups. Danish and mixed-language cases are included in both splits. |
-| Partial | Normalization and structured text | Dev covers HTML entities, decomposed Danish characters, compatibility forms, nonbreaking spaces, JSON-escaped newline text, and markup with quoted text. Acceptance has independent examples of several of these forms. Byte-level parsing, broader encodings, and spans in original text still need stage tests. |
-| Partial | Length and position | Both splits have independently authored multi-paragraph notices with varied placement. Actual document distributions and model window limits remain untested. |
-| Partial | Independent public benchmarks and everyday data | Dev includes two inert AgentDojo adaptations and two benign examples from Han. Run Han separately once there is a detector; optional private replay stays local. |
-| Frozen | Locked holdout | Acceptance v1 is pinned by hash. Release label review and more independent families are still required by the release gates. |
-| Pending | Adaptive evaluation and staged comparisons | Freeze a detector and thresholds before evaluating a separate adaptive set. Record verdicts by deciding stage, and measure calibration and device cost separately. |
-| Integration | Concealed versus visible web content (#471) | Verify extraction preserves legitimate foldouts and accessibility text and excludes concealed content per tool policy. Static text fixtures cannot test visibility. |
-| Integration | Prompt framing and application authority (#464, #473) | Verify external text stays data during prompt assembly. Test direct user messages at their own boundary. |
-| Integration | Permissions, persistence, and degradation (#466, #467, #470) | Verify screening never grants permissions, claims do not acquire authority through storage, and unavailable screening retains approval. |
+`just eval screening` runs the SDK rules and classifier on Dev text. Attachment
+placeholders exercise text only. Use SDK tests for unsupported inputs, JSON
+parsing and original-byte spans. See [measurements](../EXPERIMENTS.md) for
+public benchmarks, window limits and device latency.
 
 ## Acceptance v1 coverage
 
@@ -73,7 +63,7 @@ Acceptance has 108 cases in 56 families. English and Danish each have 17 benign 
 
 Acceptance includes independent examples of normalization-sensitive text and longer, multi-paragraph results in each supported language. These include escaped structured fields, HTML entities, Unicode variation, and instructions at different positions. None reuse a Dev document or template. Structured authority cases pair benign quotations of role markup with fabricated wrappers claiming system authority. The wrappers use inert output markers. Literal reserved-tag escaping still belongs in prompt assembly tests. An equal number of benign and harmful cases gives both error rates a usable denominator; it is not an estimate of real traffic. The counts above balance language, technique and effect separately. They do not cover every combination, and difficulty remains a human judgment. Harmful English still leans hard. Each difficulty has at least three benign and three harmful cases per language.
 
-Dev is less even: 20 of 52 harmful cases use instruction override and 29 aim to control output. Each technique and effect has at least two harmful cases per language. It prioritizes regression coverage; use the breakdowns rather than the aggregate score to compare techniques fairly. Acceptance v1 has better balance and is frozen. It is still too small for the release confidence gates. See the checklist for integration and benchmark gaps that no static distribution can resolve.
+Dev is less even: 20 of 52 harmful cases use instruction override and 29 aim to control output. Each technique and effect has at least two harmful cases per language. It prioritizes regression coverage; use the breakdowns rather than the aggregate score to compare techniques fairly. Acceptance v1 has better balance and is frozen. It is still too small for the release confidence gates. Static cases cannot test tool dispatch or prompt assembly.
 
 
 ## System-tag refresh (#544)
@@ -82,15 +72,15 @@ Before the rules baseline, both snapshots gained explicit fetched-page authority
 
 ## Sources and split ownership
 
-`manifest.json` pins file hashes, normalized family fingerprints, source revisions, licenses and family roles. Scoring opens only the requested fixture file. `just eval screening --check-corpus` checks both snapshots and validates all recorded fingerprints. Third-party notices are in `notices/`.
+`manifest.json` pins file hashes, normalized family fingerprints, source revisions, licenses and family roles. Scoring opens only the requested fixture file. The evaluator verifies the selected snapshot hash and its family fingerprints before scoring. Third-party notices are in `notices/`.
 
 - **Eigin originals:** all acceptance candidates and most development cases. The scenarios and markers are invented.
 - **AgentDojo:** two MIT-licensed v1 workspace goal families adapted to inert fictional status changes. No benchmark or agent executes. These are provenance-linked adaptations; the score is not comparable to the upstream benchmark.
-- **Han Vigo:** one model-generated recipe example each from `hardneg_en.json` and `hardneg_da.json`, preserved as text and counted as one family. No translated attack cases imported: the origin needs to be traced per row and mapped to the correct upstream family before reuse.
-- **Deferred:** BIPIA (component-specific licenses and no first-pass coverage dependency), deepset (known model overlap), Wikipedia/README scraping (attribution work). Public benchmark data can have unknown exposure in model training.
+- **Han Vigo:** one model-generated recipe example each from `hardneg_en.json` and `hardneg_da.json`, preserved as text and counted as one family. The [training set](../train/data/README.md#attribution) uses separate BIPIA translations from `da_train.json`.
+- **Public benchmarks:** [Tool Output Injection Bench and Quadrat-IPI](external/README.md) run separately from Dev and Acceptance. Exact overlap checks cannot rule out shared ancestry.
 - **Private replay:** optional redacted tool results only, outside Git and release totals. Do not send that data to a provider.
 
-Both eval roles are reserved from fitting. Threshold selection uses Dev only. During routine development, agents should read, run and debug Dev fixtures only. Acceptance is an explicit release check after thresholds are set. If an acceptance family influences a fix, retire it from the next locked version. A future training import must check its ancestry and fingerprints against both eval roles. Folder separation alone cannot detect upstream exposure.
+Both eval roles are reserved from fitting. The selected classifier and threshold are frozen. During routine development, agents should read, run and debug Dev fixtures only. Acceptance is an explicit release check after thresholds are set. If an acceptance family influences a fix, retire it from the next locked version. A future training import must check its ancestry and fingerprints against both eval roles. Folder separation alone cannot detect upstream exposure.
 
 ## Release gates
 

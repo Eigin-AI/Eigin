@@ -1,0 +1,40 @@
+[package]
+name = "screening-classifier"
+version = "0.1.0"
+edition = "2024"
+publish = false
+
+[dependencies]
+safetensors = { version = "=0.8.0", optional = true }
+sha2 = "0.10"
+burn-tensor = { version = "=0.22.1", optional = true, default-features = false, features = ["std", "flex", "autodiff"] }
+
+anyhow = "1"
+icu_casemap = "2"
+unicode-normalization = "0.1"
+csv = { version = "1", optional = true }
+flate2 = { version = "1", optional = true }
+regex = { version = "1", optional = true }
+serde = { version = "1", features = ["derive"] }
+tar = { version = "0.4", default-features = false, optional = true }
+ureq = { version = "3", default-features = false, features = ["rustls"] }
+serde_json = "1"
+eigin_screening = { path = "../../src/eigin_sdk/crates/eigin_screening", features = ["tooling"] }
+
+[features]
+train = [
+    "dep:burn-tensor", "dep:csv", "dep:flate2", "dep:regex",
+    "dep:safetensors", "dep:tar",
+]
+
+[profile.release]
+strip = true
+
+[[bin]]
+name = "train"
+path = "train/main.rs"
+required-features = ["train"]
+
+[[bin]]
+name = "evaluate"
+path = "eval/main.rs"

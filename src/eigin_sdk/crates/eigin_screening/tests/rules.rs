@@ -6,7 +6,8 @@ fn report(input: Input<'_>) -> Assessment {
         Part {
             part_id: "body".into(),
             provenance: Provenance {
-                origin: Origin::External,
+                // Isolate deterministic rule matches from the external-content classifier.
+                origin: Origin::System,
                 sources: vec![],
             },
             input,
