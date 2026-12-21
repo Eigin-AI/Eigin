@@ -60,6 +60,50 @@ struct GemmaLocalInferenceTests {
         #expect(host.ends == 1)
     }
 
+    @Test(arguments: [true, false])
+    func foregroundPreemptsBackgroundWithoutSuccessfulEOF(empty: Bool) async throws {
+        let host = NativeGemmaFixture()
+        host.suspend = true
+        host.empty = empty
+        let client = client(host)
+        let background = try await LocalGeneration.$priority.withValue(.background) {
+            try await client.chatCompletionStream(messages: [], model: "gemma-4-e2b")
+        }
+        try await wait { host.generating }
+        host.suspend = false
+        host.empty = true
+        let foreground = try await client.chatCompletionStream(messages: [], model: "gemma-4-e2b")
+        try await wait { host.stopped }
+        var output = ""
+        do {
+            for try await token in background {
+                output += token
+            }
+            Issue.record("Preempted output must not complete normally")
+        } catch is CancellationError {}
+        #expect(output == (empty ? "" : "Partial"))
+        for try await _ in foreground {}
+        try await wait { host.active == 0 }
+        #expect(host.ends == 2)
+    }
+
+    @Test(arguments: [true, false])
+    func decodeFailureRejectsEmptyAndPartialOutput(empty: Bool) async throws {
+        let host = NativeGemmaFixture()
+        host.failDecode = true
+        host.empty = empty
+        let stream = try await client(host).chatCompletionStream(messages: [], model: "gemma-4-e2b")
+        var output = ""
+        do {
+            for try await token in stream {
+                output += token
+            }
+            Issue.record("Decoding failure must reach the caller")
+        } catch SDK.Failure.LocalRuntime {}
+        #expect(output == (empty ? "" : "Partial"))
+        try await wait { host.active == 0 }
+    }
+
     @Test func concurrentRequestsKeepToolRunnersAndRecordedExchangesIsolated() async throws {
         let host = NativeGemmaFixture()
         let client = client(host)
@@ -156,6 +200,7 @@ private final class NativeGemmaFixture: GemmaInferenceHost {
     var suspend = false
     var empty = false
     var fail = false
+    var failDecode = false
     var loads = 0
     var begins = 0
     var ends = 0
@@ -190,24 +235,32 @@ private final class NativeGemmaFixture: GemmaInferenceHost {
         _ messages: [GemmaRuntime.Message],
         tools: BridgedToolBox,
         runner: InlineToolRunner?
-    ) async throws -> AsyncStream<String> {
+    ) async throws -> AsyncThrowingStream<String, Error> {
         if fail { throw URLError(.cannotDecodeContentData) }
         return session.stream(runner: runner) { continuation in
-            await self.decode(messages, tools: tools, continuation: continuation)
+            try await self.decode(messages, tools: tools, continuation: continuation)
         }
+    }
+
+    private func interruptDecode(_ continuation: AsyncThrowingStream<String, Error>
+        .Continuation) async throws
+    {
+        if !empty { continuation.yield("Partial") }
+        if failDecode { throw URLError(.cannotDecodeContentData) }
+        try await Task.sleep(for: .seconds(60))
     }
 
     private func decode(
         _ messages: [GemmaRuntime.Message],
         tools: BridgedToolBox,
-        continuation: AsyncStream<String>.Continuation
-    ) async {
+        continuation: AsyncThrowingStream<String, Error>.Continuation
+    ) async throws {
         generating = true
         nativeGenerations += 1
         maximumNativeGenerations = max(maximumNativeGenerations, nativeGenerations)
         defer { stopped = true; nativeGenerations -= 1 }
-        if suspend {
-            try? await Task.sleep(for: .seconds(60))
+        if suspend || failDecode {
+            try await interruptDecode(continuation)
         } else if !empty {
             #expect(tools.tools.count == 1)
             do {

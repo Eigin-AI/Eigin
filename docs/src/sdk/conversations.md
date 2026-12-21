@@ -20,6 +20,10 @@ Create an `Agent.ChatTurn` for the submission and call `run()` once. The host ch
 
 Use `observe` for progress and [checkpoints](../conversation/agentic-loop.md#safe-checkpoints) to save interrupted work. See [turn progression](turn-progression.md) for host callbacks and cancellation.
 
+## Name a conversation
+
+Use `Conversation.seedTitle` for an immediate title from the first user message. Call `Conversation.generateTitle` with the original history, a background model stream and access to current title storage. Mark manual renames as `.edited` so they stay untouched.
+
 ## Display the reply
 
 Pass the full assistant text received so far and the same message ID on each update. Call again with `isStreaming: false` when the turn ends so unfinished content can fall back to prose or code.

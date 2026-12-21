@@ -12,6 +12,51 @@ struct ConversationTests {
               isCompactionSummary: false, compactionRetainedMessageCount: nil)
     }
 
+    @Test @MainActor func generatesTitleFromSeedThroughRetry() async throws {
+        let empty = Conversation.TitleState(text: "", origin: .none)
+        let seed = try #require(Conversation.seedTitle(empty, text: "Trip! Where?"))
+        #expect(seed == "Trip")
+        let current = Conversation.TitleState(text: seed, origin: .seeded)
+        var requests: [Conversation.TitleRequest] = []
+        var saved: [String] = []
+        await Conversation.generateTitle(
+            trigger: .appActivated,
+            messages: [.init(role: "user", content: "Trip! Where?")],
+            state: { current },
+            stream: { request in
+                requests.append(request)
+                return AsyncThrowingStream { stream in
+                    if request.isRetry {
+                        stream.yield("'Summer ")
+                        stream.yield("trip'")
+                    }
+                    stream.finish()
+                }
+            },
+            save: { saved.append($0) }
+        )
+        #expect(requests.map(\.user) == ["Trip! Where?", "Trip! Where?"])
+        #expect(requests.first?.system != requests.last?.system)
+        #expect(saved == ["Summer trip"])
+    }
+
+    @Test @MainActor func titleFailureDiscardsPartialOutput() async {
+        var attempts = 0
+        await Conversation.generateTitle(
+            trigger: .callEnded, messages: [],
+            state: { .init(text: "Seed", origin: .seeded) },
+            stream: { _ in
+                attempts += 1
+                return AsyncThrowingStream { stream in
+                    stream.yield("Partial")
+                    stream.finish(throwing: CancellationError())
+                }
+            },
+            save: { _ in Issue.record("Saved a failed completion") }
+        )
+        #expect(attempts == 1)
+    }
+
     @Test func splitsStreamingSnapshotsAndTransfersMetadata() {
         let prefix = "# Vejr\n[![Kort](map)](link)\n"
         let text = prefix + "![alt](url"

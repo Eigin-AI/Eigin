@@ -91,7 +91,7 @@ enum GemmaLocalInference {
                     runner: inlineToolRunner
                 )
 
-                for await token in tokenStream {
+                for try await token in tokenStream {
                     metrics.record(token)
                     continuation.yield(.contentDelta(text: token))
                 }

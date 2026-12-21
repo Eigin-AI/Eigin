@@ -1,3 +1,4 @@
+import EiginSDK
 import Factory
 import Foundation
 import SwiftData
@@ -489,10 +490,13 @@ final class ChatViewModel {
         model: String,
         preference: ModelProfile?
     ) {
-        let count = window.messages.count(where: { $0.role == "assistant" })
-        guard count >= ChatTitleGenerator.titleGenerationThreshold else { return }
         ModelProfile.$turn.withValue(preference) {
-            _ = generateTitle(agent: agent, provider: provider, model: model)
+            _ = generateTitle(
+                agent: agent,
+                provider: provider,
+                trigger: .turnFinished,
+                model: model
+            )
         }
     }
 
@@ -748,21 +752,29 @@ final class ChatViewModel {
     func generateTitle(
         agent: Agent,
         provider: Provider,
-        model: String? = nil,
-        using overrideMessages: [ChatMessage]? = nil
+        trigger: EiginSDK.Experimental.Conversation.TitleTrigger,
+        model: String? = nil
     ) -> Task<Void, Never>? {
-        guard let modelContext else { return nil }
-        return ChatTitleGenerator.generate(
-            chatID: chatID, context: modelContext, messages: window.messages,
-            agent: agent, provider: provider, model: model,
-            chatService: Container.shared.chatService(),
-            using: overrideMessages
+        guard let modelContext, existingChat() != nil else { return nil }
+        let host = ChatTitleHost(
+            chatID: chatID, context: modelContext,
+            baseURL: provider.baseURL, providerID: provider.id, model: model ?? agent.model,
+            chatService: Container.shared.chatService()
         )
+        return Task { [messages = window.messages] in
+            await EiginSDK.Experimental.Conversation.generateTitle(
+                trigger: trigger, messages: messages.map(ChatTitleSDKConversion.message),
+                state: host.state, stream: host.stream, save: host.save
+            )
+        }
     }
 
     func seedTitle(from content: String) {
-        guard let chat = existingChat() else { return }
-        ChatTitleGenerator.seed(chat: chat, from: content)
+        guard let chat = existingChat(),
+              let title = EiginSDK.Experimental.Conversation.seedTitle(
+                  ChatTitleSDKConversion.state(chat), text: content
+              ) else { return }
+        chat.setTitle(title, origin: .seeded)
     }
 
     // MARK: - Permissions

@@ -224,7 +224,6 @@
         <details><summary>Smaller candidates to group with larger work</summary>
         <ul>
       <li><a href="https://code.eigin.ai/dev/eigin/-/issues/532">#532 Recurrence</a> — evaluate alongside scheduling, spacing and <a href="https://code.eigin.ai/dev/eigin/-/issues/416">canonical tool inputs</a>. Keep notification registration native.</li>
-      <li><a href="https://code.eigin.ai/dev/eigin/-/issues/534">#534 Title cleanup</a> — defer until conversation metadata moves.</li>
     </ul>
         </details>
       </div>
@@ -257,7 +256,7 @@
         {"id": "durable-message-identities", "name": "Durable message identities", "owner": "iOS"},
         {"id": "paging-state-restoration", "name": "Paging state restoration", "owner": "iOS"}
       ], "note": "Rust produces checkpoints. Swift maps identities and restores paging state.", "sources": ["src/eigin_sdk/crates/eigin_sdk/src/agent/checkpoint.rs", "src/eigin_ios/Sources/Chat/Services/ContextPagingSession.swift"]},
-      {"id": "title-generation", "name": "Title generation", "owner": "iOS", "note": "Swift owns title eligibility, generation and cleanup.", "sources": ["src/eigin_ios/Sources/Chat/Utilities/ChatTitleGenerator.swift"]}
+      {"id": "title-generation", "name": "Title generation", "owner": "SDK", "note": "The SDK seeds and generates titles, handles retries and rechecks eligibility before saving. Hosts supply original history, a model stream and title storage.", "sources": ["src/eigin_sdk/crates/eigin_sdk/src/conversation/titles.rs", "src/eigin_sdk/apple/EiginSDK/Sources/EiginSDK/Experimental/ConversationTitles.swift", "src/eigin_ios/Sources/Chat/Services/ChatTitleHost.swift"]}
     ]},
     {"domain": "Inference", "items": [
       {"id": "model-catalog", "name": "Model catalog", "owner": "SDK", "note": "Model matching, defaults and context policy live in Rust.", "sources": ["src/eigin_sdk/crates/eigin_sdk/src/model_catalog/"]},
@@ -380,6 +379,10 @@
 ## Engineering insights & source issues
 
 Sources: Issue #145 (https://code.eigin.ai/dev/eigin/-/issues/145) · SDK milestone (https://code.eigin.ai/dev/eigin/-/milestones/2) · SDK guide (src/eigin_sdk/README.md)
+
+### Conversation titles · #567 · !425
+
+Use original history for metadata so request-only hints never need parsing. Keep state lookup and persistence on the same actor across the final decision. Verify that preemption reaches the SDK as cancellation: a normal end of stream can turn partial output into a permanent title. See src/eigin_ios/Tests/Inference/GemmaLocalInferenceTests.swift and src/eigin_ios/Tests/Chat/ChatViewModelTests.swift. Trigger timing is tracked in #568.
 
 ### Skill ranking · #558 · !423
 

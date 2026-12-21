@@ -12,7 +12,7 @@ import Foundation
 ///
 /// ```swift
 /// let llm = try await GemmaRuntime.load(modelPath: url, contextWindow: 8192)
-/// for await token in try await llm.stream(messages) {
+/// for try await token in try await llm.stream(messages) {
 ///     print(token, terminator: "")
 /// }
 /// ```
@@ -161,30 +161,20 @@ public final class GemmaRuntime: @unchecked Sendable {
         _ messages: [Message],
         tools: [any LiteRTLM.Tool] = [],
         inlineToolRunner: InlineToolRunner? = nil
-    ) async throws -> AsyncStream<String> {
+    ) async throws -> AsyncThrowingStream<String, Error> {
         let toolBox = BridgedToolBox(tools)
         return session.stream(runner: inlineToolRunner) { [weak self] continuation in
-            await self?.streamInto(continuation, messages: messages, tools: toolBox.tools)
+            guard let self else { throw LocalClientError.modelNotLoaded }
+            try await streamInto(continuation, messages: messages, tools: toolBox.tools)
         }
     }
 
     private func streamInto(
-        _ continuation: AsyncStream<String>.Continuation,
+        _ continuation: AsyncThrowingStream<String, Error>.Continuation,
         messages: [Message],
         tools: [any LiteRTLM.Tool]
-    ) async {
-        // The caller (`stream`) owns stream termination and session release; this
-        // method only yields chunks. It returns on success, overflow exhaustion,
-        // or failure.
-
-        // Retry loop: on context overflow, drop the oldest non-system turn pair
-        // and rebuild until the history fits or we're down to the bare minimum.
-        //
-        // Session ownership: LiteRT allows only one active session per engine.
-        // We ensure the previous Conversation is fully deallocated before calling
-        // makeConversation again by (a) nil-ing self.conversation and (b) keeping
-        // the Conversation reference inside a nested scope so ARC releases it
-        // synchronously before the next await on the engine.
+    ) async throws {
+        // Release each native conversation before rebuilding with a shorter history.
         var candidates = messages
         while true {
             let plan: Plan
@@ -195,14 +185,14 @@ public final class GemmaRuntime: @unchecked Sendable {
                     "Gemma: failed to create conversation: \(private: error.localizedDescription)",
                     category: .chat
                 )
-                break
+                throw error
             }
 
             // Run generation inside a separate function so the Conversation
             // reference (read from self.conversation into a local `conv`) is
             // released when generateOnce returns — before the next loop
             // iteration calls makeConversation on the engine.
-            let result = await generateOnce(
+            let result = try await generateOnce(
                 plan: plan,
                 tools: tools,
                 continuation: continuation,
@@ -221,18 +211,13 @@ public final class GemmaRuntime: @unchecked Sendable {
                 conversation = nil
                 ingested = []
                 candidates = shorter
-            case .failure:
-                break
             }
-
-            if case .failure = result { break }
         }
     }
 
     private enum GenerationResult {
         case success(assistant: String, ingestedAfter: [Message])
         case overflow([Message])
-        case failure
     }
 
     /// Runs a single generation attempt and returns a typed result.
@@ -241,12 +226,12 @@ public final class GemmaRuntime: @unchecked Sendable {
     private func generateOnce(
         plan: Plan,
         tools: [any LiteRTLM.Tool],
-        continuation: AsyncStream<String>.Continuation,
+        continuation: AsyncThrowingStream<String, Error>.Continuation,
         candidates: [Message]
-    ) async -> GenerationResult {
+    ) async throws -> GenerationResult {
         guard let conv = conversation else {
             AppLogger.error("Gemma: no active conversation after makePlan", category: .chat)
-            return .failure
+            throw LocalClientError.modelNotLoaded
         }
         var assistant = ""
         // `produced` counts chunks for the whole turn, including every tool
@@ -278,7 +263,7 @@ public final class GemmaRuntime: @unchecked Sendable {
             // conv goes out of scope here (function returns) — ARC releases it.
             switch LiteRTErrorClassifier.classify(error) {
             case .contextOverflow:
-                if let shorter = Self.dropOldestTurn(candidates) {
+                if assistant.isEmpty, let shorter = Self.dropOldestTurn(candidates) {
                     AppLogger.warning(
                         "Gemma: context overflow, retrying with \(public: shorter.count) messages",
                         category: .chat
@@ -297,6 +282,7 @@ public final class GemmaRuntime: @unchecked Sendable {
                 conversation?.close()
                 conversation = nil
                 ingested = []
+                guard LocalGeneration.priority == .interactive else { throw error }
                 let known = tools.map { type(of: $0).name }
                     .filter { !$0.isEmpty }
                     .joined(separator: ", ")
@@ -310,7 +296,7 @@ public final class GemmaRuntime: @unchecked Sendable {
                 "Gemma: generation error: \(private: error.localizedDescription)",
                 category: .chat
             )
-            return .failure
+            throw error
         }
         return .success(assistant: assistant, ingestedAfter: plan.ingestedAfter)
     }
