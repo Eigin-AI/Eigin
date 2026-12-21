@@ -78,8 +78,7 @@ struct ChatListView: View {
                 Button(Localized.Common.Actions.rename) {
                     let trimmed = renameText.trimmingCharacters(in: .whitespacesAndNewlines)
                     if !trimmed.isEmpty, let chat = chatToRename {
-                        chat.title = trimmed
-                        chat.updatedAt = .now
+                        chat.rename(to: trimmed)
                         Haptics.light()
                     }
                 }

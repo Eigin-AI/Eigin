@@ -4,6 +4,17 @@ import Foundation
 /// Holds title responses until a test explicitly finishes each request.
 actor SuspendedTitleService: ChatService {
     private(set) var requestCount = 0
+    private(set) var requestedModel: String?
+
+    private(set) var requestedProviderID: UUID?
+    private(set) var requestedBaseURL: String?
+    private(set) var priority: LocalGenerationPriority?
+
+    func fail() {
+        response?.finish(throwing: URLError(.cannotConnectToHost))
+        response = nil
+    }
+
     private var response: AsyncThrowingStream<String, Error>.Continuation?
     private var waiters: [(Int, CheckedContinuation<Void, Never>)] = []
 
@@ -23,6 +34,10 @@ actor SuspendedTitleService: ChatService {
     ) async throws -> AsyncThrowingStream<String, Error> {
         let (stream, continuation) = AsyncThrowingStream<String, Error>.makeStream()
         response = continuation
+        requestedModel = model
+        requestedBaseURL = baseURL
+        requestedProviderID = providerID
+        priority = LocalGeneration.priority
         requestCount += 1
         let ready = waiters.filter { $0.0 <= requestCount }
         waiters.removeAll { $0.0 <= requestCount }

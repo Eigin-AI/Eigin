@@ -128,34 +128,6 @@ struct ChatViewModelTests {
         await vm.streamTask?.value
     }
 
-    // MARK: - cleanTitle
-
-    @Test("cleanTitle strips wrapping quotes")
-    func cleanTitleStripsQuotes() {
-        #expect(ChatTitleGenerator.cleanTitle("\"My Title\"") == "My Title")
-        #expect(ChatTitleGenerator.cleanTitle("'My Title'") == "My Title")
-    }
-
-    @Test("cleanTitle trims whitespace")
-    func cleanTitleTrimsWhitespace() {
-        #expect(ChatTitleGenerator.cleanTitle("  Hello  ") == "Hello")
-    }
-
-    @Test("cleanTitle returns nil for empty")
-    func cleanTitleNilForEmpty() {
-        #expect(ChatTitleGenerator.cleanTitle("") == nil)
-        #expect(ChatTitleGenerator.cleanTitle("  ") == nil)
-        #expect(ChatTitleGenerator.cleanTitle("\"\"") == nil)
-    }
-
-    @Test("cleanTitle truncates at 40 chars on word boundary")
-    func cleanTitleTruncates() throws {
-        let long = "This is a very long title that definitely exceeds the forty character limit"
-        let result = try #require(ChatTitleGenerator.cleanTitle(long))
-        #expect(result.count <= 40)
-        #expect(!result.hasSuffix(" "))
-    }
-
     // MARK: - Pagination
 
     @Test("snapToBottom shows last page of messages")
@@ -268,10 +240,17 @@ struct ChatViewModelTests {
             ChatMessage(role: "assistant", content: "Where to?"),
         ]
 
-        await vm.generateTitle(agent: agent, provider: provider)?.value
+        chat.updatedAt = .distantPast
+        try container.mainContext.save()
+        let started = Date.now
+        await vm.generateTitle(agent: agent, provider: provider, trigger: .appActivated)?.value
+        try container.mainContext.save()
 
-        #expect(chat.title == "Trip Planning")
-        #expect(chat.titleOrigin == .generated)
+        let fresh = ModelContext(container)
+        let saved = try #require(ChatLookup.find(chat.id, in: fresh))
+        #expect(saved.title == "Trip Planning")
+        #expect(saved.titleOrigin == .generated)
+        #expect(saved.updatedAt >= started)
     }
 
     @Test("Deleted chats skip title eligibility and delayed persistence", arguments: [false, true])
@@ -287,7 +266,7 @@ struct ChatViewModelTests {
         context.delete(chat)
         if saveDeletion { try context.save() }
 
-        #expect(vm.generateTitle(agent: agent, provider: provider) == nil)
+        #expect(vm.generateTitle(agent: agent, provider: provider, trigger: .callEnded) == nil)
         vm.persistMessage(ChatMessage(role: "user", content: "Late user message"))
         vm.persistMessages([ChatMessage(role: "assistant", content: "Late reply")])
         vm.seedTitle(from: "Late seed")
@@ -314,7 +293,11 @@ struct ChatViewModelTests {
         let context = container.mainContext
         try context.save()
 
-        let task = try #require(vm.generateTitle(agent: agent, provider: provider))
+        let task = try #require(vm.generateTitle(
+            agent: agent,
+            provider: provider,
+            trigger: .callEnded
+        ))
         await service.waitForRequest()
         context.delete(chat)
         if saveDeletion { try context.save() }
@@ -338,10 +321,13 @@ struct ChatViewModelTests {
         let service = SuspendedTitleService()
         Container.shared.chatService.register { service }
 
-        let task = try #require(vm.generateTitle(agent: agent, provider: provider))
+        let task = try #require(vm.generateTitle(
+            agent: agent,
+            provider: provider,
+            trigger: .callEnded
+        ))
         await service.waitForRequest()
-        chat.title = "My title"
-        chat.titleOrigin = .edited
+        chat.rename(to: "My title")
         await service.finish(response)
         await task.value
 
@@ -359,7 +345,11 @@ struct ChatViewModelTests {
         let service = SuspendedTitleService()
         Container.shared.chatService.register { service }
 
-        let task = try #require(vm.generateTitle(agent: agent, provider: provider))
+        let task = try #require(vm.generateTitle(
+            agent: agent,
+            provider: provider,
+            trigger: .callEnded
+        ))
         await service.waitForRequest()
         await service.finish("")
         await service.waitForRequest(2)
@@ -373,16 +363,48 @@ struct ChatViewModelTests {
 
     @Test("generateTitle skips if already generated")
     @MainActor
-    func generateTitleSkipsIfGenerated() throws {
+    func generateTitleSkipsIfGenerated() async throws {
         let (chat, agent, provider, container) = try makeContext()
         let vm = makeViewModel(chat: chat, container: container)
         vm.chat = chat
         chat.title = "Already Set"
         chat.titleOrigin = .generated
 
-        vm.generateTitle(agent: agent, provider: provider)
+        let service = FakeChatService()
+        service.enqueueTokens(["Unexpected"])
+        Container.shared.chatService.register { service }
+        await vm.generateTitle(agent: agent, provider: provider, trigger: .callEnded)?.value
 
+        #expect(service.capturedMessages.isEmpty)
         #expect(chat.title == "Already Set")
+    }
+
+    @Test("Cancellation and provider failures stop title generation", arguments: [true, false])
+    @MainActor
+    func interruptedTitle(cancel: Bool) async throws {
+        let (chat, agent, provider, container) = try makeContext()
+        let vm = makeViewModel(chat: chat, container: container)
+        let service = SuspendedTitleService()
+        Container.shared.chatService.register { service }
+        let original = chat.title
+        let task = try #require(vm.generateTitle(
+            agent: agent, provider: provider, trigger: .callEnded, model: "selected-model"
+        ))
+        await service.waitForRequest()
+        if cancel {
+            task.cancel()
+            await service.finish("Late title")
+        } else {
+            await service.fail()
+        }
+        await task.value
+
+        #expect(chat.title == original)
+        #expect(await service.requestCount == 1)
+        #expect(await service.requestedModel == "selected-model")
+        #expect(await service.requestedProviderID == provider.id)
+        #expect(await service.requestedBaseURL == provider.baseURL)
+        #expect(await service.priority == .background)
     }
 
     // MARK: - Cancellation vs. errors

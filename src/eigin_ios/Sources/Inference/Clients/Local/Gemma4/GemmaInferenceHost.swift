@@ -13,7 +13,7 @@ protocol GemmaInferenceHost: Sendable {
     func endGeneration()
     func generate(
         _ messages: [GemmaRuntime.Message], tools: BridgedToolBox, runner: InlineToolRunner?
-    ) async throws -> AsyncStream<String>
+    ) async throws -> AsyncThrowingStream<String, Error>
 }
 
 extension GemmaModelManager: GemmaInferenceHost {
@@ -27,7 +27,7 @@ extension GemmaModelManager: GemmaInferenceHost {
 
     func generate(
         _ messages: [GemmaRuntime.Message], tools: BridgedToolBox, runner: InlineToolRunner?
-    ) async throws -> AsyncStream<String> {
+    ) async throws -> AsyncThrowingStream<String, Error> {
         guard let llm else { throw LocalClientError.modelNotLoaded }
         return try await llm.stream(messages, tools: tools.tools, inlineToolRunner: runner)
     }

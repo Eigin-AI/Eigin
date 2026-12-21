@@ -405,10 +405,8 @@ struct ChatView: View {
             if newPhase == .active {
                 viewModel.endBackgroundGrace()
             }
-            if newPhase == .active, !viewModel.window.messages.isEmpty {
-                if let agent, let provider = activeProvider {
-                    viewModel.generateTitle(agent: agent, provider: provider)
-                }
+            if newPhase == .active, let agent, let provider = activeProvider {
+                viewModel.generateTitle(agent: agent, provider: provider, trigger: .appActivated)
             }
         }
         .task(id: visionGateKey) { await refreshVisionSupport() }
@@ -492,7 +490,7 @@ struct ChatView: View {
         viewModel.syncLiveCallMessages()
         bottomScrollRequest = UUID()
         if let agent, let provider = activeProvider {
-            viewModel.generateTitle(agent: agent, provider: provider)
+            viewModel.generateTitle(agent: agent, provider: provider, trigger: .callEnded)
         }
     }
 

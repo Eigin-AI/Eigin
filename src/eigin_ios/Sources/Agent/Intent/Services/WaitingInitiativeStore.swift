@@ -1,4 +1,5 @@
 import CryptoKit
+import EiginSDK
 import Foundation
 import SwiftData
 
@@ -198,7 +199,7 @@ import SwiftData
         )
         let chat = Chat(agentID: item.agentID, spaceID: item.spaceID)
         if let invitation = delivery.members.first?.body,
-           let title = ChatTitleGenerator.cleanTitle(invitation)
+           let title = EiginSDK.Experimental.Conversation.sanitizeTitle(invitation)
         {
             chat.title = title
             chat.titleOrigin = .seeded
