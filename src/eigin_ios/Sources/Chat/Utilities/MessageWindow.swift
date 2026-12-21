@@ -39,17 +39,8 @@ final class MessageWindow {
 
     // MARK: - Content-aware helpers
 
-    private func isContentMessage(_ message: Message) -> Bool {
-        let cm = message.toChatMessage()
-        if cm.role == "tool" { return false }
-        if cm.role == "assistant", cm.content == nil || cm.content!.isEmpty { return false }
-        return cm.content != nil && !cm.content!.isEmpty
-    }
-
     private func isContentChatMessage(_ cm: ChatMessage) -> Bool {
-        if cm.role == "tool" { return false }
-        if cm.role == "assistant", cm.content == nil || cm.content!.isEmpty { return false }
-        return cm.content != nil && !cm.content!.isEmpty
+        !cm.isCompactionSummary && cm.role != "tool" && cm.content?.isEmpty == false
     }
 
     /// Count content messages in a ChatMessage array.

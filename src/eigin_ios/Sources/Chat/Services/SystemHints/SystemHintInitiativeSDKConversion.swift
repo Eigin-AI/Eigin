@@ -21,13 +21,13 @@ enum SystemHintInitiativeSDKConversion {
             completed: occurrence.completedAt != nil,
             intentIds: occurrence.intentIDs.map(\.uuidString),
             outputMessageIds: occurrence.outputMessageIDs.map(\.uuidString),
-            messages: messages.filter { outputIDs.contains($0.id) }.map { .init(
-                id: $0.id.uuidString,
-                role: SDK.messageRole($0.role),
-                content: $0.content,
-                at: $0.timestamp.timeIntervalSince1970,
-                isCompactionSummary: $0.isCompactionSummary
-            ) }
+            messages: messages.filter { !$0.isCompactionSummary && outputIDs.contains($0.id) }
+                .map { .init(
+                    id: $0.id.uuidString,
+                    role: SDK.messageRole($0.role),
+                    content: $0.content,
+                    at: $0.timestamp.timeIntervalSince1970
+                ) }
         )
     }
 }

@@ -154,7 +154,6 @@ final class ContextPagingSession {
         let id = chat.id
         var durable = durableState.excludedIDs.union(durableState.maskedIDs)
         durable.formUnion(durableState.hintedUserIDs)
-        durable.formUnion(["context-summary", "context-summary-ack"])
         var candidates = next.excludedIDs.union(next.maskedIDs)
         candidates.formUnion(next.hintedUserIDs)
         let unresolved = candidates.subtracting(durable).compactMap(UUID.init(uuidString:))

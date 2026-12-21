@@ -67,9 +67,6 @@ struct ChatFeedRow: View {
                 onSelect: { onOptionSelected?($0, set.responseID) },
                 onFocusInput: { onFocusInput?() }
             )
-        case .compaction(_, let progress, let summary):
-            CompactionDivider(progress: progress, summary: summary)
-                .padding(.horizontal, breakpoint.inner)
         }
     }
 }

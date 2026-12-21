@@ -7,7 +7,7 @@ import Foundation
 /// `FAILED_PRECONDITION: A session already exists`. This gate enforces that, and
 /// gives foreground work priority: an `.interactive` acquirer preempts a running
 /// `.background` holder and cancels any queued background waiters, so chat is
-/// never blocked behind compaction or title generation.
+/// never blocked behind title generation.
 actor LiteRTSessionGate {
     private struct Waiter {
         let id: UUID

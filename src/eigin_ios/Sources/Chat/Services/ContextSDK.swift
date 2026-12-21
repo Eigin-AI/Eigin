@@ -35,16 +35,4 @@ enum ContextSDK {
             )
         }
     }
-
-    static func apply(_ selection: Context.Selection, to messages: [ChatMessage]) -> [ChatMessage] {
-        var result = Array(messages.dropFirst(selection.startIndex))
-        if let content = selection.partialContent, let first = result.first {
-            // Rebuild partial messages with fresh identity and cleared local/provider metadata.
-            result[0] = ChatMessage(
-                role: first.role, content: content, toolCallID: first.toolCallID,
-                name: first.name, toolCalls: first.toolCalls
-            )
-        }
-        return result
-    }
 }

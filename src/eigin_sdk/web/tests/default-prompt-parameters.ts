@@ -47,9 +47,6 @@ export const defaultPromptParameters = {
   "background/task_item.jinja": [
     "label"
   ],
-  "compaction/main.jinja": [
-    "retainedCount"
-  ],
   "hints/active_intents_footer.jinja": [],
   "hints/available_skills.jinja": [
     "skills"

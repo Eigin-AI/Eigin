@@ -24,8 +24,8 @@ public extension EiginSDK.Experimental.Agent {
                         host: any EiginSDK.Experimental.SystemHints.Host) async throws -> Prepared
     {
         try Task.checkCancellation()
-        let operation = try TurnPreparation(request: .init(model: model, identity: identity, history: history, facts: facts, tools: catalog),
-                                            composer: composer.core, host: SystemHintHostAdapter(host))
+        let operation = TurnPreparation(request: .init(model: model, identity: identity, history: history, facts: facts, tools: catalog),
+                                        composer: composer.core, host: SystemHintHostAdapter(host))
         return try await withTaskCancellationHandler {
             try await operation.run()
         } onCancel: { operation.cancel() }

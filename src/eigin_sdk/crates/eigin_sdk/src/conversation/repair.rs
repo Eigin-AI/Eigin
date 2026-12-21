@@ -100,6 +100,4 @@ fn is_placeholder(message: &ConversationMessage, call: &InferenceToolCall) -> bo
             .as_ref()
             .is_none_or(|m| m.is_empty())
         && message.reasoning_history.is_none()
-        && !message.is_compaction_summary
-        && message.compaction_retained_message_count.is_none()
 }

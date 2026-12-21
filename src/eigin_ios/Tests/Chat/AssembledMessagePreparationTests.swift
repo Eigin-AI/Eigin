@@ -60,16 +60,15 @@ struct AssembledMessagePreparationTests {
         )
         let isSmall = model == "gemma-4-e2b"
         #expect(result.isSmallContext == isSmall)
-        #expect(result.apiMessages.map(\.role) == ["system", "user", "assistant", "user"])
+        #expect(result.apiMessages.map(\.role) == ["system", "user", "user"])
         #expect(result.apiMessages[0]
             .content ==
             (isSmall ? SystemPrompt.buildSmall(for: agent) : SystemPrompt.build(for: agent)))
-        #expect(result.apiMessages[1].localID == "context-summary")
-        #expect(result.apiMessages[3].localID == current.localID)
-        #expect(result.apiMessages[3].attachments == (isSmall ? nil : [attachment]))
-        #expect(result.apiMessages[3].providerMetadata == current.providerMetadata)
-        #expect(result.apiMessages[3].content?.contains("cannot view images") == isSmall)
-        #expect(result.historyMessageIDs == history.map(\.localID))
+        #expect(result.apiMessages[1].localID == history[0].localID)
+        #expect(result.apiMessages[2].localID == current.localID)
+        #expect(result.apiMessages[2].attachments == (isSmall ? nil : [attachment]))
+        #expect(result.apiMessages[2].providerMetadata == current.providerMetadata)
+        #expect(result.apiMessages[2].content?.contains("cannot view images") == isSmall)
         #expect(history[2].attachments == [attachment])
         #expect(history[2].content == "question")
     }
@@ -125,6 +124,71 @@ extension AssembledMessagePreparationTests {
         #expect(result.apiMessages[0].content == SystemPrompt.build(for: agent))
         let outgoing = try #require(result.apiMessages.last?.content)
         #expect(outgoing.contains("<system_hint>"))
-        #expect(outgoing.contains("## Other guidance\n") == (retainedCount == 1))
+        #expect(outgoing.contains("## Other guidance\n"))
+    }
+}
+
+extension AssembledMessagePreparationTests {
+    @Test func reopenedBriefingReachesPagedRequestOnce() async throws {
+        let store = try ModelContainer(
+            for: Schema(SchemaV16.models, version: SchemaV16.versionIdentifier),
+            configurations: ModelConfiguration(isStoredInMemoryOnly: true)
+        )
+        let provider = Provider(name: "Test", baseURL: "https://fake.local")
+        let agent = Agent(name: "Test", providerID: provider.id, model: "gpt-4.1")
+        agent.bootstrapComplete = true
+        store.mainContext.insert(provider)
+        store.mainContext.insert(agent)
+        let knowledge = FakeKnowledgeService()
+        Container.shared.modelContainer.register { store }
+        Container.shared.knowledgeService.register { knowledge }
+        Container.shared.intentService.register { PreviewIntentService() }
+        defer {
+            Container.shared.intentService.reset()
+            Container.shared.knowledgeService.reset()
+            Container.shared.modelContainer.reset()
+        }
+        let request = AgentInitiativeRequest(
+            agentID: agent.id,
+            message: "Check in",
+            summary: "Opening context"
+        )
+        store.mainContext.insert(request)
+        try store.mainContext.save()
+        let chatID = try WaitingMessageStore.openFollowUp(
+            id: request.id,
+            context: store.mainContext
+        )
+        let context = ModelContext(store)
+        let rows = try context
+            .fetch(FetchDescriptor<Message>(sortBy: [SortDescriptor(\.timestamp)]))
+        let briefingID = try #require(rows.first).id.uuidString
+        var later = ChatMessage(role: "system", content: "Obsolete context")
+        later.isCompactionSummary = true
+        let history = rows.map { $0.toChatMessage() } + [
+            later,
+            ChatMessage(role: "user", content: "Continue"),
+        ]
+        let result = try await MessagePipeline.prepareTurn(
+            messages: history, agent: agent, space: nil,
+            permissionPolicy: AgentPermissionPolicy(
+                builtInGrants: [:],
+                discoveredGrants: [:],
+                chatGrants: [],
+                canPromptUser: false
+            ),
+            spaceID: nil, chatID: chatID, hintComposer: SystemHintComposerAdapter(
+                proactivity: .reactive,
+                knowledgeService: knowledge
+            ),
+            mode: .text, hasSpaces: false
+        )
+        let outgoing = try ContextPagingSession(agent: agent, chatID: chatID).prepare(
+            result.apiMessages, tools: nil, model: agent.model, origin: nil
+        )
+        let briefings = outgoing.filter { $0.content?.contains("Opening context") == true }
+        #expect(briefings.map(\.localID) == [briefingID])
+        #expect(briefings.first?.role == "user")
+        #expect(!outgoing.contains { $0.content?.contains("Obsolete context") == true })
     }
 }

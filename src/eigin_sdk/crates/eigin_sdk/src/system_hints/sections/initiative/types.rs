@@ -15,7 +15,6 @@ pub struct HintInitiativeOutput {
     pub role: HintMessageRole,
     pub content: String,
     pub at: f64,
-    pub is_compaction_summary: bool,
 }
 
 /// One scoped occurrence and its recorded output messages.

@@ -216,7 +216,6 @@ fn initiative_filters_and_caps_findings_and_history_without_escaping() {
         role: HintMessageRole::Assistant,
         content: "history".repeat(1500),
         at: 51.0,
-        is_compaction_summary: false,
     }];
     data.history.push(previous.clone());
     previous.id = "private".into();

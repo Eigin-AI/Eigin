@@ -67,29 +67,6 @@ public extension EiginSDK.Experimental.Context {
         }
     }
 
-    /// Selected suffix and optional first-message content replacement.
-    struct Selection: Sendable {
-        /// Suffix start; the input message count denotes an empty selection.
-        public let startIndex: Int
-        /// Replacement content for the first selected message, when partial.
-        public let partialContent: String?
-
-        fileprivate init(_ binding: ContextSelection) {
-            startIndex = Int(binding.startIndex)
-            partialContent = binding.partialContent
-        }
-    }
-
-    /// A usable summary or host-loggable rejection.
-    enum SummaryResult: Sendable, Equatable {
-        /// A usable tagged summary.
-        case accepted(String)
-        /// No exact opening tag; includes the trimmed grapheme count for logging.
-        case missingOpeningTag(trimmedLength: UInt64)
-        /// The trimmed body contains fewer than 50 grapheme clusters.
-        case tooShort(bodyLength: UInt64)
-    }
-
     /// Estimates text using grapheme clusters.
     static func estimate(_ text: String) -> Int {
         Int(EiginSDKBindings.estimateText(text: text))
@@ -126,44 +103,5 @@ public extension EiginSDK.Experimental.Context {
             messages: messages.map(\.binding), serializedTools: serializedTools,
             toolCount: toolCount
         ))
-    }
-
-    /// Selects whole newest turns, retaining the minimum beyond budget.
-    static func retainedTail(
-        messages: [Message],
-        tokenBudget: Int,
-        minimumTurns: Int = 2
-    ) -> Selection {
-        Selection(EiginSDKBindings.retainedTail(
-            messages: messages.map(\.binding),
-            tokenBudget: Int64(tokenBudget),
-            minimumTurns: Int64(minimumTurns)
-        ))
-    }
-
-    /// Selects a budgeted suffix with optional partial first message.
-    static func truncateForBudget(messages: [Message], tokenBudget: Int) -> Selection {
-        Selection(EiginSDKBindings.truncateForBudget(
-            messages: messages.map(\.binding),
-            tokenBudget: Int64(tokenBudget)
-        ))
-    }
-
-    /// Selects a whole-message suffix with window hysteresis.
-    static func windowedForBudget(messages: [Message], highMark: Int, lowMark: Int) -> Selection {
-        Selection(EiginSDKBindings.windowedForBudget(
-            messages: messages.map(\.binding),
-            highMark: Int64(highMark),
-            lowMark: Int64(lowMark)
-        ))
-    }
-
-    /// Parses tagged summaries, accepting a missing closing tag.
-    static func parseSummary(_ raw: String) -> SummaryResult {
-        switch EiginSDKBindings.parseSummary(raw: raw) {
-        case let .accepted(summary): .accepted(summary)
-        case let .missingOpeningTag(trimmedLength): .missingOpeningTag(trimmedLength: trimmedLength)
-        case let .tooShort(bodyLength): .tooShort(bodyLength: bodyLength)
-        }
     }
 }

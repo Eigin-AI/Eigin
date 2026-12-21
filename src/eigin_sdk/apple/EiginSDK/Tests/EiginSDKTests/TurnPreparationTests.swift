@@ -37,7 +37,7 @@ struct TurnPreparationTests {
     @Test func preparedHistoryRunsThroughToolContinuation() async throws {
         let composer = try SDK.Composer(full: [.language, .activeSkills, .relatedKnowledge], small: [.relatedKnowledge])
         let identity = Agent.Identity(name: "Ada", emoji: "", identity: "", soul: "", user: "")
-        let user = EiginSDK.Experimental.Conversation.Message(sourceIndex: nil, role: "user", content: "tell me about alice", name: nil, toolCallId: nil, toolCalls: nil, attachments: nil, providerMetadata: nil, reasoningHistory: nil, isCompactionSummary: false, compactionRetainedMessageCount: nil)
+        let user = EiginSDK.Experimental.Conversation.Message(sourceIndex: nil, role: "user", content: "tell me about alice", name: nil, toolCallId: nil, toolCalls: nil, attachments: nil, providerMetadata: nil, reasoningHistory: nil)
         for model in ["gemma-4-e2b", "gpt-4.1"] {
             let small = model == "gemma-4-e2b"
             let offered = ["lookup", "web_search", "denied", "send_mail"]
@@ -110,7 +110,7 @@ struct TurnPreparationTests {
     @Test func cancelledAcquisitionDoesNotConsumeFirstTurnHint() async throws {
         let composer = try SDK.Composer(full: [.interactionMode, .relatedKnowledge], small: [])
         let identity = Agent.Identity(name: "Ada", emoji: "", identity: "", soul: "", user: "")
-        let user = EiginSDK.Experimental.Conversation.Message(sourceIndex: nil, role: "user", content: "tell me about alice", name: nil, toolCallId: nil, toolCalls: nil, attachments: nil, providerMetadata: nil, reasoningHistory: nil, isCompactionSummary: false, compactionRetainedMessageCount: nil)
+        let user = EiginSDK.Experimental.Conversation.Message(sourceIndex: nil, role: "user", content: "tell me about alice", name: nil, toolCallId: nil, toolCalls: nil, attachments: nil, providerMetadata: nil, reasoningHistory: nil)
         let catalog = Agent.ToolCatalog(candidates: [], activeKeys: [], claimedKeys: [], activeIntegrations: [])
         let host = SuspendedHintProvider()
         let attempt = Task { try await Agent.prepare(model: "model", identity: identity, history: [user], facts: hintTurn(knowledge: true), catalog: catalog, composer: composer, host: host) }
