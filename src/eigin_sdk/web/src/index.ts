@@ -7,6 +7,18 @@ export {
 export { PromptCatalog, PromptCatalogError } from "./generated";
 export type { PromptCatalogLike } from "./generated";
 export * from "./knowledge";
+/** Experimental skill retrieval over host-supplied vectors. */
+export {
+  rankSkills,
+  skillRankingDefaults,
+  type SkillRankingDefaults,
+  SkillRanking,
+  type EmbeddingSpace,
+  type RetrievalEmbedding,
+  type SkillCandidate,
+  type SkillQueryPart,
+  type SkillMatch,
+} from "./generated";
 export * from "./system-hints";
 export * from "./inference";
 export * from "./eigin-relay";

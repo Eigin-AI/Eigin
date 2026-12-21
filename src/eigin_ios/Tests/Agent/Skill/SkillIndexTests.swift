@@ -1,6 +1,21 @@
 @testable import Eigin
+import EiginSDK
 import Foundation
 import Testing
+
+extension SkillIndex {
+    init(embed: @escaping @Sendable (String) -> [Double]?) {
+        let embeddingSpace = EiginSDK.Experimental.Skills.EmbeddingSpace(
+            model: "fixture",
+            revision: "1",
+            encoding: "test"
+        )
+        self.init(embedding: { text in embed(text).map { .init(
+            embeddingSpace: embeddingSpace,
+            values: $0
+        ) } })
+    }
+}
 
 @Suite("SkillIndex")
 struct SkillIndexTests {
@@ -84,6 +99,26 @@ struct SkillIndexTests {
         #expect(counter.queries == 2) // every search embeds the query
     }
 
+    @Test func changedDescriptorUsesFreshEvidenceForSameID() async {
+        let index = SkillIndex(embed: keyedEmbedder(target: "recipe"))
+        let original = skill(id: "server", description: "recipe")
+        let updated = skill(id: "server", description: "calendar")
+        let before = await index.search(query: "recipe", among: [original])
+        let after = await index.search(query: "recipe", among: [updated])
+        #expect(before?.first?.skill.id == "server")
+        #expect(after?.isEmpty == true)
+    }
+
+    @Test func cachedDescriptorAloneCannotEstablishNoMatches() async {
+        let index = SkillIndex { text in text == "cached" ? [1.0] : nil }
+        let skills = [skill(id: "gitlab", description: "cached")]
+        _ = await index.search(query: "cached", among: skills)
+        let partial = await index.search(query: "git", among: skills)
+        #expect(partial == nil)
+        let exact = await index.search(query: "gitlab", among: skills)
+        #expect(exact?.first?.skill.id == "gitlab")
+    }
+
     @Test func descriptorFallsBackToDescription() {
         let withOverride = skill(id: "a", description: "plain", customDescriptor: "authored")
         let without = skill(id: "b", description: "plain")
@@ -130,8 +165,14 @@ struct SkillIndexTests {
     }
 
     @Test func emptyQueryPartsReturnNil() async {
-        let index = SkillIndex(embed: { _ in [1.0] })
-        let results = await index.search(queryParts: [], among: [skill(id: "a", description: "d")])
+        let index = SkillIndex(embed: { _ in
+            Issue.record("Empty queries should skip query and descriptor embedding")
+            return nil
+        })
+        let results = await index.search(
+            queryParts: [""],
+            among: [skill(id: "a", description: "d")]
+        )
         #expect(results == nil)
     }
 

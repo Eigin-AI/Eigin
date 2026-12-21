@@ -214,6 +214,7 @@
       <div class="why">
         <p><strong>SDK today.</strong> Rust drives inference attempts, tool sequencing, recovery and checkpoints. It also owns paging selection, knowledge ranking and system hint composition.</p>
         <div class="links"><a href="../../src/eigin_sdk/crates/eigin_sdk/src/agent/chat_turn/driver.rs">Turn driver</a><a href="../../src/eigin_sdk/crates/eigin_sdk/src/context/">Context</a><a href="../../src/eigin_sdk/crates/eigin_sdk/src/system_hints/">Hints</a></div>
+        <p><strong>Skill retrieval.</strong> In <a href="https://code.eigin.ai/dev/eigin/-/merge_requests/423">!423</a>, hosts embed and cache descriptors. One batch of tagged vectors lets Rust rank both search and hints. Only exact identities qualify without a comparable pair. No stored vectors change.</p>
         <p><strong>Shared today.</strong> For <a href="https://code.eigin.ai/dev/eigin/-/issues/556">#556</a>, Swift supplies registrations, stored grants, approval UI and authenticated HTTP. Rust authorizes cloud and inline calls, runs Relay search and MCP, and selects native handles. Fetch and visible browsing stay native.</p>
         <p><strong>Review checks.</strong> Compare one CLI and browser turn with all three tool kinds. Check suspended approvals and cancellation on Apple devices. A lost MCP reply can still cause duplicate effects on retry.</p>
         <div class="links"><a href="../../src/eigin_sdk/crates/eigin_sdk/src/agent/chat_turn/types.rs">Host contract</a><a href="../../src/eigin_ios/Sources/Chat/Services/ChatTurnHost.swift">iOS adapter</a></div>
@@ -223,7 +224,6 @@
         <details><summary>Smaller candidates to group with larger work</summary>
         <ul>
       <li><a href="https://code.eigin.ai/dev/eigin/-/issues/532">#532 Recurrence</a> — evaluate alongside scheduling, spacing and <a href="https://code.eigin.ai/dev/eigin/-/issues/416">canonical tool inputs</a>. Keep notification registration native.</li>
-      <li><a href="https://code.eigin.ai/dev/eigin/-/issues/533">#533 Skill matching</a> — consider ranking and fallback together. Preserve the difference between unavailable embeddings and no matches.</li>
       <li><a href="https://code.eigin.ai/dev/eigin/-/issues/534">#534 Title cleanup</a> — defer until conversation metadata moves.</li>
     </ul>
         </details>
@@ -242,9 +242,9 @@
 <!-- EDIT HERE: records, proposals, engineering notes. No external files or build step. -->
 <script type="application/json" id="migration-data">
 {
-  "recommended": "skills",
-  "reason": "Skill ranking can reuse the existing candidate list and optional embedding scores without moving storage or credentials.",
-  "revisit": "Reconsider if ranking needs repeated calls into host storage or cannot distinguish unavailable embeddings from empty matches.",
+  "recommended": "sessions",
+  "reason": "Provider sessions (#557) can build on SDK routing one provider at a time. Chat recovery depends on portable storage and stable message IDs.",
+  "revisit": "Reconsider if credential refresh cannot respect revocation or needs direct access to the host database.",
   "inventory": [
     {"domain": "Conversation", "items": [
       {"id": "turn-progression", "name": "Turn progression", "owner": "SDK", "note": "Rust drives requests, tool rounds, recovery and cancellation.", "sources": ["src/eigin_sdk/crates/eigin_sdk/src/agent/chat_turn/"]},
@@ -284,10 +284,10 @@
       {"id": "skill-retrieval", "name": "Skill retrieval", "parts": [
         {"id": "eligible-skill-selection", "name": "Eligible skill selection", "owner": "SDK"},
         {"id": "descriptor-embeddings", "name": "Descriptor embeddings", "owner": "Host"},
-        {"id": "lexical-scoring", "name": "Lexical scoring", "owner": "iOS"},
-        {"id": "ranking-and-fallback", "name": "Ranking and fallback", "owner": "iOS"},
+        {"id": "lexical-scoring", "name": "Lexical scoring", "owner": "SDK"},
+        {"id": "ranking-and-fallback", "name": "Ranking and fallback", "owner": "SDK"},
         {"id": "activation", "name": "Activation", "owner": "iOS"}
-      ], "note": "Rust builds hint queries. Swift combines lexical and semantic scores and manages activation.", "sources": ["src/eigin_sdk/crates/eigin_sdk/src/system_hints/sections/skills/", "src/eigin_ios/Sources/Agent/Skill/Services/"]},
+      ], "note": "Rust prepares hints and ranks eligible skills. Hosts generate embeddings, cache descriptors and activate skills.", "sources": ["src/eigin_sdk/crates/eigin_sdk/src/skills/", "src/eigin_sdk/crates/eigin_sdk/src/system_hints/sections/skills/", "src/eigin_ios/Sources/Agent/Skill/Services/"]},
       {"id": "mcp-client", "name": "MCP client", "parts": [
         {"id": "remote-tool-invocation", "name": "Remote tool invocation", "owner": "SDK"},
         {"id": "account-setup", "name": "Server account setup", "owner": "iOS"}
@@ -336,25 +336,6 @@
   ],
   "candidates": [
     {
-      "id": "skills",
-      "name": "Skill ranking",
-      "benefit": "Same matches without an embedder",
-      "scope": "Medium",
-      "wiring": "Low",
-      "storage": "None",
-      "title": "Share skill ranking across hosts.",
-      "payoff": "Move lexical scoring and fallback together. Hosts supply a batch of candidates and optional semantic scores.",
-      "service": "Skill retrieval",
-      "upstream": "system-hints",
-      "downstream": "tool-dispatch",
-      "before": "Rust selects eligible skills. Swift scores candidates and chooses which matches to return.",
-      "after": "Rust ranks matches. Without embeddings, only exact identities qualify. An unavailable search remains distinct from an empty result.",
-      "native": "Embedding runtime · Descriptor cache",
-      "show": ["skill-retrieval.eligible-skill-selection", "skill-retrieval.descriptor-embeddings", "skill-retrieval.lexical-scoring", "skill-retrieval.ranking-and-fallback", "skill-retrieval.activation"],
-      "toSDK": ["skill-retrieval.lexical-scoring", "skill-retrieval.ranking-and-fallback"],
-      "related": []
-    },
-    {
       "id": "sessions",
       "name": "Provider sessions",
       "benefit": "Consistent credential retries",
@@ -399,6 +380,12 @@
 ## Engineering insights & source issues
 
 Sources: Issue #145 (https://code.eigin.ai/dev/eigin/-/issues/145) · SDK milestone (https://code.eigin.ai/dev/eigin/-/milestones/2) · SDK guide (src/eigin_sdk/README.md)
+
+### Skill ranking · #558 · !423
+
+Send the eligible batch once per search. Match model, revision, encoding and dimensions before comparing vectors. A valid zero cosine permits prefix evidence; a missing comparison does not. Keep lexical evidence independent of that decision. Test a cached descriptor with no query vector: exact names still qualify, otherwise the host receives unavailable. A completed empty search suppresses the catalog fallback.
+
+Keep descriptor caching with the host until the SDK can request missing embeddings in a batch. Shared scoring requires no migration of persisted knowledge vectors. See src/eigin_sdk/crates/eigin_sdk/src/skills/tests/ranking.rs.
 
 ### Tool registry and MCP · #556 review checks
 

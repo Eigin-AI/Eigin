@@ -1,39 +1,10 @@
 use std::collections::HashSet;
 
+use crate::text::retrieval::{canonical, phrase, words};
 use firm_core::EntityId;
-use icu_normalizer::ComposingNormalizer;
 use unicode_segmentation::UnicodeSegmentation;
 
 use super::{KnowledgeEntity, KnowledgeFieldValue, policy::*};
-
-fn canonical(value: &str) -> String {
-    ComposingNormalizer::new_nfc().normalize(value).into_owned()
-}
-
-fn words(text: &str) -> Vec<String> {
-    let text = canonical(&text.to_lowercase());
-    let mut result = Vec::new();
-    let mut word = String::new();
-    for character in text.graphemes(true) {
-        if character
-            .chars()
-            .next()
-            .is_some_and(|value| value.is_alphabetic() || value.is_numeric())
-        {
-            word.push_str(character);
-        } else if !word.is_empty() {
-            result.push(std::mem::take(&mut word));
-        }
-    }
-    if !word.is_empty() {
-        result.push(word);
-    }
-    result
-}
-
-fn phrase(words: &[String], query: &[String]) -> bool {
-    !query.is_empty() && words.windows(query.len()).any(|window| window == query)
-}
 
 pub(super) fn short_id(entity: &KnowledgeEntity) -> &str {
     entity

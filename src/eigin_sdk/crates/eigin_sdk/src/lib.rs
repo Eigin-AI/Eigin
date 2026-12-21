@@ -23,6 +23,8 @@ pub mod knowledge;
 pub mod model_catalog;
 /// Relay API client operations.
 pub mod relay;
+/// Experimental skill retrieval over host-supplied candidates.
+pub mod skills;
 /// Experimental system-hint configuration, policy, and rendering.
 pub mod system_hints;
 /// Markdown conversion, truncation and speech preparation.

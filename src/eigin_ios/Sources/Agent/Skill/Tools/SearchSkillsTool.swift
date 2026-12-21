@@ -87,7 +87,7 @@ struct SearchSkillsTool: Tool {
             query: query,
             among: activatableSkills(agent: agent),
             threshold: SkillIndex.searchThreshold,
-            limit: 5
+            limit: SkillIndex.searchLimit
         )
         guard let skillIndexResult else {
             // Embedder unavailable — search didn't run; don't report a no-match

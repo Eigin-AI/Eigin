@@ -12,6 +12,11 @@ test("knowledge workspaces preserve graph and source contracts", async ({
   await page.evaluate(() => window.contracts.knowledgeWorkspaceContract());
 });
 
+test("skill ranking accepts tagged vectors", async ({ page }) => {
+  const hits = await page.evaluate(() => window.contracts.skillRanking());
+  expect(hits).toEqual([{ id: "server", score: 0.6 }]);
+});
+
 test("initialization error preserves reason", async ({ page }) => {
   await page.evaluate(() =>
     window.contracts.initializationErrorPreservesReason(),

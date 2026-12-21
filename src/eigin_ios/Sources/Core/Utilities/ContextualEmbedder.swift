@@ -1,3 +1,4 @@
+import EiginSDK
 import Foundation
 import NaturalLanguage
 
@@ -32,7 +33,7 @@ final class ContextualEmbedder: @unchecked Sendable {
 
     /// Mean-pooled token vector for `text`, or `nil` when the model's assets
     /// are unavailable, the model fails to load, or `text` has no tokens.
-    func embed(_ text: String) -> [Double]? {
+    func embed(_ text: String) -> EiginSDK.Experimental.Skills.Embedding? {
         guard let model = model(), !text.isEmpty, model.hasAvailableAssets else { return nil }
 
         // One embedding at a time: the NL model is shared mutable state, and
@@ -70,6 +71,10 @@ final class ContextualEmbedder: @unchecked Sendable {
         for i in mean.indices {
             mean[i] /= divisor
         }
-        return mean
+        let embeddingSpace = EiginSDK.Experimental.Skills.EmbeddingSpace(
+            model: model.modelIdentifier, revision: String(model.revision),
+            encoding: "token-mean-v1"
+        )
+        return .init(embeddingSpace: embeddingSpace, values: mean)
     }
 }

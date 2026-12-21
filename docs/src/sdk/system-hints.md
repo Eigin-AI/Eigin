@@ -57,3 +57,7 @@ Supply untagged sections; the value owns `<system_hint>` tags. Empty hints add n
 - Operations are single-use. Overlap on one composer returns `Busy`; cancellation rejects late results and returns no successful partial hint.
 - Cancellation and inference failure leave completed effects and already-applied section state intact.
 - The SDK preserves supplied instruction text. Applications own escaping, PII handling, and prompt-security policy.
+
+## Skill retrieval
+
+Pass eligible skills, query parts and optional tagged vectors to `Skills.rank` on Apple or `rankSkills` in the browser. Forward the result unchanged: only `Unavailable` triggers the catalog fallback.
