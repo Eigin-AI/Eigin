@@ -1,5 +1,11 @@
 use std::time::Duration;
 
+/// Time used for credential expiry, in Unix seconds.
+#[uniffi::export(callback_interface)]
+pub trait HostClock: Send + Sync {
+    fn wall_time(&self) -> f64;
+}
+
 /// Wall-clock instant expressed as fractional, signed Unix seconds.
 #[derive(Clone, Copy, Default, PartialEq, PartialOrd)]
 pub(crate) struct WallTime(f64);

@@ -42,10 +42,7 @@ impl OpenAiResponsesProvider {
         config: InferenceProviderConfig,
         transport: Box<dyn HttpTransport>,
     ) -> Arc<Self> {
-        Arc::new(Self {
-            config,
-            transport: transport.into(),
-        })
+        Self::with_shared_transport(config, transport.into())
     }
 
     /// Creates a single-use model discovery operation; fetch_models starts I/O.
@@ -70,5 +67,14 @@ impl OpenAiResponsesProvider {
             request,
             input,
         ))
+    }
+}
+
+impl OpenAiResponsesProvider {
+    pub(crate) fn with_shared_transport(
+        config: InferenceProviderConfig,
+        transport: Arc<dyn HttpTransport>,
+    ) -> Arc<Self> {
+        Arc::new(Self { config, transport })
     }
 }

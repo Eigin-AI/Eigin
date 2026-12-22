@@ -7,14 +7,16 @@ uniffi::setup_scaffolding!();
 
 /// Transient streamed replies and tool-result transcripts.
 pub mod agent;
-mod clock;
 /// Context estimation, selection, and summary parsing.
 pub mod context;
 /// Conversation preparation and message display.
 pub mod conversation;
 mod diagnostics;
+/// Shared platform capabilities for provider sessions.
+pub mod host;
+pub(crate) use host::clock;
 /// Platform HTTP byte transport and cancellation.
-pub mod http;
+pub use host::http;
 /// Portable inference provider operations.
 pub mod inference;
 /// Experimental source-backed knowledge workspaces.

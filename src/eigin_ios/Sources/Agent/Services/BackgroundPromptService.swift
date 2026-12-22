@@ -83,14 +83,10 @@ enum BackgroundPromptService {
             )
         }
 
-        // DefaultChatService resolves credentials again at dispatch; relay uses credits.
-        let keychain = DefaultKeychainService(serviceKey: AppKeys.keychainServiceName)
-        if model == nil, await ProviderCredentials.apiToken(
-            baseURL: provider.baseURL,
-            providerID: provider.id,
-            keychain: keychain,
-            credentialStores: Container.shared.providerCredentialResolver()
-        ) == nil {
+        if model == nil, await (try? ProviderCredentials.apiToken(
+            baseURL: provider.baseURL, providerID: provider.id,
+            sessions: Container.shared.providerSessions()
+        )) == nil {
             AppLogger.warning("Provider credentials not available", category: .backgroundPrompt)
             return Result(status: .skipped, reason: "Provider credentials unavailable")
         }
@@ -185,11 +181,7 @@ enum BackgroundPromptService {
             ChatMessage(role: "user", content: "You can start now."),
         ]
 
-        let chatService: ChatService = model ?? DefaultChatService(
-            keychainService: keychain,
-            providerCredentialResolver: Container.shared.providerCredentialResolver(),
-            consentStore: Container.shared.aiConsentStore()
-        )
+        let chatService: ChatService = model ?? Container.shared.chatService()
 
         return await executePrepared(
             mode: mode, systemPrompt: systemPrompt, apiMessages: apiMessages, registry: registry,

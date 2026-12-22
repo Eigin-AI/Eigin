@@ -14,7 +14,7 @@ struct ChatTurnSchedulingTests {
         let result = Mutex<Inference.LocalToolResult?>(nil)
         let executions = Mutex(0)
         let host = TurnHostFixture(prepare: { _, inline in
-            .init(providerID: "local", local: true, services: .init(validate: { _ in }, open: { _, _ in
+            .init(providerID: "local", local: true, services: .scripted(validate: { _ in }, open: { _, _ in
                 let value = await inline.execute(turnCall("queued"))
                 result.withLock { $0 = value }
                 return .init(next: { nil }, cancel: {})

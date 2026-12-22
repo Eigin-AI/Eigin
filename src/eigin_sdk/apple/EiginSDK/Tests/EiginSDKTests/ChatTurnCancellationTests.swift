@@ -65,7 +65,7 @@ struct ChatTurnCancellationTests {
             prepare: { _, _ in
                 await gate.wait()
                 defer { returned.withLock { $0 = true } }
-                return .init(providerID: "provider", local: true, services: .init(validate: { _ in }, open: { _, _ in
+                return .init(providerID: "provider", local: true, services: .scripted(validate: { _ in }, open: { _, _ in
                     opened.withLock { $0 = true }
                     return .init(next: { nil }, cancel: {})
                 }))
@@ -92,7 +92,7 @@ struct ChatTurnCancellationTests {
         let turn = makeTurn(input: turnInput(), router: .init(), services: .init(
             prepare: { _, inline in
                 saved.withLock { $0 = inline }
-                return .init(providerID: "local", local: true, services: .init(validate: { _ in }, open: { _, _ in
+                return .init(providerID: "local", local: true, services: .scripted(validate: { _ in }, open: { _, _ in
                     let result = await inline.execute(turnCall("late"))
                     nativeResult.withLock { $0 = result }
                     return .init(next: { nil }, cancel: { closed.withLock { $0 = true } })

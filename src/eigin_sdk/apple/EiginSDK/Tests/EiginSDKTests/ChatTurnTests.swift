@@ -73,7 +73,7 @@ struct ChatTurnTests {
                 saved.withLock { $0 = inline }
                 prepared.withLock { $0 += 1 }
                 let events = TurnEvents([.contentDelta(text: "answer"), .finished(reason: .stop)])
-                return .init(providerID: "local", local: true, services: .init(validate: { _ in }, open: { _, _ in
+                return .init(providerID: "local", local: true, services: .scripted(validate: { _ in }, open: { _, _ in
                     let result = await inline.execute(turnCall("inline"))
                     #expect(result.content == "native result")
                     return .init(next: { await events.next() }, cancel: {})
@@ -151,7 +151,7 @@ func turnCall(_ id: String) -> EiginSDK.Experimental.Inference.ToolCall {
 
 func turnRequest(_ values: [EiginSDK.Experimental.Inference.Event]) -> EiginSDK.Experimental.Agent.PreparedRequest {
     let events = TurnEvents(values)
-    return .init(providerID: "provider", local: false, services: .init(validate: { _ in }, open: { _, _ in
+    return .init(providerID: "provider", local: false, services: .scripted(validate: { _ in }, open: { _, _ in
         .init(next: { await events.next() }, cancel: {})
     }))
 }

@@ -1,3 +1,4 @@
+use crate::model_catalog::CatalogModelFamily;
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
 
@@ -17,6 +18,17 @@ pub enum InferenceModelFamily {
     Mistral,
     Anthropic,
     Other,
+}
+
+impl From<CatalogModelFamily> for InferenceModelFamily {
+    fn from(family: CatalogModelFamily) -> Self {
+        match family {
+            CatalogModelFamily::Google => Self::Google,
+            CatalogModelFamily::Mistral => Self::Mistral,
+            CatalogModelFamily::Anthropic => Self::Anthropic,
+            _ => Self::Other,
+        }
+    }
 }
 
 /// Function invocation; arguments retain the provider's JSON text.
@@ -121,6 +133,12 @@ pub enum InferenceEvent {
 /// Provider failures remain distinct from transport and cancellation failures.
 #[derive(Clone, Debug, thiserror::Error, uniffi::Error)]
 pub enum InferenceError {
+    #[error("Provider credentials unavailable")]
+    CredentialsUnavailable,
+    #[error("Secure storage unavailable")]
+    SecureStorageUnavailable,
+    #[error("Provider token refresh temporarily unavailable")]
+    CredentialRefreshUnavailable,
     #[error("Invalid provider URL: {url}")]
     InvalidUrl { url: String },
     #[error("Invalid provider data: {reason}")]

@@ -7,7 +7,7 @@ public extension EiginSDK.Experimental.Inference {
     typealias RequestSelection = EiginSDKBindings.RequestSelection
     typealias RequestEffort = CatalogReasoningEffort
 
-    /// An opened platform candidate. Cancellation must stop its native work.
+    /// A direct provider stream. Cancellation stops pending reads and provider work.
     struct RequestSession: Sendable {
         public let next: @Sendable () async throws -> Event?
         public let cancel: @Sendable () -> Void
@@ -18,25 +18,28 @@ public extension EiginSDK.Experimental.Inference {
         }
     }
 
+    /// Supplies a configured provider after candidate authorization.
+    typealias PrepareProvider = @Sendable () async throws -> Prepared
+
     /// Platform effects for one prepared request. Rust owns routing and continuation decisions.
     struct RequestServices: Sendable {
+        public let prepare: PrepareProvider
         public let validate: @Sendable (String) async throws -> Void
-        public let open: @Sendable (String, RequestEffort?) async throws -> RequestSession
         public let refreshCatalog: @Sendable (String) async -> EiginSDK.Experimental.Routing.Inventory?
         public let refreshHealth: @Sendable (String) async -> [EiginSDK.Experimental.Routing.RemoteHealth]
         public let reported: @Sendable (RequestReport?, EiginSDK.Experimental.Routing.Result) -> Void
         public let now: @Sendable () -> Date
 
         public init(
+            prepare: @escaping PrepareProvider,
             validate: @escaping @Sendable (String) async throws -> Void,
-            open: @escaping @Sendable (String, RequestEffort?) async throws -> RequestSession,
             refreshCatalog: @escaping @Sendable (String) async -> EiginSDK.Experimental.Routing.Inventory? = { _ in nil },
             refreshHealth: @escaping @Sendable (String) async -> [EiginSDK.Experimental.Routing.RemoteHealth] = { _ in [] },
             reported: @escaping @Sendable (RequestReport?, EiginSDK.Experimental.Routing.Result) -> Void = { _, _ in },
             now: @escaping @Sendable () -> Date = { Date() }
         ) {
+            self.prepare = prepare
             self.validate = validate
-            self.open = open
             self.refreshCatalog = refreshCatalog
             self.refreshHealth = refreshHealth
             self.reported = reported

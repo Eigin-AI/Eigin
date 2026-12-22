@@ -28,14 +28,19 @@ extension ProviderModelRefresher {
 
 @MainActor
 struct DefaultProviderModelRefresher: ProviderModelRefresher {
-    let keychainService: any KeychainService
+    let sessions: ProviderSessions
     var fetchModels: @MainActor @Sendable (String, String) async throws -> [String] = { url, key in
         try await LLMClientFactory.client(baseURL: url, apiToken: key).fetchModels()
     }
 
     @discardableResult
     func refresh(_ provider: Provider, apiKeyOverride: String?) async throws -> [String] {
-        let apiKey = apiKeyOverride ?? resolveKey(for: provider)
+        let apiKey: String = if let apiKeyOverride { apiKeyOverride }
+        else { try await ProviderCredentials.apiToken(
+            baseURL: provider.baseURL,
+            providerID: provider.id,
+            sessions: sessions
+        ) }
         let models = try await fetchModels(provider.baseURL, apiKey)
         provider.availableModels = models
         if ProviderPreset
@@ -45,13 +50,5 @@ struct DefaultProviderModelRefresher: ProviderModelRefresher {
         }
         provider.updatedAt = .now
         return models
-    }
-
-    /// Local and relay providers don't use a keychain key; everyone else reads theirs.
-    private func resolveKey(for provider: Provider) -> String {
-        if ProviderPreset.isLocal(provider.baseURL) || ProviderPreset.isRelay(provider.baseURL) {
-            return ""
-        }
-        return keychainService.read(key: keychainService.providerKey(for: provider.id)) ?? ""
     }
 }

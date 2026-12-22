@@ -26,6 +26,7 @@ struct PendingCall {
 #[derive(Default)]
 struct State {
     cancelled: bool,
+    prepared: HashMap<u64, Arc<crate::inference::PreparedProvider>>,
     pending: HashMap<u64, PendingCall>,
 }
 
@@ -82,6 +83,7 @@ impl HostPlatform {
         let pending = {
             let mut state = self.state.lock().unwrap();
             state.cancelled = true;
+            state.prepared.clear();
             std::mem::take(&mut state.pending)
         };
         for (id, call) in pending {
@@ -140,10 +142,15 @@ impl RequestPlatform for HostPlatform {
     fn validate(&self, id: u64, model: String) -> BoxFuture<'_, Result<(), RequestError>> {
         async move {
             let callback = Arc::new(RequestUnitCallback::default());
-            self.call(Some(id), callback.0.clone(), |operation| {
-                self.host.validate(operation, id, model, callback);
-            })
-            .await
+            let provider = self
+                .call(Some(id), callback.0.clone(), |operation| {
+                    self.host.validate(operation, id, model, callback);
+                })
+                .await?;
+            if let Some(provider) = provider {
+                self.state.lock().unwrap().prepared.insert(id, provider);
+            }
+            Ok(())
         }
         .boxed()
     }
@@ -155,6 +162,10 @@ impl RequestPlatform for HostPlatform {
         effort: Option<CatalogReasoningEffort>,
     ) -> BoxFuture<'_, Result<Arc<dyn RequestCandidate>, RequestError>> {
         async move {
+            let provider = self.state.lock().unwrap().prepared.remove(&id);
+            if let Some(provider) = provider {
+                return provider.candidate(model, effort).await;
+            }
             let callback = Arc::new(RequestUnitCallback::default());
             let result = self
                 .call(Some(id), callback.0.clone(), |operation| {
@@ -177,6 +188,7 @@ impl RequestPlatform for HostPlatform {
     fn cancel(&self, id: u64) {
         let pending = {
             let mut state = self.state.lock().unwrap();
+            state.prepared.remove(&id);
             let ids: Vec<_> = state
                 .pending
                 .iter()

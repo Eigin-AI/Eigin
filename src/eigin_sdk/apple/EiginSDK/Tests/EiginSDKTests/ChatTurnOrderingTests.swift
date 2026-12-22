@@ -62,17 +62,19 @@ struct ChatTurnOrderingTests {
         ])
     }
 
-    @Test func streamMissingReplyChecksCompletionTwiceBeforeRecovery() async throws {
+    @Test(arguments: [false, true])
+    func streamMissingReplyChecksCompletionTwiceBeforeRecovery(partial: Bool) async throws {
         let checks = Mutex(0)
         let requests = Mutex(0)
         let turn = makeTurn(input: turnInput(), router: .init(), services: .init(
             prepare: { _, _ in
                 requests.withLock { $0 += 1 }
+                if !partial { return turnRequest([.finished(reason: .stop)]) }
                 let events = TurnEvents([.contentDelta(text: "Partial")])
-                return .init(providerID: "provider", local: false, services: .init(validate: { _ in }, open: { _, _ in
+                return .init(providerID: "provider", local: false, services: .scripted(validate: { _ in }, open: { _, _ in
                     .init(next: {
                         if let event = await events.next() { return event }
-                        throw Inference.RequestFailure.MissingReply
+                        throw Inference.Failure.Interrupted
                     }, cancel: {})
                 }))
             }, notify: { _ in }, execute: { call in
@@ -81,11 +83,14 @@ struct ChatTurnOrderingTests {
             }, refreshTools: { nil }, completionRequested: {
                 let check = checks.withLock { value in value += 1; return value }
                 return check == 2
-            }, classifyFailure: { _ in .terminal }
+            }, classifyFailure: { error in
+                if partial, case .Classified(.Interrupted, _) = error { return .missingReply }
+                return .terminal
+            }
         ))
         #expect(try await turn.run().isEmpty)
         #expect(checks.withLock { $0 } == 2)
         #expect(requests.withLock { $0 } == 1)
-        #expect(turn.checkpoint().last?.message.content == "Partial")
+        if partial { #expect(turn.checkpoint().last?.message.content == "Partial") }
     }
 }

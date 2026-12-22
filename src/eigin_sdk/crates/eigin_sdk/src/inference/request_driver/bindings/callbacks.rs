@@ -7,12 +7,18 @@ use std::sync::Arc;
 
 /// Single-use completion for candidate validation or opening.
 #[derive(Default, uniffi::Object)]
-pub struct RequestUnitCallback(pub(super) Arc<Completion<()>>);
+pub struct RequestUnitCallback(
+    pub(super) Arc<Completion<Option<Arc<crate::inference::PreparedProvider>>>>,
+);
 #[uniffi::export]
 impl RequestUnitCallback {
     /// Returns false if the operation has already completed or been cancelled.
     pub fn succeed(&self) -> bool {
-        self.0.complete(Ok(()))
+        self.0.complete(Ok(None))
+    }
+    /// Supplies a prepared cloud request during validation. No session is open yet.
+    pub fn prepared(&self, provider: Arc<crate::inference::PreparedProvider>) -> bool {
+        self.0.complete(Ok(Some(provider)))
     }
     pub fn fail(&self, error: RequestError) {
         self.0.complete(Err(error));

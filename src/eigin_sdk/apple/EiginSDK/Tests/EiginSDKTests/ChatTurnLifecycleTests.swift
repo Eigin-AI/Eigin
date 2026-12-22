@@ -54,7 +54,7 @@ struct ChatTurnLifecycleTests {
         let turn = makeTurn(input: input, router: .init(), services: .init(
             prepare: { _, _ in
                 let events = TurnEvents([.contentDelta(text: "partial")])
-                return .init(providerID: "provider", local: false, services: .init(validate: { _ in }, open: { _, _ in
+                return .init(providerID: "provider", local: false, services: .scripted(validate: { _ in }, open: { _, _ in
                     .init(next: {
                         if let event = await events.next() { return event }
                         if cancelTask { await gate.wait() }

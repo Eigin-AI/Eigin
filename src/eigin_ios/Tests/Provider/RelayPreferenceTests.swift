@@ -83,7 +83,7 @@ struct RelayPreferenceTests {
         let provider = Provider(name: "Relay", baseURL: ProviderPreset.relayBaseURL)
         provider.availableModels = [european]; provider.enabledModels = [european]
         let refresher = DefaultProviderModelRefresher(
-            keychainService: FakeKeychainService(),
+            sessions: testProviderSessions(FakeKeychainService()),
             fetchModels: { _, _ in [] }
         )
         try await refresher.refresh(provider)
@@ -119,10 +119,7 @@ struct RelayPreferenceTests {
         let host = ProviderPreset.relayBaseURL
         consent.allow(baseURL: host)
         let service = DefaultChatService(
-            keychainService: FakeKeychainService(),
-            providerCredentialResolver: StubProviderCredentialResolver(
-                chatGPT: StubChatGPTCredentialStore()
-            ),
+            sessions: testProviderSessions(FakeKeychainService()),
             consentStore: consent
         )
         await ModelProfile.$turn.withValue(ModelProfile(profile: .european)) {

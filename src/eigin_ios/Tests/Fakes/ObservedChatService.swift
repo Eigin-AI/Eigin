@@ -3,7 +3,7 @@ import Foundation
 import os
 
 /// Observes model requests while forwarding scripted responses to the real loop.
-final class ObservedChatService: ChatService, @unchecked Sendable {
+final class ObservedChatService: ScriptedRequestProviding, @unchecked Sendable {
     let scripted = FakeChatService()
     var observeEffort: (@Sendable (String, ReasoningEffort?) -> Void)?
     private let requestCount = OSAllocatedUnfairLock(initialState: 0)

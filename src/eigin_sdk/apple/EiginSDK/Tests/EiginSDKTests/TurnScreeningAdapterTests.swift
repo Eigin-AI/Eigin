@@ -50,7 +50,7 @@ private final class RejectionCallback: TurnToolCallback, @unchecked Sendable {
     let content = "{\"errors\":[\"Interrupted — café e\u{301}\"]}"
     var host = TurnHostFixture(prepare: { _, inline in
         let events = TurnEvents([.contentDelta(text: "answer"), .finished(reason: .stop)])
-        return .init(providerID: "local", local: true, services: .init(validate: { _ in }, open: { _, _ in
+        return .init(providerID: "local", local: true, services: .scripted(validate: { _ in }, open: { _, _ in
             let result = await inline.execute(turnCall("rejected"))
             #expect(result.toolCallId == "rejected")
             #expect(result.isError)

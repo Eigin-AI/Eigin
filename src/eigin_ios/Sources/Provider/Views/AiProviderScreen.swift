@@ -15,13 +15,13 @@ struct AiProviderScreen: View {
     @Environment(\.dismiss) private var dismiss
     @Environment(\.modelContext) private var modelContext
     @Injected(\.aiConsentStore) private var consentStore
-    @Injected(\.keychainService) private var keychainService
     @Injected(\.infercomCredentialStore) private var infercomCredentialStore
 
     @Bindable var provider: Provider
 
     @Injected(\.modelMetadataService) private var modelMetadataService
 
+    @State private var edits = ProviderEdits()
     @State private var apiKey = ""
     @State private var isReplacingKey = false
     @State private var isConnecting = false
@@ -116,11 +116,16 @@ struct AiProviderScreen: View {
             )
         }
         .background(colors.surface.standard.base.ignoresSafeArea())
+        .disabled(edits.isRemoving)
         .toolbar(.hidden, for: .navigationBar)
         .task { await enrichModels() }
-        .onAppear {
-            apiKey = keychainService
-                .read(key: keychainService.providerKey(for: provider.id)) ?? ""
+        .task {
+            guard signInKind == nil else { return }
+            do { apiKey = try await ProviderCredentials.apiToken(
+                baseURL: provider.baseURL,
+                providerID: provider.id,
+                sessions: sessions
+            ) } catch { connectionError = ConnectionError(from: error) }
         }
         .alert(
             Localized.Provider.AiScreen.removeTitle(provider.name),
@@ -364,6 +369,9 @@ struct AiProviderScreen: View {
 
     /// The old edit screen's validation, kept once the new key is in hand.
     private func reconnect() {
+        guard !isConnecting, !edits.isRemoving else { return }
+        let key = apiKey
+        let id = provider.id
         isConnecting = true
         connectionError = nil
 
@@ -371,26 +379,25 @@ struct AiProviderScreen: View {
             do {
                 let client = LLMClientFactory.client(
                     baseURL: provider.baseURL,
-                    apiToken: apiKey
+                    apiToken: key
                 )
-                let modelIDs = try await client.fetchModels()
-                if let model = KnownModelCatalog.bestModel(from: modelIDs) {
-                    try await client.validateAPIKey(model: model)
-                }
+                let modelIDs = try await edits.reconnect {
+                    let modelIDs = try await client.fetchModels()
+                    if let model = KnownModelCatalog.bestModel(from: modelIDs) {
+                        try await client.validateAPIKey(model: model)
+                    }
 
+                    return modelIDs
+                } save: { try await ProviderKey.save(key, id: id, sessions: sessions) }
                 // Model enablements survive the key change where the models do.
                 provider.availableModels = modelIDs
                 provider.enabledModels = provider.enabledModels.filter { modelIDs.contains($0) }
                 provider.updatedAt = .now
-                keychainService.save(
-                    key: keychainService.providerKey(for: provider.id),
-                    value: apiKey
-                )
 
                 isConnecting = false
                 isReplacingKey = false
                 Haptics.success()
-            } catch {
+            } catch is CancellationError { isConnecting = false } catch {
                 connectionError = ConnectionError(from: error)
                 isConnecting = false
                 Haptics.error()
@@ -398,26 +405,28 @@ struct AiProviderScreen: View {
         }
     }
 
+    @Injected(\.providerSessions) private var sessions
+
     private func removeProvider() {
+        guard !edits.isRemoving else { return }
+        signInAgainTask?.cancel()
         let id = provider.id
         let kind = signInKind
-        do {
-            try consentStore.removeProvider(provider, from: modelContext)
-        } catch {
-            connectionError = ConnectionError(from: error)
-            return
+        Task {
+            do {
+                try await edits.remove {
+                    switch kind {
+                    case .chatGPTSubscription: try await chatGPTCredentialStore
+                        .clear(providerID: id)
+                    case .infercomSignIn: try await infercomCredentialStore
+                        .revokeAndClear(providerID: id)
+                    case nil: try await ProviderKey.remove(id: id, sessions: sessions)
+                    }
+                    try consentStore.removeProvider(provider, from: modelContext)
+                }
+                dismiss()
+            } catch { connectionError = ConnectionError(from: error) }
         }
-        keychainService.delete(key: keychainService.providerKey(for: id))
-        switch kind {
-        case .chatGPTSubscription:
-            Task { await chatGPTCredentialStore.clear(providerID: id) }
-        case .infercomSignIn:
-            // Revoke the refresh token server-side, then drop local tokens.
-            Task { await infercomCredentialStore.revokeAndClear(providerID: id) }
-        case nil:
-            break
-        }
-        dismiss()
     }
 
     // MARK: - ChatGPT reauthorization
@@ -428,6 +437,8 @@ struct AiProviderScreen: View {
     /// the stored one — the sign-in group's answer to an expired or revoked
     /// subscription connection. Dismissing the browser sheet cancels the wait.
     private func reconnectChatGPT() {
+        guard !isConnecting, !edits.isRemoving else { return }
+        let id = provider.id
         isConnecting = true
         connectionError = nil
 
@@ -446,13 +457,16 @@ struct AiProviderScreen: View {
                 signInAgainAuth = nil
 
                 let client = ResponsesAPIClient(apiToken: credential.accessToken)
-                let modelIDs = try await client.fetchModels()
-
+                try Task.checkCancellation()
+                let modelIDs = try await edits.reconnect {
+                    try await client.fetchModels()
+                } save: {
+                    try await chatGPTCredentialStore.save(credential, providerID: id)
+                }
                 // Enablements survive the sign-in where models do.
                 provider.availableModels = modelIDs
                 provider.enabledModels = provider.enabledModels.filter { modelIDs.contains($0) }
                 provider.updatedAt = .now
-                await chatGPTCredentialStore.save(credential, providerID: provider.id)
 
                 isConnecting = false
                 Haptics.success()

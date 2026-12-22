@@ -1,5 +1,5 @@
 //! Inference messages, events and provider interfaces.
-//! Hosts supply credentials, inventory and stream lifecycle; routing policy can select models.
+//! Hosts supply configuration and platform capabilities for managed provider sessions.
 
 pub mod eigin_relay;
 pub mod openai_compatible;
@@ -30,3 +30,6 @@ pub mod request_driver;
 
 pub mod local;
 pub use local::*;
+
+mod session;
+pub use session::*;

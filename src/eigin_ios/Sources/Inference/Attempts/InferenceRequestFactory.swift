@@ -34,13 +34,34 @@ struct InferenceRequestFactory {
             requirements: requirements
         )
         let provider = RequestProviderContext(provider: input?.currentProvider)
+        let prepare = chatService.providerPreparation(
+            .init(
+                baseURL: host,
+                providerID: hostID,
+                messages: messages,
+                tools: tools,
+                cacheKey: cacheKey,
+                inlineToolRunner: inlineToolRunner,
+                textOnly: false
+            ),
+            profile: input?.requirements.modelProfile,
+            errors: errors
+        )
         return .init(
             providerID: hostID.uuidString,
             local: local,
             routing: input.map(RoutingSDKConversion.request),
             services: .init(
+                prepare: prepare,
                 validate: { candidate in
                     do {
+                        try await ModelProfile.$turn.withValue(input?.requirements.modelProfile) {
+                            try await chatService.authorize(
+                                baseURL: host,
+                                providerID: hostID,
+                                model: candidate
+                            )
+                        }
                         try await MainActor.run {
                             try ContextPagingSession.validate(
                                 messages, tools: tools, model: candidate,
@@ -51,30 +72,6 @@ struct InferenceRequestFactory {
                                 )
                             )
                         }
-                    } catch { throw errors.encode(error) }
-                },
-                open: { candidate, effort in
-                    do {
-                        let session = try await ModelProfile.$turn
-                            .withValue(input?.requirements.modelProfile) {
-                                try await chatService.inferenceSession(
-                                    baseURL: host,
-                                    providerID: hostID,
-                                    messages: messages,
-                                    model: candidate,
-                                    tools: tools,
-                                    cacheKey: cacheKey,
-                                    inlineToolRunner: inlineToolRunner,
-                                    reasoningEffort: effort.map(ReasoningEffort.init)
-                                )
-                            }
-                        return .init(
-                            next: {
-                                do { return try await session.next() }
-                                catch { throw errors.encode(error) }
-                            },
-                            cancel: { session.cancel() }
-                        )
                     } catch { throw errors.encode(error) }
                 },
                 refreshCatalog: { _ in

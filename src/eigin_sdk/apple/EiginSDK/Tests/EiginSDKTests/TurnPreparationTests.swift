@@ -130,8 +130,8 @@ struct TurnPreparationTests {
 private func replacingRequest(model: String, tool: String) -> Agent.PreparedRequest {
     typealias Inference = EiginSDK.Experimental.Inference
     let route = EiginSDK.Experimental.Routing.Request(providerId: "provider", currentModel: model, automatic: true, conversationId: nil, messageNeedsReasoning: false, context: .chat, language: .unknown, turnId: "turn", interactionId: nil, requirements: .init(needsTools: true, needsVision: false, promptTokens: 100), inventory: .init(providerId: "provider", baseUrl: "https://provider.test/v1", available: [model, "gpt-5.4-mini"], enabled: [], models: []))
-    return .init(providerID: "provider", local: false, routing: route, services: .init(validate: { _ in }, open: { candidate, _ in
-        if candidate == model { throw Inference.RequestFailure.Classified(error: .Http(status: 404, body: "model_not_found"), failure: .modelNotFound) }
+    return .init(providerID: "provider", local: false, routing: route, services: .scripted(validate: { _ in }, open: { candidate, _ in
+        if candidate == model { throw Inference.Failure.Http(status: 404, body: "model_not_found") }
         let events = TurnEvents([.toolCall(call: .init(id: "a", kind: "function", name: tool, arguments: "{}")), .finished(reason: .toolCalls)])
         return .init(next: { await events.next() }, cancel: {})
     }, refreshCatalog: { _ in route.inventory }, refreshHealth: { _ in [] }))

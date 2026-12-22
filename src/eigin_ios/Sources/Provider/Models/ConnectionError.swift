@@ -1,3 +1,4 @@
+import EiginSDK
 import Foundation
 
 /// A user-friendly representation of an error encountered while connecting to a provider.
@@ -35,6 +36,7 @@ struct ConnectionError: Equatable {
     /// mapper, not another branch here.
     init(from error: Error) {
         let mappers: [@Sendable (Error) -> ConnectionError?] = [
+            Self.credentialCard,
             Self.relayProfileCard,
             Self.toolHistoryCard,
             Self.missingReplyCard,
@@ -52,6 +54,21 @@ struct ConnectionError: Equatable {
     }
 
     // MARK: - Mappers
+
+    private static func credentialCard(for error: Error) -> ConnectionError? {
+        guard let failure = error as? EiginSDK.Host.StorageFailure else { return nil }
+        switch failure {
+        case .Unavailable: return .init(
+                title: Localized.Errors.Connection.failed,
+                suggestion: Localized.Errors.Credentials.storage
+            )
+        case .RefreshUnavailable: return .init(
+                title: Localized.Errors.Connection.failed,
+                suggestion: Localized.Errors.Credentials.refresh
+            )
+        default: return nil
+        }
+    }
 
     private static func relayProfileCard(for error: Error) -> ConnectionError? {
         guard error is NoEligibleRelayModel else { return nil }

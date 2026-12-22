@@ -2,7 +2,7 @@
 import Foundation
 
 /// A fake ChatService that returns scripted ChatStreamEvent sequences for testing.
-final class FakeChatService: ChatService, @unchecked Sendable {
+final class FakeChatService: ScriptedRequestProviding, @unchecked Sendable {
     private let lock = NSLock()
     private var _eventSequences: [[[ChatStreamEvent]]] = []
     private var _callIndex = 0

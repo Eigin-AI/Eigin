@@ -1,3 +1,4 @@
+import EiginSDK
 import Foundation
 import Security
 
@@ -37,70 +38,91 @@ struct DefaultKeychainService: KeychainService {
     }
 
     func save(key: String, value: String) {
-        guard let data = value.data(using: .utf8) else { return }
-
-        let query: [String: Any] = [
-            kSecClass as String: kSecClassGenericPassword,
-            kSecAttrService as String: serviceKey,
-            kSecAttrAccount as String: key,
-        ]
-
-        // Delete any existing item first
-        SecItemDelete(query as CFDictionary)
-
-        var addQuery = query
-        addQuery[kSecValueData as String] = data
-        addQuery[kSecAttrAccessible as String] = kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly
-
-        SecItemAdd(addQuery as CFDictionary, nil)
+        try? write(key: key, value: value)
     }
 
     func read(key: String) -> String? {
-        let query: [String: Any] = [
-            kSecClass as String: kSecClassGenericPassword,
-            kSecAttrService as String: serviceKey,
-            kSecAttrAccount as String: key,
-            kSecReturnData as String: true,
-            kSecMatchLimit as String: kSecMatchLimitOne,
-        ]
-
-        var result: AnyObject?
-        let status = SecItemCopyMatching(query as CFDictionary, &result)
-
-        guard status == errSecSuccess, let data = result as? Data else {
-            return nil
-        }
-
-        return String(data: data, encoding: .utf8)
+        try? checkedRead(key: key)
     }
 
     func delete(key: String) {
-        let query: [String: Any] = [
+        try? remove(key: key)
+    }
+
+    private func query(_ key: String) -> [String: Any] {
+        [
             kSecClass as String: kSecClassGenericPassword,
             kSecAttrService as String: serviceKey,
             kSecAttrAccount as String: key,
         ]
+    }
 
-        SecItemDelete(query as CFDictionary)
+    func write(key: String, value: String) throws {
+        let match = query(key)
+        let attributes = [kSecValueData as String: Data(value.utf8)]
+        var status = SecItemUpdate(match as CFDictionary, attributes as CFDictionary)
+        if status == errSecItemNotFound {
+            var item = match
+            item[kSecValueData as String] = Data(value.utf8)
+            item[kSecAttrAccessible as String] = kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly
+            status = SecItemAdd(item as CFDictionary, nil)
+        }
+        guard status == errSecSuccess else { throw EiginSDK.Host.StorageFailure.Unavailable }
+    }
+
+    func checkedRead(key: String) throws -> String? {
+        var match = query(key)
+        match[kSecReturnData as String] = true
+        match[kSecMatchLimit as String] = kSecMatchLimitOne
+        var result: AnyObject?
+        let status = SecItemCopyMatching(match as CFDictionary, &result)
+        if status == errSecItemNotFound { return nil }
+        guard status == errSecSuccess, let data = result as? Data, let value = String(
+            data: data,
+            encoding: .utf8
+        ) else { throw EiginSDK.Host.StorageFailure.Unavailable }
+        return value
+    }
+
+    func remove(key: String) throws {
+        let status = SecItemDelete(query(key) as CFDictionary)
+        guard status == errSecSuccess || status == errSecItemNotFound
+        else { throw EiginSDK.Host.StorageFailure.Unavailable }
     }
 
     func providerKey(for providerID: UUID, suffix: String?) -> String {
-        if let suffix {
-            "\(serviceKey).provider.\(providerID.uuidString).\(suffix)"
-        } else {
-            "\(serviceKey).provider.\(providerID.uuidString)"
-        }
+        EiginSDK.Host.account(serviceKey, .provider, providerID, suffix)
     }
 
     func mcpKey(for serverID: UUID, suffix: String) -> String {
-        "\(serviceKey).mcp.\(serverID.uuidString).\(suffix)"
+        EiginSDK.Host.account(serviceKey, .mcp, serverID, suffix)
     }
 
     func integrationKey(for integrationID: UUID, suffix: String) -> String {
-        "\(serviceKey).integration.\(integrationID.uuidString).\(suffix)"
+        EiginSDK.Host.account(serviceKey, .integration, integrationID, suffix)
     }
 
     var creditWalletsKey: String {
-        "\(serviceKey).credits.wallets"
+        EiginSDK.Host.wallets(serviceKey)
+    }
+}
+
+/// Propagates Keychain errors to the SDK, including protected data being locked.
+final class KeychainSecrets: EiginSDK.Host.Secrets {
+    let keychain: DefaultKeychainService
+    init(keychain: DefaultKeychainService) {
+        self.keychain = keychain
+    }
+
+    func read(key: String) throws -> String? {
+        try keychain.checkedRead(key: key)
+    }
+
+    func write(key: String, value: String) throws {
+        try keychain.write(key: key, value: value)
+    }
+
+    func remove(key: String) throws {
+        try keychain.remove(key: key)
     }
 }

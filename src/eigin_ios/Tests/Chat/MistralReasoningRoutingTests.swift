@@ -119,7 +119,7 @@ struct MistralReasoningRoutingTests {
 }
 
 /// Runs real HTTP serialization and decoding against the URLSession test boundary.
-private struct ReasoningHTTPChatService: ChatService {
+private struct ReasoningHTTPChatService: ScriptedRequestProviding {
     func chatCompletionStream(
         baseURL: String,
         providerID: UUID,
