@@ -219,7 +219,7 @@
         <p><strong>Review checks.</strong> Compare one CLI and browser turn with all three tool kinds. Check suspended approvals and cancellation on Apple devices. A lost MCP reply can still cause duplicate effects on retry.</p>
         <div class="links"><a href="../../src/eigin_sdk/crates/eigin_sdk/src/agent/chat_turn/types.rs">Host contract</a><a href="../../src/eigin_ios/Sources/Chat/Services/ChatTurnHost.swift">iOS adapter</a></div>
         <p><strong>Long-term boundary.</strong> The SDK manages credentials and persistence. Hosts present the UI and supply platform capabilities such as Keychain, networking and ML runtimes.</p>
-        <div class="links"><a href="../src/sdk/turn-progression.md">Turn integration</a><a href="../../src/eigin_sdk/crates/eigin_sdk/src/http/types.rs">HTTP interface</a></div>
+        <div class="links"><a href="../src/sdk/turn-progression.md">Turn integration</a><a href="../../src/eigin_sdk/crates/eigin_sdk/src/host/http/types.rs">HTTP interface</a></div>
         <p><strong>Content &amp; voice.</strong> The SDK prepares <a href="https://code.eigin.ai/dev/eigin/-/merge_requests/417">spoken text</a> and splits <a href="https://code.eigin.ai/dev/eigin/-/merge_requests/418">chat blocks</a>. Hosts render the blocks and play the audio.</p>
         <details><summary>Smaller candidates to group with larger work</summary>
         <ul>
@@ -241,9 +241,9 @@
 <!-- EDIT HERE: records, proposals, engineering notes. No external files or build step. -->
 <script type="application/json" id="migration-data">
 {
-  "recommended": "sessions",
-  "reason": "Provider sessions (#557) can build on SDK routing one provider at a time. Chat recovery depends on portable storage and stable message IDs.",
-  "revisit": "Reconsider if credential refresh cannot respect revocation or needs direct access to the host database.",
+  "recommended": "recovery",
+  "reason": "Chat recovery depends on portable storage and stable message IDs. Prove recovery from an interrupted import before moving persistence.",
+  "revisit": "Defer recovery if the SDK would need a temporary SwiftData API.",
   "inventory": [
     {"domain": "Conversation", "items": [
       {"id": "turn-progression", "name": "Turn progression", "owner": "SDK", "note": "Rust drives requests, tool rounds, recovery and cancellation.", "sources": ["src/eigin_sdk/crates/eigin_sdk/src/agent/chat_turn/"]},
@@ -262,11 +262,11 @@
       {"id": "model-routing", "name": "Model routing", "parts": [
         {"id": "attempt-selection", "name": "Attempt selection", "owner": "SDK"}
       ], "note": "Rust chooses candidates using requirements and supplied provider health.", "sources": ["src/eigin_sdk/crates/eigin_sdk/src/inference/routing/"]},
-      {"id": "cloud-protocols", "name": "Cloud protocols", "owner": "SDK", "note": "Rust handles provider requests, streaming and retries.", "sources": ["src/eigin_sdk/crates/eigin_sdk/src/inference/request_driver/"]},
+      {"id": "cloud-protocols", "name": "Cloud protocols", "owner": "SDK", "note": "Rust handles provider requests, streaming and retries.", "sources": ["src/eigin_sdk/crates/eigin_sdk/src/inference/session/"]},
       {"id": "provider-sessions", "name": "Provider sessions", "parts": [
         {"id": "attempt-coordination", "name": "Attempt coordination", "owner": "SDK"},
-        {"id": "session-opening", "name": "Session opening", "owner": "iOS"}
-      ], "note": "Rust drives attempts. Swift validates candidates and opens sessions.", "sources": ["src/eigin_sdk/crates/eigin_sdk/src/inference/request_driver/", "src/eigin_ios/Sources/Inference/Attempts/InferenceRequestFactory.swift"]},
+        {"id": "session-opening", "name": "Session opening", "owner": "SDK"}
+      ], "note": "Rust opens cloud sessions and drives attempts. Swift validates candidates and supplies native generation.", "sources": ["src/eigin_sdk/crates/eigin_sdk/src/inference/request_driver/", "src/eigin_ios/Sources/Inference/Attempts/InferenceRequestFactory.swift"]},
       {"id": "local-inference", "name": "Local inference", "owner": "Shared", "note": "Rust supplies a common execution interface. Swift adapts model inputs and tool calls.", "sources": ["src/eigin_sdk/crates/eigin_sdk/src/inference/local/", "src/eigin_ios/Sources/Inference/Clients/Local/"]},
       {"id": "model-installation", "name": "Model installation", "owner": "iOS", "note": "Swift manages downloads, integrity checks and installed versions.", "sources": ["src/eigin_ios/Sources/Core/Assets/"]},
       {"id": "ml-acceleration", "name": "ML acceleration", "owner": "Host", "note": "Device-specific runtimes load and execute the model.", "sources": ["src/eigin_ios/Sources/Inference/Clients/Local/Gemma4/GemmaRuntime.swift"]}
@@ -322,36 +322,17 @@
       {"id": "wallets", "name": "Wallets", "owner": "Shared", "note": "Rust handles credit requests and failover. Swift maintains wallets and coordinates purchases.", "sources": ["src/eigin_sdk/crates/eigin_sdk/src/inference/eigin_relay/", "src/eigin_ios/Sources/Relay/Credits/Services/"]},
       {"id": "credentials", "name": "Credentials", "parts": [
         {"id": "oauth-primitives", "name": "OAuth primitives", "owner": "SDK"},
-        {"id": "credential-refresh", "name": "Credential refresh", "owner": "iOS"},
+        {"id": "credential-refresh", "name": "Credential refresh", "owner": "SDK"},
         {"id": "provider-settings", "name": "Provider settings", "owner": "iOS"}
-      ], "note": "Rust provides OAuth primitives. Swift resolves, refreshes and revokes provider credentials.", "sources": ["src/eigin_sdk/crates/eigin_sdk/src/oauth/", "src/eigin_ios/Sources/Provider/Services/Credentials/"]},
+      ], "note": "Rust coordinates provider credential selection, refresh and invalidation. Swift supplies Keychain, interactive sign-in and remote revocation.", "sources": ["src/eigin_sdk/crates/eigin_sdk/src/host/", "src/eigin_sdk/crates/eigin_sdk/src/oauth/", "src/eigin_ios/Sources/Provider/Services/Credentials/"]},
       {"id": "persistence", "name": "Persistence", "owner": "iOS", "note": "SwiftData owns schemas and durable records. SDK storage and data migration remain open.", "sources": ["src/eigin_ios/Sources/Core/Persistence/"]},
       {"id": "synchronization", "name": "Synchronization", "owner": "Idea", "note": "Evaluate CRDTs for records that must converge across devices.", "sources": ["https://code.eigin.ai/dev/eigin/-/issues/145"]},
       {"id": "platform-services", "name": "Platform services", "parts": [
         {"id": "secure-storage", "name": "Secure storage", "owner": "Host"}
-      ], "note": "Supply secure storage, native networking and purchase UI through host adapters.", "sources": ["src/eigin_sdk/crates/eigin_sdk/src/http/types.rs", "src/eigin_ios/Sources/Relay/Credits/Services/StoreKitPurchaseService.swift"]}
+      ], "note": "Supply secure storage, native networking and purchase UI through host adapters.", "sources": ["src/eigin_sdk/crates/eigin_sdk/src/host/http/types.rs", "src/eigin_ios/Sources/Relay/Credits/Services/StoreKitPurchaseService.swift"]}
     ]}
   ],
   "candidates": [
-    {
-      "id": "sessions",
-      "name": "Provider sessions",
-      "benefit": "Consistent credential retries",
-      "scope": "Large",
-      "wiring": "High",
-      "storage": "Medium",
-      "title": "Let Rust open provider sessions.",
-      "payoff": "Extend existing routing to one cloud provider. Resolve and refresh credentials without moving the provider database.",
-      "service": "Cloud inference",
-      "upstream": "model-routing",
-      "downstream": "diagnostics",
-      "before": "Rust selects an attempt. Swift resolves the credential and opens an inference session.",
-      "after": "Rust owns credential selection and session opening. Concurrent refreshes must respect revocation.",
-      "native": "Keychain · Sign-in UI · URLSession",
-      "show": ["model-routing.attempt-selection", "credentials.credential-refresh", "provider-sessions.session-opening", "platform-services.secure-storage", "credentials.provider-settings"],
-      "toSDK": ["credentials.credential-refresh", "provider-sessions.session-opening"],
-      "related": []
-    },
     {
       "id": "recovery",
       "name": "Chat recovery",
@@ -403,7 +384,7 @@ Sources: #556 (https://code.eigin.ai/dev/eigin/-/issues/556) · #478 (https://co
 
 ### Provider and recovery tradeoffs
 
-- Provider sessions: keep token refresh and revocation consistent across concurrent requests. Retry after revocation without reusing a rejected credential. Sources: src/eigin_ios/Sources/Inference/Attempts/InferenceRequestFactory.swift, src/eigin_sdk/crates/eigin_sdk/src/inference/.
+- Provider sessions: verify the provider kind before sharing a refresh. A replacement login cancels old work, while token rotation preserves active streams. Keep rejected wallets excluded across connection retries. Exercise these cases through the host HTTP boundary. Run scripted requests through the native executor so tests cover production cancellation and routing without a second session lifecycle. Evidence: src/eigin_sdk/apple/EiginSDK/Tests/EiginSDKTests/ScriptedProvider.swift, src/eigin_sdk/apple/EiginSDK/Tests/EiginSDKTests/InferenceRequestTests.swift. Sources: #557 (https://code.eigin.ai/dev/eigin/-/issues/557), src/eigin_sdk/crates/eigin_sdk/src/host/tests/oauth.rs, src/eigin_sdk/crates/eigin_sdk/src/host/tests/sessions.rs, src/eigin_sdk/crates/eigin_sdk/src/host/tests/relay.rs.
 - Conversation recovery: Rust selects context; iOS still maps message identities and persists paging state across sessions. A full migration now risks a temporary SwiftData interface. Sources: src/eigin_ios/Sources/Chat/Services/ContextPagingSession.swift, docs/src/conversation/context-paging.md.
 
 ### Structure and ownership

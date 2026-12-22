@@ -42,10 +42,7 @@ impl AnthropicProvider {
         config: InferenceProviderConfig,
         transport: Box<dyn HttpTransport>,
     ) -> Arc<Self> {
-        Arc::new(Self {
-            config: super::request_body::config(config),
-            transport: transport.into(),
-        })
+        Self::with_shared_transport(config, transport.into())
     }
 
     /// Creates a single-use model discovery operation; fetch_models starts I/O.
@@ -70,5 +67,17 @@ impl AnthropicProvider {
             request,
             input,
         ))
+    }
+}
+
+impl AnthropicProvider {
+    pub(crate) fn with_shared_transport(
+        config: InferenceProviderConfig,
+        transport: Arc<dyn HttpTransport>,
+    ) -> Arc<Self> {
+        Arc::new(Self {
+            config: super::request_body::config(config),
+            transport,
+        })
     }
 }

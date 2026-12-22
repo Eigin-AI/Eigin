@@ -3,6 +3,13 @@ import Foundation
 
 /// Abstraction over chat completion streaming, allowing real and fake implementations.
 protocol ChatService: Sendable {
+    func authorize(baseURL: String, providerID: UUID, model: String) async throws
+    func providerPreparation(
+        _ request: ProviderSessionInput,
+        profile: ModelProfile?,
+        errors: RequestHostErrors
+    ) -> EiginSDK.Experimental.Inference.PrepareProvider
+
     func inferenceSession(
         baseURL: String, providerID: UUID, messages: [ChatMessage], model: String,
         tools: [ToolDefinition]?, cacheKey: String?, inlineToolRunner: InlineToolRunner?,
@@ -46,6 +53,8 @@ protocol ChatService: Sendable {
 }
 
 extension ChatService {
+    func authorize(baseURL: String, providerID: UUID, model: String) async throws {}
+
     func inferenceSession(
         baseURL: String, providerID: UUID, messages: [ChatMessage], model: String,
         tools: [ToolDefinition]?, cacheKey: String?, inlineToolRunner: InlineToolRunner?,
@@ -98,13 +107,12 @@ extension ChatService {
     }
 }
 
-/// Implementation that uses ``LLMClientFactory`` to pick the right client for each provider.
+/// Supplies user consent and provider configuration for SDK sessions.
 ///
 /// Nothing is sent to a cloud provider the user has not allowed: every request,
 /// foreground or background, is refused here until they have.
 struct DefaultChatService: ChatService {
-    let keychainService: KeychainService
-    let providerCredentialResolver: any ProviderCredentialResolving
+    let sessions: ProviderSessions
     let consentStore: any AIConsentStore
 
     func chatCompletionStream(
@@ -113,33 +121,25 @@ struct DefaultChatService: ChatService {
         messages: [ChatMessage],
         model: String
     ) async throws -> AsyncThrowingStream<String, Error> {
-        guard !consentStore.needsConsent(baseURL: baseURL) else {
-            throw AIConsentError.notAllowed
-        }
-        if ProviderPreset.isRelay(baseURL) { try await ModelProfile.validate(
-            providerID: providerID,
-            model: model
-        ) }
-        guard let apiKey = await ProviderCredentials.apiToken(
-            baseURL: baseURL,
-            providerID: providerID,
-            keychain: keychainService,
-            credentialStores: providerCredentialResolver
-        ) else {
-            AppLogger.error(
-                "API key not found for provider \(public: providerID)",
-                category: .chat
-            )
-            throw ChatServiceError.apiKeyNotFound
-        }
-        let client = LLMClientFactory.client(
-            baseURL: baseURL,
-            apiToken: apiKey,
-            providerID: providerID
+        let session = try await open(
+            .init(
+                baseURL: baseURL,
+                providerID: providerID,
+                messages: messages,
+                tools: nil,
+                cacheKey: nil,
+                inlineToolRunner: nil,
+                textOnly: true
+            ),
+            model: model,
+            reasoningEffort: nil
         )
-        return try await withRetry {
-            try await client.chatCompletionStream(messages: messages, model: model)
-        }
+        return AsyncThrowingStream(unfolding: {
+            while let event = try await session.next() {
+                if case .contentDelta(let delta) = event { return delta }
+            }
+            return nil
+        })
     }
 
     func chatCompletionEventStream(
@@ -204,82 +204,18 @@ struct DefaultChatService: ChatService {
         tools: [ToolDefinition]?, cacheKey: String?, inlineToolRunner: InlineToolRunner?,
         reasoningEffort: ReasoningEffort?
     ) async throws -> EiginSDK.Experimental.Inference.RequestSession {
-        guard !consentStore.needsConsent(baseURL: baseURL) else {
-            throw AIConsentError.notAllowed
-        }
-        if ProviderPreset.isRelay(baseURL) { try await ModelProfile.validate(
-            providerID: providerID,
-            model: model
-        ) }
-        guard let apiKey = await ProviderCredentials.apiToken(
-            baseURL: baseURL,
-            providerID: providerID,
-            keychain: keychainService,
-            credentialStores: providerCredentialResolver
-        ) else {
-            AppLogger.error(
-                "API key not found for provider \(public: providerID)",
-                category: .chat
-            )
-            throw ChatServiceError.apiKeyNotFound
-        }
-        let client = LLMClientFactory.client(
-            baseURL: baseURL,
-            apiToken: apiKey,
-            providerID: providerID
-        )
-        return try await withRetry {
-            try await client.inferenceSession(
+        try await open(
+            .init(
+                baseURL: baseURL,
+                providerID: providerID,
                 messages: messages,
-                model: model,
                 tools: tools,
                 cacheKey: cacheKey,
                 inlineToolRunner: inlineToolRunner,
-                reasoningEffort: reasoningEffort
-            )
-        }
+                textOnly: false
+            ),
+            model: model,
+            reasoningEffort: reasoningEffort
+        )
     }
-}
-
-// MARK: - Retry
-
-private func isRetryable(_ error: Error) -> Bool {
-    switch error {
-    case let clientError as OpenAICompatibleClientError:
-        guard case .httpError(let code, _) = clientError else { return false }
-        return code == 429 || (500 ... 599).contains(code)
-    case let responsesError as ResponsesAPIError:
-        return responsesError.isRetryable
-    case let urlError as URLError:
-        return [.timedOut, .networkConnectionLost].contains(urlError.code)
-    default:
-        return false
-    }
-}
-
-/// Retries the connection phase of a stream factory on transient errors.
-///
-/// Only the `makeStream` call (which establishes the HTTP connection) is retried.
-/// Once a stream is returned, any errors during SSE parsing are not retried.
-func withRetry<T: Sendable>(
-    maxAttempts: Int = 3,
-    makeStream: @escaping @Sendable () async throws -> T
-) async throws -> T {
-    for attempt in 1 ... maxAttempts {
-        do {
-            return try await makeStream()
-        } catch {
-            if isRetryable(error), attempt < maxAttempts {
-                let delay = UInt64(pow(2.0, Double(attempt - 1)))
-                AppLogger.warning(
-                    "Retryable error (attempt \(public: attempt)/\(public: maxAttempts)): \(private: error.localizedDescription). Retrying in \(public: delay)s…",
-                    category: .network
-                )
-                try await Task.sleep(for: .seconds(delay))
-                continue
-            }
-            throw error
-        }
-    }
-    fatalError("unreachable")
 }

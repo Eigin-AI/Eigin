@@ -28,36 +28,3 @@ final class RequestWork: @unchecked Sendable {
         task?.cancel()
     }
 }
-
-/// Rejects sessions returned by an opener after its candidate was cancelled.
-final class RequestSessionSlot: @unchecked Sendable {
-    private typealias Session = EiginSDK.Experimental.Inference.RequestSession
-    private let lock = NSLock()
-    private var cancelled = false
-    private var session: Session?
-
-    func install(_ session: EiginSDK.Experimental.Inference.RequestSession) -> Bool {
-        let accepted = lock.withLock {
-            guard !cancelled else { return false }
-            self.session = session
-            return true
-        }
-        if !accepted { session.cancel() }
-        return accepted
-    }
-
-    func next() async throws -> EiginSDK.Experimental.Inference.Event? {
-        guard let session = lock.withLock({ session }) else { throw CancellationError() }
-        return try await session.next()
-    }
-
-    func cancel() {
-        let session = lock.withLock {
-            cancelled = true
-            let value = self.session
-            self.session = nil
-            return value
-        }
-        session?.cancel()
-    }
-}

@@ -59,7 +59,7 @@ struct ProviderConnectSheetContent: View {
 
     @Environment(\.modelContext) private var modelContext
     @Environment(\.colors) private var colors
-    @Injected(\.keychainService) private var keychainService
+    @Injected(\.providerSessions) private var sessions
     @Injected(\.chatGPTCredentialStore) private var chatGPTCredentialStore
     @Injected(\.infercomCredentialStore) private var infercomCredentialStore
     @Injected(\.aiConsentStore) private var consentStore
@@ -108,6 +108,7 @@ struct ProviderConnectSheetContent: View {
         didSet { onStepChange?(step) }
     }
 
+    @State private var isSaving = false
     @State private var connectionError: ConnectionError?
     @State private var showCreditsURL = false
     /// Bumped whenever the user backs out of an attempt; in-flight tasks
@@ -337,7 +338,7 @@ struct ProviderConnectSheetContent: View {
 
             AppButton(Localized.Common.Actions.done) {
                 finish()
-            }
+            }.disabled(isSaving)
             // AppSheet pads the content's bottom; extra padding only pushes
             // this button out of a short sheet.
         }
@@ -590,6 +591,7 @@ struct ProviderConnectSheetContent: View {
     // MARK: - Completion
 
     private func finish() {
+        guard !isSaving else { return }
         guard let token = pendingToken, let baseURL = pendingBaseURL else {
             step = .start
             return
@@ -616,30 +618,23 @@ struct ProviderConnectSheetContent: View {
                 ? createdModels
                 : known
 
-        if let credential = pendingInfercomCredential {
-            // Save before the provider becomes visible, same kill-window
-            // argument as the ChatGPT credential above.
-            Task {
-                await infercomCredentialStore.save(credential, providerID: provider.id)
+        isSaving = true
+        Task {
+            do {
+                if let credential = pendingInfercomCredential {
+                    try await infercomCredentialStore.save(credential, providerID: provider.id)
+                } else if let credential = pendingChatGPTCredential {
+                    try await chatGPTCredentialStore.save(credential, providerID: provider.id)
+                } else {
+                    try await ProviderKey.save(token, id: provider.id, sessions: sessions)
+                }
                 modelContext.insert(provider)
                 onComplete(provider)
+            } catch {
+                isSaving = false
+                connectionError = ConnectionError(from: error)
+                step = .failed
             }
-        } else if let credential = pendingChatGPTCredential {
-            // Save before the provider becomes visible: a kill between insert
-            // and save would leave a connection that looks signed in but is
-            // not. The credential store is fast; Done can afford the await.
-            Task {
-                await chatGPTCredentialStore.save(credential, providerID: provider.id)
-                modelContext.insert(provider)
-                onComplete(provider)
-            }
-        } else {
-            keychainService.save(
-                key: keychainService.providerKey(for: provider.id),
-                value: token
-            )
-            modelContext.insert(provider)
-            onComplete(provider)
         }
     }
 

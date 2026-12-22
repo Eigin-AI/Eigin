@@ -4083,6 +4083,40 @@
         }
       }
     },
+    "errors.credentials.refresh": {
+      "comment": "Suggestion when a provider token refresh fails temporarily",
+      "localizations": {
+        "da": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Kunne ikke forny adgangen til udbyderen. Prøv igen om lidt."
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Couldn’t renew access to the provider. Try again shortly."
+          }
+        }
+      }
+    },
+    "errors.credentials.storage": {
+      "comment": "Suggestion when protected storage cannot be accessed",
+      "localizations": {
+        "da": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Kan ikke få adgang til Nøglering. Lås enheden op, og prøv igen."
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Can’t access Keychain. Unlock your device and try again."
+          }
+        }
+      }
+    },
     "errors.connection.failed": {
       "comment": "Short error title for a generic connection failure",
       "localizations": {

@@ -4,7 +4,7 @@ mod parameters;
 mod pending;
 mod pkce;
 mod token;
-mod transport;
+pub(crate) mod transport;
 
 pub use authorization::*;
 pub use config::{OAuthConfig, OAuthError};

@@ -2,7 +2,7 @@
 import Foundation
 
 /// Holds title responses until a test explicitly finishes each request.
-actor SuspendedTitleService: ChatService {
+actor SuspendedTitleService: ScriptedRequestProviding {
     private(set) var requestCount = 0
     private(set) var requestedModel: String?
 

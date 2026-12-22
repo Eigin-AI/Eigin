@@ -4,7 +4,7 @@ import Foundation
 /// previews and testing. Extracted from \`ChatService\` (issue #228: every
 /// fake lives in one folder).
 /// Fake implementation that streams a canned response word-by-word for previews and testing.
-struct PreviewChatService: ChatService {
+struct PreviewChatService: ScriptedRequestProviding {
     var cannedResponse: String = "This is a sample response from the fake provider. It streams word by word to simulate a real completion."
 
     func chatCompletionStream(
@@ -51,7 +51,7 @@ struct PreviewChatService: ChatService {
 
 /// Streams a scripted response with a configurable thinking delay,
 /// simulating a real model response through the same pipeline.
-struct ScriptedChatService: ChatService {
+struct ScriptedChatService: ScriptedRequestProviding {
     let text: String
     let thinkingDelay: Duration
 

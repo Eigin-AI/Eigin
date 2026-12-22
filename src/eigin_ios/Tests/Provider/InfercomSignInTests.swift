@@ -1,10 +1,11 @@
 @testable import Eigin
+import EiginSDK
 import Foundation
 import Testing
 
 /// Verifies the Infercom sign-in pieces: the RFC 8693 exchange wire format,
-/// the refreshable credential store, and the credential resolver wiring.
-@Suite("InfercomSignIn")
+/// credential rotation and remote revocation.
+@Suite("InfercomSignIn", .serialized)
 struct InfercomSignInTests {
     private let keychain = FakeKeychainService()
     private let providerID = UUID()
@@ -116,17 +117,23 @@ struct InfercomSignInTests {
 
     // MARK: - Credential store
 
-    private func makeStore(
-        refresh: (@Sendable (UUID, String) async throws -> RefreshedCredentialTokens)?
-    ) -> DefaultInfercomCredentialStore {
-        DefaultInfercomCredentialStore(
-            keychain: keychain,
-            customRefresh: refresh
+    private func makeStore(status: Int = 200) -> DefaultInfercomCredentialStore {
+        let body = status == 200 ? #"{"access_token":"login","refresh_token":"rot-2"}"# : #"{"error":"invalid_grant"}"#
+        FakeURLProtocol.stubResponse(
+            for: InfercomSignInConstants.tokenEndpoint.absoluteString,
+            data: Data(body.utf8),
+            statusCode: status
         )
+        FakeURLProtocol.stubResponse(
+            for: InfercomSignInConstants.exchangeEndpoint.absoluteString,
+            data: Data(#"{"access_token":"new-api-token","expires_in":3600}"#.utf8),
+            statusCode: 200
+        )
+        return DefaultInfercomCredentialStore(sessions: testProviderSessions(keychain))
     }
 
-    private func saveCredential(_ store: DefaultInfercomCredentialStore) async {
-        await store.save(
+    private func saveCredential(_ store: DefaultInfercomCredentialStore) async throws {
+        try await store.save(
             InfercomCredential(
                 apiToken: "expired-token",
                 refreshToken: "rot-1",
@@ -136,12 +143,9 @@ struct InfercomSignInTests {
         )
     }
 
-    @Test func freshTokenSkipsRefresh() async {
-        let store = makeStore { _, _ in
-            Issue.record("Refresh should not run for a fresh token")
-            throw CredentialRefreshError.transient("should not refresh")
-        }
-        await store.save(
+    @Test func freshTokenSkipsRefresh() async throws {
+        let store = makeStore()
+        try await store.save(
             InfercomCredential(
                 apiToken: "fresh-token",
                 refreshToken: "rot-1",
@@ -156,20 +160,8 @@ struct InfercomSignInTests {
     }
 
     @Test func expiredTokenRefreshReExchangesAndRotates() async throws {
-        let store = makeStore { [providerID] id, refreshToken in
-            #expect(id == providerID)
-            #expect(refreshToken == "rot-1")
-            return RefreshedCredentialTokens(
-                // The refresh grant's token is the *login* access token; the
-                // real leg re-exchanges it. The custom closure stands in for
-                // both calls, so what lands is the API token.
-                accessToken: "new-api-token",
-                refreshToken: "rot-2",
-                expiresIn: 3600,
-                scope: nil
-            )
-        }
-        await saveCredential(store)
+        let store = makeStore()
+        try await saveCredential(store)
 
         let token = await store.validAccessToken(providerID: providerID)
 
@@ -186,11 +178,9 @@ struct InfercomSignInTests {
         #expect(try #require(expiry?.timeIntervalSinceNow) > 3000)
     }
 
-    @Test func terminalRefreshFailureClearsCredential() async {
-        let store = makeStore { _, _ in
-            throw CredentialRefreshError.terminal("invalid_grant")
-        }
-        await saveCredential(store)
+    @Test func terminalRefreshFailureClearsCredential() async throws {
+        let store = makeStore(status: 400)
+        try await saveCredential(store)
 
         let token = await store.validAccessToken(providerID: providerID)
 
@@ -203,11 +193,9 @@ struct InfercomSignInTests {
         ) == nil)
     }
 
-    @Test func transientRefreshFailureKeepsCredential() async {
-        let store = makeStore { _, _ in
-            throw CredentialRefreshError.transient("HTTP 500")
-        }
-        await saveCredential(store)
+    @Test func transientRefreshFailureKeepsCredential() async throws {
+        let store = makeStore(status: 500)
+        try await saveCredential(store)
 
         let token = await store.validAccessToken(providerID: providerID)
 
@@ -217,14 +205,49 @@ struct InfercomSignInTests {
         ) == "rot-1")
     }
 
-    @Test func revokeAndClearRevokesStoredRefreshTokenThenClears() async {
+    @Test func infercomDisconnectCannotRevokeAChatGPTGrant() async throws {
+        let url = InfercomSignInConstants.revocationEndpoint.absoluteString
+        let fake = FakeURLProtocol.fakeSession()
+        FakeURLProtocol.stubResponse(for: url, data: Data(), statusCode: 200)
+        let before = FakeURLProtocol.lastRequestBody(for: url)
+        let sessions = testProviderSessions(keychain, session: fake)
+        let chatGPT = DefaultChatGPTCredentialStore(
+            keychain: keychain,
+            serviceKey: "test",
+            sessions: sessions
+        )
+        try await chatGPT.save(
+            .init(
+                clientID: "client",
+                accessToken: "signed-in",
+                refreshToken: "must-not-leak",
+                idToken: "identity",
+                expiry: .now.addingTimeInterval(3600),
+                scopes: []
+            ),
+            providerID: providerID
+        )
+        let store = DefaultInfercomCredentialStore(sessions: sessions, urlSession: fake)
+        await #expect(throws: EiginSDK.Host.StorageFailure.self) {
+            _ = try await store.revokeAndClear(providerID: providerID)
+        }
+        #expect(FakeURLProtocol.lastRequestBody(for: url) == before)
+        #expect(await chatGPT.validAccessToken(providerID: providerID) == "signed-in")
+    }
+
+    @Test func disconnectClearsLocallyAndSchedulesRevocation() async throws {
         let revokeURL = InfercomSignInConstants.revocationEndpoint.absoluteString
         let session = FakeURLProtocol.fakeSession()
         FakeURLProtocol.stubResponse(for: revokeURL, data: Data(), statusCode: 200)
-        let store = DefaultInfercomCredentialStore(keychain: keychain, urlSession: session)
-        await saveCredential(store)
+        let store = DefaultInfercomCredentialStore(
+            sessions: testProviderSessions(keychain, session: session),
+            urlSession: session
+        )
+        try await saveCredential(store)
 
-        await store.revokeAndClear(providerID: providerID)
+        let remote = try await store.revokeAndClear(providerID: providerID)
+        #expect(await store.validAccessToken(providerID: providerID) == nil)
+        await remote?.value
 
         let body = FakeURLProtocol.lastRequestBody(for: revokeURL)
         let form = body.map { String(decoding: $0, as: UTF8.self) }
@@ -235,39 +258,16 @@ struct InfercomSignInTests {
         ) == nil)
     }
 
-    @Test func clearRemovesEverySuffix() async {
-        let store = makeStore(refresh: nil)
-        await saveCredential(store)
+    @Test func clearRemovesEverySuffix() async throws {
+        let store = makeStore()
+        try await saveCredential(store)
 
-        await store.clear(providerID: providerID)
+        try await store.clear(providerID: providerID)
 
         for suffix in ["access_token", "refresh_token", "token_expiry"] {
             #expect(keychain
                 .read(key: keychain.providerKey(for: providerID, suffix: suffix)) == nil)
         }
-    }
-
-    // MARK: - Resolver wiring
-
-    @Test func resolverMapsSentinelToInfercomStoreAndRealURLToNothing() {
-        let chatGPT = StubChatGPTCredentialStore()
-        let infercom = StubInfercomCredentialStore()
-        let resolver = DefaultProviderCredentialResolver(chatGPT: chatGPT, infercom: infercom)
-
-        #expect(
-            resolver.store(
-                for: ProviderPreset.infercomSignInBaseURL,
-                providerID: providerID
-            ) != nil
-        )
-        #expect(resolver
-            .store(for: InfercomSignInConstants.apiBaseURL, providerID: providerID) == nil)
-        #expect(
-            resolver.store(
-                for: "https://api.eurouter.ai/api/v1",
-                providerID: providerID
-            ) == nil
-        )
     }
 
     // MARK: - Error mapping

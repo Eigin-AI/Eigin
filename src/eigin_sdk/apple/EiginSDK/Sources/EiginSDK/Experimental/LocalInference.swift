@@ -26,6 +26,12 @@ public extension EiginSDK.Experimental.Inference {
             provider = LocalInferenceProvider(executor: LocalExecutor(prepare: prepare))
         }
 
+        /// Supplies a request-scoped native adapter to the SDK session driver.
+        public func prepared(input: Input, executeTool: ExecuteTool? = nil) -> Prepared {
+            let tools = executeTool.map { LocalTools(executor: LocalToolsExecutor(execute: $0)) }
+            return .local(provider: provider, tools: tools, input: input)
+        }
+
         /// Opens the runtime with a fresh request-scoped inline tool handler.
         public func stream(_ input: Input, executeTool: ExecuteTool? = nil) async throws -> Stream {
             let tools = executeTool.map { LocalTools(executor: LocalToolsExecutor(execute: $0)) }

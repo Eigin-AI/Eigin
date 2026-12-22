@@ -89,14 +89,10 @@ struct LocalClient: LLMClient {
         return InferenceSDKStream.session(stream, mapError: LocalInferenceSDKConversion.failure)
     }
 
-    private func start(
-        messages: [ChatMessage],
-        model: String,
-        tools: [ToolDefinition]?,
-        inlineToolRunner: InlineToolRunner?
-    ) async throws -> EiginSDK.Experimental.Inference.Stream {
-        guard model == "gemma-4-e2b" else { throw LocalClientError.unsupportedModel }
-        let execute: EiginSDK.Experimental.Inference.Local.ExecuteTool? = inlineToolRunner
+    static func toolExecutor(_ inlineToolRunner: InlineToolRunner?) -> EiginSDK.Experimental
+        .Inference.Local.ExecuteTool?
+    {
+        inlineToolRunner
             .map { runner in
                 { @Sendable call in
                     let result = await runner.run(LocalInferenceSDKConversion.call(call))
@@ -107,6 +103,16 @@ struct LocalClient: LLMClient {
                     )
                 }
             }
+    }
+
+    private func start(
+        messages: [ChatMessage],
+        model: String,
+        tools: [ToolDefinition]?,
+        inlineToolRunner: InlineToolRunner?
+    ) async throws -> EiginSDK.Experimental.Inference.Stream {
+        guard model == "gemma-4-e2b" else { throw LocalClientError.unsupportedModel }
+        let execute = Self.toolExecutor(inlineToolRunner)
         do {
             let input = try LocalInferenceSDKConversion.input(
                 messages: messages,

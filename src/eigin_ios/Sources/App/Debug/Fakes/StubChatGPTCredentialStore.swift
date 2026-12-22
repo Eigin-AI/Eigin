@@ -35,29 +35,6 @@ final class StubChatGPTCredentialStore: ChatGPTCredentialStoring, @unchecked Sen
     }
 }
 
-/// In-memory `ProviderCredentialResolving` for tests: resolves every ChatGPT
-/// or Infercom sign-in provider to the given store, everything else to `nil`.
-final class StubProviderCredentialResolver: ProviderCredentialResolving, @unchecked Sendable {
-    private let chatGPT: any ProviderCredentialStoring
-    private let infercom: any ProviderCredentialStoring
-
-    init(
-        chatGPT: any ProviderCredentialStoring,
-        infercom: any ProviderCredentialStoring = StubInfercomCredentialStore()
-    ) {
-        self.chatGPT = chatGPT
-        self.infercom = infercom
-    }
-
-    func store(for baseURL: String, providerID _: UUID) -> (any ProviderCredentialStoring)? {
-        if ProviderPreset.isChatGPTSubscription(baseURL) { return chatGPT }
-        if ProviderPreset.isInfercomSignIn(baseURL) { return infercom }
-        return nil
-    }
-}
-
-/// In-memory `InfercomCredentialStoring` for tests: returns a canned access
-/// token and records the credentials saved through it.
 final class StubInfercomCredentialStore: InfercomCredentialStoring, @unchecked Sendable {
     private let lock = NSLock()
     var stubbedToken: String? = "stub-infercom-token"
@@ -80,9 +57,10 @@ final class StubInfercomCredentialStore: InfercomCredentialStoring, @unchecked S
         }
     }
 
-    func revokeAndClear(providerID: UUID) async {
+    func revokeAndClear(providerID: UUID) async -> Task<Void, Never>? {
         await clear(providerID: providerID)
         lock.withLock { revoked.insert(providerID) }
+        return nil
     }
 
     func savedCredential(providerID: UUID) -> InfercomCredential? {

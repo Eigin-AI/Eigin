@@ -12,9 +12,10 @@ struct EiginApp: App {
 
     init() {
         Self.prepareForLaunch()
+        let sessions = Container.shared.providerSessions()
         Task {
             do {
-                try await EiginSDK.initialize()
+                _ = try await sessions.value
                 AppLogger.info("Eigin SDK initialized", category: .sdk)
             } catch {
                 AppLogger.error(

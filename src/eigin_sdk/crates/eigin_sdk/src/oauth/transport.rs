@@ -9,7 +9,7 @@ fn failure(reason: impl ToString) -> OAuthError {
 }
 
 /// Send an OAuth form and return the bounded response body on success.
-pub(super) async fn post(
+pub(crate) async fn post(
     url: &str,
     params: HashMap<String, String>,
     op: &HttpOperation,

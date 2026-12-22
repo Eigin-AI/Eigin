@@ -54,16 +54,29 @@ impl EiginRelayProvider {
         wallet_source: Box<dyn EiginRelayWalletSource>,
         transport: Box<dyn HttpTransport>,
     ) -> Result<Arc<Self>, InferenceError> {
+        Self::with_shared_transport(config, wallet_source, transport.into())
+    }
+}
+
+impl EiginRelayProvider {
+    pub(crate) fn with_shared_transport(
+        config: EiginRelayProviderConfig,
+        wallet_source: Box<dyn EiginRelayWalletSource>,
+        transport: Arc<dyn HttpTransport>,
+    ) -> Result<Arc<Self>, InferenceError> {
         if config.base_url.is_empty() || config.relay_key.is_empty() {
             return Err(InferenceError::EiginRelayNotConfigured);
         }
         Ok(Arc::new(Self {
             config,
             wallets: wallet_source.into(),
-            transport: transport.into(),
+            transport,
         }))
     }
+}
 
+#[uniffi::export]
+impl EiginRelayProvider {
     /// Discovers relay models without selecting or sending a wallet credential.
     pub fn discovery(&self) -> Arc<ModelDiscoveryOperation> {
         OpenAiCompatibleProvider::with_shared_transport(
@@ -89,12 +102,16 @@ impl EiginRelayProvider {
 }
 
 impl EiginRelayProvider {
+    pub(crate) fn openai_compatible_base_url(&self) -> String {
+        format!(
+            "{}/{API_VERSION}",
+            self.config.base_url.trim_end_matches('/')
+        )
+    }
+
     fn compatible_config(&self) -> InferenceProviderConfig {
         InferenceProviderConfig {
-            base_url: format!(
-                "{}/{API_VERSION}",
-                self.config.base_url.trim_end_matches('/')
-            ),
+            base_url: self.openai_compatible_base_url(),
             api_token: String::new(),
             extra_headers: [(RELAY_KEY_HEADER.into(), self.config.relay_key.clone())].into(),
         }

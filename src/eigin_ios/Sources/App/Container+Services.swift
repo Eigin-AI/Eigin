@@ -1,8 +1,30 @@
+import EiginSDK
 import Factory
 import Foundation
 import SwiftData
 
+final class ProviderClock: EiginSDK.Host.Clock {
+    func wallTime() -> Double {
+        Date().timeIntervalSince1970
+    }
+}
+
+typealias ProviderSessions = Task<EiginSDK.Host.Services, Error>
+
 extension Container {
+    /// Early requests and credential mutations await the same startup result.
+    var providerSessions: Factory<ProviderSessions> {
+        self {
+            let service = AppKeys.keychainServiceName
+            let host = EiginSDK.Host(
+                service: service,
+                secrets: KeychainSecrets(keychain: .init(serviceKey: service)),
+                clock: ProviderClock()
+            )
+            return Task { try await EiginSDK.initialize(host: host) }
+        }.singleton
+    }
+
     /// Serial, on-device PDF and text extraction shared by attachment tools.
     var documentReader: Factory<any DocumentReading> {
         self { DocumentReader() }.singleton
@@ -142,8 +164,7 @@ extension Container {
     var chatService: Factory<any ChatService> {
         self {
             DefaultChatService(
-                keychainService: self.keychainService(),
-                providerCredentialResolver: self.providerCredentialResolver(),
+                sessions: self.providerSessions(),
                 consentStore: self.aiConsentStore()
             )
         }.singleton
@@ -154,7 +175,7 @@ extension Container {
         self {
             DefaultChatGPTCredentialStore(
                 keychain: self.keychainService(),
-                serviceKey: AppKeys.keychainServiceName
+                serviceKey: AppKeys.keychainServiceName, sessions: self.providerSessions()
             )
         }.singleton
     }
@@ -162,17 +183,7 @@ extension Container {
     /// Keychain-backed storage and refresh for Infercom sign-in credentials.
     var infercomCredentialStore: Factory<any InfercomCredentialStoring> {
         self {
-            DefaultInfercomCredentialStore(keychain: self.keychainService())
-        }.singleton
-    }
-
-    /// Resolves the refreshable credential store a provider needs, by provider.
-    var providerCredentialResolver: Factory<any ProviderCredentialResolving> {
-        self {
-            DefaultProviderCredentialResolver(
-                chatGPT: self.chatGPTCredentialStore(),
-                infercom: self.infercomCredentialStore()
-            )
+            DefaultInfercomCredentialStore(sessions: self.providerSessions())
         }.singleton
     }
 
@@ -219,7 +230,7 @@ extension Container {
     @MainActor
     var providerModelRefresher: Factory<any ProviderModelRefresher> {
         self { @MainActor in
-            DefaultProviderModelRefresher(keychainService: self.keychainService())
+            DefaultProviderModelRefresher(sessions: self.providerSessions())
         }.singleton
     }
 

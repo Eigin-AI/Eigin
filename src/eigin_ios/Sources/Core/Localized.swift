@@ -1181,6 +1181,18 @@ enum Localized {
             }
         }
 
+        enum Credentials {
+            /// Suggestion when a provider token refresh fails temporarily
+            static var refresh: String {
+                Localized.get("errors.credentials.refresh")
+            }
+
+            /// Suggestion when protected storage cannot be accessed
+            static var storage: String {
+                Localized.get("errors.credentials.storage")
+            }
+        }
+
         enum Imap {
             /// Error shown when IMAP login fails during account verification. The argument is the
             /// server's reason.

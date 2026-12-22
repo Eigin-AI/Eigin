@@ -11,7 +11,6 @@ final class RequestHostAdapter: RequestHost, @unchecked Sendable {
     private let services: Inference.RequestServices
     private let lock = NSLock()
     private var operations: [UInt64: RequestWork] = [:]
-    private var candidates: [UInt64: RequestSessionSlot] = [:]
 
     init(services: EiginSDK.Experimental.Inference.RequestServices) {
         self.services = services
@@ -31,44 +30,23 @@ final class RequestHostAdapter: RequestHost, @unchecked Sendable {
             do {
                 try await services.validate(model)
                 try Task.checkCancellation()
-                _ = completion.succeed()
-            } catch { completion.fail(error: requestHostError(error)) }
-        }
-    }
-
-    func startCandidate(operationId: UInt64, candidateId: UInt64, model: String, effort: CatalogReasoningEffort?, completion: RequestUnitCallback) {
-        let slot = RequestSessionSlot()
-        let previous = lock.withLock { candidates.updateValue(slot, forKey: candidateId) }
-        previous?.cancel()
-        run(operationId) { [services] in
-            do {
-                let session = try await services.open(model, effort)
-                if Task.isCancelled {
-                    session.cancel()
-                    throw CancellationError()
-                }
-                guard slot.install(session) else { throw CancellationError() }
-                if !completion.succeed() { slot.cancel() }
-            } catch {
-                slot.cancel()
-                completion.fail(error: requestHostError(error))
-            }
-        }
-    }
-
-    func read(operationId: UInt64, candidateId: UInt64, completion: RequestEventCallback) {
-        guard let slot = lock.withLock({ candidates[candidateId] }) else {
-            completion.fail(error: .Inference(.Cancelled))
-            return
-        }
-        run(operationId) {
-            do {
-                let event = try await slot.next()
+                let provider = try await services.prepare()
                 try Task.checkCancellation()
-                _ = completion.succeed(event: event)
+                _ = completion.prepared(provider: provider)
             } catch { completion.fail(error: requestHostError(error)) }
         }
     }
+
+    /// Only browser hosts open streams outside the SDK.
+    func startCandidate(operationId _: UInt64, candidateId _: UInt64, model _: String, effort _: CatalogReasoningEffort?, completion: RequestUnitCallback) {
+        completion.fail(error: .Inference(.Cancelled))
+    }
+
+    func read(operationId _: UInt64, candidateId _: UInt64, completion: RequestEventCallback) {
+        completion.fail(error: .Inference(.Cancelled))
+    }
+
+    func cancelCandidate(candidateId _: UInt64) {}
 
     func refreshCatalog(operationId: UInt64, providerId: String, completion: RequestInventoryCallback) {
         run(operationId) { [services] in
@@ -86,10 +64,6 @@ final class RequestHostAdapter: RequestHost, @unchecked Sendable {
 
     func cancelOperation(operationId: UInt64) {
         lock.withLock { operations.removeValue(forKey: operationId) }?.cancel()
-    }
-
-    func cancelCandidate(candidateId: UInt64) {
-        lock.withLock { candidates.removeValue(forKey: candidateId) }?.cancel()
     }
 
     func wallTime() -> Double {

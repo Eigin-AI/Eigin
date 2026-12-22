@@ -13,10 +13,7 @@ struct AIConsentTests {
 
     private func send(to baseURL: String, store: some AIConsentStore) async throws {
         let service = DefaultChatService(
-            keychainService: FakeKeychainService(),
-            providerCredentialResolver: StubProviderCredentialResolver(
-                chatGPT: StubChatGPTCredentialStore()
-            ),
+            sessions: testProviderSessions(FakeKeychainService()),
             consentStore: store
         )
         _ = try await service.chatCompletionStream(

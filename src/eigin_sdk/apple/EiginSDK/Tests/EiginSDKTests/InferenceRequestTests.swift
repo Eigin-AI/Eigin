@@ -12,7 +12,7 @@ struct InferenceRequestTests {
     func streamsThroughRequestAndReportsAcceptedOutput(local: Bool) async throws {
         let closed = Mutex(false)
         let events = RequestEvents([.contentDelta(text: "answer"), .finished(reason: .stop)])
-        let request = try await start(local: local, services: .init(validate: { _ in }, open: { model, effort in
+        let request = try await start(local: local, services: .scripted(validate: { _ in }, open: { model, effort in
             #expect(model == "model")
             #expect(effort == nil)
             return .init(next: { await events.next() }, cancel: { closed.withLock { $0 = true } })
@@ -31,7 +31,7 @@ struct InferenceRequestTests {
 
     @Test func reportingRemainsObservableAfterCancellation() async throws {
         let outcomes = Mutex<[Routing.Result]>([])
-        let request = try await start(local: false, services: .init(
+        let request = try await start(local: false, services: .scripted(
             validate: { _ in }, open: { _, _ in .init(next: { nil }, cancel: {}) },
             reported: { report, result in
                 #expect(report?.model == "model")
@@ -44,16 +44,16 @@ struct InferenceRequestTests {
     }
 
     @Test func classifiedErrorsSurviveOpenAndRead() async throws {
-        let failure = Inference.RequestFailure.Classified(error: .Http(status: 503, body: "upstream"), failure: .notTheModelsFault)
+        let failure = Inference.Failure.Http(status: 503, body: "upstream")
         for opening in [true, false] {
             do {
-                let request = try await start(local: opening, services: .init(validate: { _ in }, open: { _, _ in
+                let request = try await start(local: opening, services: .scripted(validate: { _ in }, open: { _, _ in
                     if opening { throw failure }
                     return .init(next: { throw failure }, cancel: {})
                 }))
                 _ = try await request.next()
                 Issue.record("Expected classified failure")
-            } catch let error as Inference.RequestFailure { #expect(error == failure) }
+            } catch let error as Inference.RequestFailure { #expect(error == .Classified(error: failure, failure: .providerOverloaded)) }
         }
     }
 
@@ -68,7 +68,7 @@ struct InferenceRequestTests {
             try await Task.sleep(for: .seconds(60))
         }
         let task = Task {
-            let request = try await start(local: true, services: .init(validate: { _ in
+            let request = try await start(local: true, services: .scripted(validate: { _ in
                 if phase == "validate" { try await suspend() }
             }, open: { _, _ in
                 if phase == "open" { try await suspend() }
@@ -87,7 +87,7 @@ struct InferenceRequestTests {
         let gate = RequestGate()
         let closed = Mutex(false)
         let task = Task {
-            try await start(local: true, services: .init(validate: { _ in }, open: { _, _ in
+            try await start(local: true, services: .scripted(validate: { _ in }, open: { _, _ in
                 await gate.wait()
                 return .init(next: { nil }, cancel: { closed.withLock { $0 = true } })
             }))
@@ -102,7 +102,7 @@ struct InferenceRequestTests {
     @Test func overlappingReadsDoNotCancelThePendingRead() async throws {
         let gate = RequestGate()
         let closed = Mutex(false)
-        let request = try await start(local: true, services: .init(validate: { _ in }, open: { _, _ in
+        let request = try await start(local: true, services: .scripted(validate: { _ in }, open: { _, _ in
             .init(next: { await gate.wait(); return .contentDelta(text: "answer") }, cancel: { closed.withLock { $0 = true } })
         }))
         let pending = Task { try await request.next() }
@@ -120,7 +120,7 @@ struct InferenceRequestTests {
         let firstClosed = Mutex(false)
         let secondClosed = Mutex(false)
         func services(_ cancel: @escaping @Sendable () -> Void) -> Inference.RequestServices {
-            .init(validate: { _ in }, open: { _, _ in
+            .scripted(validate: { _ in }, open: { _, _ in
                 .init(next: { .contentDelta(text: "answer") }, cancel: cancel)
             })
         }

@@ -1,12 +1,42 @@
 # Inference
 
-The SDK supports OpenAI-compatible endpoints, OpenAI Responses, native Anthropic Messages, Eigin Relay, and host-provided local models. Your app stores conversations. A provider stream handles one request. Use [ChatTurn](turn-progression.md) for SDK authorization, dispatch and follow-up requests. Choose a model directly or use [SDK model routing](model-routing.md).
+Use [ChatTurn](turn-progression.md) for tool rounds and [model routing](model-routing.md) for model selection. For a single request, open a provider session and read events until the stream ends.
 
-## Use a provider
+## Managed sessions on Rust and Apple
 
-1. Create a provider with an endpoint and credentials.
-2. Discover models, then start a stream with messages and optional tools.
-3. Consume events until completion. Cancel when the user stops.
+Share **one handle per protected store** across requests, sign-in and disconnect. The host supplies HTTP, secure storage and Unix time. Return `nil` for missing secrets and throw on storage failures.
+
+```swift
+typealias Inference = EiginSDK.Experimental.Inference
+let services = try await EiginSDK.initialize(host: .init(
+    service: service, secrets: secrets, clock: clock, session: session
+))
+let provider = Inference.Prepared.cloud(
+    services: services, providerId: id, endpoint: .infercom, input: input
+)
+let request = Inference.RequestServices(prepare: { provider }, validate: authorize)
+```
+
+Validate consent before dispatch. The SDK opens each candidate and shares pending refreshes. Use `Prepared.relay` for a wallet source or `Local.prepared(input:)` for native execution.
+
+In Rust, create `host::ProviderSessionServices::new(service, transport, secrets, clock)`. For a signed-in Infercom account:
+
+```rust,ignore
+use eigin_sdk::inference::{CloudEndpoint, PreparedProvider};
+
+let provider = PreparedProvider::cloud(services.clone(), id, CloudEndpoint::Infercom, input);
+let session = provider.start_session(model, None).await?;
+while let Some(event) = session.next().await? {
+    consume(event);
+}
+```
+
+- Connect with `save_api_key` or `save_login`. Include client ID and ID token for ChatGPT only.
+- Replace or `disconnect` to cancel work for the old login. `disconnect_infercom` also returns the grant for remote revocation.
+- Reconnect on `CredentialsUnavailable`, restore storage access on `SecureStorageUnavailable`, and retry later on `CredentialRefreshUnavailable`.
+- Cancel `ProviderSessionOperation` during opening, then the session during streaming.
+
+## Use a provider with explicit credentials
 
 | Platform | OpenAI-compatible | OpenAI Responses | Anthropic | Eigin Relay |
 |---|---|---|---|---|
@@ -14,86 +44,35 @@ The SDK supports OpenAI-compatible endpoints, OpenAI Responses, native Anthropic
 | Browser | `OpenAICompatible` | `OpenAIResponses` | `Anthropic` | `EiginRelay` |
 | Rust | `OpenAiCompatibleProvider` | `OpenAiResponsesProvider` | `AnthropicProvider` | `EiginRelayProvider` |
 
-The browser package and these inference APIs are experimental. Apple uses your URLSession, browsers use Fetch, and native callers can use SDK-managed HTTP.
+These APIs are experimental. Supply an endpoint, credentials and input. Read events in order and cancel when the user stops.
 
-For Eigin Relay, supply the relay root URL, application key and an `EiginRelayWalletSource`:
+For relay, supply the root URL, application key and wallet source. The SDK calls `next_token(excluded)` and `mark_exhausted(token)` to switch wallets. The host persists balances and purchases.
 
-- `next_token(excluded)` supplies a spendable credit token.
-- `mark_exhausted(token)` records an exhausted wallet.
-
-The SDK handles switching wallets. Your app owns storage, purchases and balance refresh. Model discovery needs only the application key.
-
-Browser endpoints must allow CORS. Deployed relay browser access remains unverified; only expose credentials intended for browser use.[^anthropic-browser]
-
-[^anthropic-browser]: Direct Anthropic browser requests require `anthropic-dangerous-direct-browser-access: true` in `extraHeaders`. This exposes the supplied key to page code; keep application secrets on a backend. Authenticated browser streaming remains unverified.
+Browser endpoints require CORS. Anthropic also requires `anthropic-dangerous-direct-browser-access: true` in `extraHeaders`. Keep application secrets on a backend. Authenticated Anthropic and deployed relay browser streaming remain unverified.
 
 ## Host-provided local models
 
-The host owns model files, readiness, loading, hardware acceleration, and native sessions. The SDK invokes that capability and delivers the same input/event values and Apple `Stream` interface used by cloud inference.
-
-On Apple, supply a preparation closure to `EiginSDK.Experimental.Inference.Local`:
+The host loads models, checks [availability](model-routing.md#offline-fallback) and stops generation on cancellation. Implement `LocalInferenceExecutor` in Rust or wrap a native runtime on Apple:
 
 ```swift
-let provider = EiginSDK.Experimental.Inference.Local { input, tools in
-    let session = try await runtime.prepare(input) // Your host runtime adapter.
-    return .init(
-        next: { try await session.nextEvent() },
-        cancel: { session.cancelGeneration() }
-    )
+let local = Inference.Local { input, tools in
+    let session = try await runtime.prepare(input, tools: tools)
+    return .init(next: { try await session.nextEvent() }, cancel: { session.cancelGeneration() })
 }
-let stream = try await provider.stream(input)
-defer { stream.cancel() }
-while let event = try await stream.next() {
-    // Deliver text, tool calls, metadata, or a finished event to your consumer.
-}
+let provider = local.prepared(input: input)
 ```
 
-The example's `runtime` converts the SDK input and produces normalized events. Requirements for that adapter:
-
-- Deliver ordered events, including `finished`, then return `nil` at end-of-stream. Throw typed `LocalUnavailable` or `LocalRuntime` failures when execution fails.
-- Make cancellation stop native generation and pending host work. Swift task cancellation and stream disposal forward to the SDK operation.
-- Serialize access when the native runtime supports only one generation at a time.
-- For runtimes with internal tool rounds, pass `executeTool` to `provider.stream`. The preparation closure receives a request-scoped `tools` handle; call `tools.execute(call:)` from the runtime's tool bridge. For a standalone stream, your closure owns authorization, execution and exchange recording. Inside `ChatTurn`, forward calls to the `inline` handle from `prepare(_:inline:)`. The native runtime still controls its internal rounds.
-
-Rust consumers construct `LocalInferenceProvider` with a `LocalInferenceExecutor`, then create a stream, await `open`, consume `next`, and call `cancel`. Executor callbacks start preparation, deliver one event per read, and close a request by ID. Each stream permits one pending operation; use a fresh `LocalToolSession` per request when supplying inline tools.
-
-Use [offline routing](model-routing.md#offline-fallback) to select the capability. Availability can change after selection, so preparation must recheck resources.
+Emit `finished` before returning `nil`. For inline tools, pass `executeTool` when preparing the provider. Forward calls to the current `ChatTurn` inline handle.
 
 ## Performance observations
 
-The structured SDK cloud providers emit a typed `Performance` event before `Finished`, including relay, OpenAI-compatible, Responses, and Anthropic streams.
-
-- `time_to_first_token_ms`: HTTP dispatch to first nonempty text or tool output, excluding thinking traces.
-- `tokens_per_second`: non-reasoning output tokens divided by first-to-last useful-output time.
-
-Both values are optional. Throughput requires provider-reported reasoning/thinking counts, at least four useful tokens, and a measurable interval. Missing accounting stays absent. Swift exposes TTFT as a native `Duration` through `Performance.timeToFirstToken`.
-
-Measurements are operational events, separate from conversation metadata. The app and relay use these definitions on their respective network paths.
+Cloud streams can emit `Performance` before `Finished`. `time_to_first_token_ms` measures dispatch to first text or tool output, excluding thinking. `tokens_per_second` excludes reasoning and requires provider counts, four useful tokens and a measurable interval.
 
 ## Try it
-
-Use the experimental CLI with credentials from explicitly named environment variables:
 
 ```sh
 just run cli experimental inference chat --base-url https://api.openai.com/v1 \
   --api-key-env OPENAI_API_KEY --model YOUR_MODEL --prompt 'Hello'
-
-just run cli experimental inference chat --provider openai-responses \
-  --base-url https://api.openai.com/v1 --api-key-env CHATGPT_ACCESS_TOKEN \
-  --model YOUR_MODEL --prompt 'Hello'
-
-just run cli experimental inference chat --provider anthropic \
-  --base-url https://api.anthropic.com/v1 --api-key-env ANTHROPIC_API_KEY \
-  --model YOUR_MODEL --prompt 'Hello'
-
-just run cli experimental inference chat --provider eigin-relay \
-  --base-url https://YOUR_RELAY --relay-key-env EIGIN_RELAY_KEY \
-  --credit-token-env EIGIN_WALLET --model YOUR_MODEL --prompt 'Hello'
 ```
 
-- Use `models` instead of `chat` to list models; omit `--model` and `--prompt`.
-- Repeat `--credit-token-env` to supply wallets in spending order. CLI wallets are held in memory.
-- Use `--no-auth` for an unauthenticated OpenAI-compatible endpoint.
-- Press Ctrl-C to cancel.
-
-See [provider selection](../providers.md) for model catalogs and routing.
+Use `models` without `--model` or `--prompt` to list models. See [provider selection](../providers.md).

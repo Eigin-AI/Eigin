@@ -7,6 +7,16 @@ final class RequestHostErrors: @unchecked Sendable {
     private let lock = NSLock()
     private var errors: [String: any Error] = [:]
 
+    private var providerError: @Sendable (SDK.Failure) -> any Error = {
+        InferenceSDKConversion.error($0)
+    }
+
+    func mapProviderErrors(
+        _ convert: @escaping @Sendable (EiginSDK.Experimental.Inference.Failure) -> any Error
+    ) {
+        lock.withLock { providerError = convert }
+    }
+
     func encode(_ error: any Error) -> EiginSDK.Experimental.Inference.RequestFailure {
         if error is CancellationError { return .Inference(.Cancelled) }
         let id = UUID().uuidString
@@ -23,7 +33,8 @@ final class RequestHostErrors: @unchecked Sendable {
         case .Host(let id, _, _):
             return lock.withLock { errors[id] } ?? failure
         case .Inference(let underlying), .Classified(let underlying, _):
-            return InferenceSDKConversion.error(underlying)
+            let convert = lock.withLock { providerError }
+            return convert(underlying)
         default: return Self.executionError(failure)
         }
     }

@@ -14,7 +14,7 @@ struct RequestRoutingTests {
         let events = Mutex<[Inference.Event]>([.contentDelta(text: "replacement answer"), .finished(reason: .stop)])
         let request = try await Inference.Request.start(
             router: Routing.Router.withCatalog(), providerID: "provider", model: input.currentModel,
-            local: false, routing: input, services: .init(validate: { model in
+            local: false, routing: input, services: .scripted(validate: { model in
                 calls.withLock { $0.append("validate:\(model)") }
             }, open: { model, _ in
                 calls.withLock { $0.append("open:\(model)") }
@@ -51,7 +51,7 @@ struct RequestRoutingTests {
         let task = Task {
             let request = try await Inference.Request.start(
                 router: Routing.Router.withCatalog(), providerID: "provider", model: input.currentModel,
-                local: false, routing: input, services: .init(validate: { _ in }, open: { model, _ in
+                local: false, routing: input, services: .scripted(validate: { _ in }, open: { model, _ in
                     opened.withLock { $0.append(model) }
                     throw missingModel()
                 }, refreshCatalog: { _ in
@@ -77,8 +77,8 @@ struct RequestRoutingTests {
     }
 }
 
-private func missingModel() -> Inference.RequestFailure {
-    .Classified(error: .Http(status: 404, body: "model_not_found"), failure: .modelNotFound)
+private func missingModel() -> Inference.Failure {
+    .Http(status: 404, body: "model_not_found")
 }
 
 private func routing() -> Routing.Request {
