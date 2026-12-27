@@ -1,0 +1,135 @@
+mod local;
+mod private;
+use anyhow::Result;
+use chrono::{DateTime, SecondsFormat, Utc};
+use clap::{Parser, Subcommand};
+use eigin_weaver::{Attempts, Blocker, Delivery, Duty, State, Status, Wait};
+use local::Repository;
+
+#[derive(Parser)]
+#[command(about = "Record and inspect local Weaver duties")]
+struct Cli {
+    #[command(subcommand)]
+    command: Action,
+}
+
+#[derive(Subcommand)]
+enum Action {
+    /// Select a track and add a waiting or held duty.
+    Record(Record),
+    /// Inspect local duties without changing them.
+    Status,
+}
+
+#[derive(clap::Args)]
+struct Record {
+    #[arg(long)]
+    track: String,
+    #[arg(long)]
+    id: String,
+    #[arg(long)]
+    owner: String,
+    #[arg(long)]
+    next: String,
+    #[arg(long)]
+    event: String,
+    /// Absolute fallback time in RFC 3339 format.
+    #[arg(long, value_parser = eigin_weaver::parse_deadline)]
+    deadline: DateTime<Utc>,
+    /// Remaining follow-ups. Omit for an unknown budget.
+    #[arg(long)]
+    attempts: Option<u32>,
+    /// Reason for a human hold.
+    #[arg(long)]
+    hold: Option<String>,
+    /// Prior delivery cannot be confirmed.
+    #[arg(long)]
+    unknown_delivery: bool,
+}
+
+impl Record {
+    fn save(self, repo: &Repository) -> Result<()> {
+        let wait = Wait {
+            event: self.event,
+            deadline: self.deadline,
+        };
+        let duty = Duty {
+            id: self.id,
+            owner: self.owner,
+            next: self.next,
+            state: match self.hold {
+                Some(reason) => State::Held { reason, wait },
+                None => State::Waiting(wait),
+            },
+            attempts: self.attempts.map_or(Attempts::Unknown, Attempts::Remaining),
+            delivery: if self.unknown_delivery {
+                Delivery::Unknown
+            } else {
+                Delivery::NoAttempt
+            },
+        };
+        repo.record(self.track, duty)
+    }
+}
+
+fn show(duty: &Duty, now: DateTime<Utc>) {
+    let status = match duty.status(now) {
+        Status::Overdue => "overdue",
+        Status::Waiting => "waiting",
+        Status::Held => "held",
+        Status::Active => "active",
+        Status::Complete => "complete",
+    };
+    println!(
+        "\nDuty: {}\nOwner: {}\nNext: {}\nState: {status}",
+        duty.id, duty.owner, duty.next
+    );
+    if let State::Held { reason, .. } = &duty.state {
+        println!("Hold: {reason}");
+    }
+    if let State::Waiting(wait) | State::Held { wait, .. } = &duty.state {
+        println!(
+            "Event: {}\nDeadline: {}",
+            wait.event,
+            wait.deadline.to_rfc3339_opts(SecondsFormat::AutoSi, true)
+        );
+    }
+    match duty.attempts {
+        Attempts::Remaining(n) => println!("Attempts: {n}"),
+        Attempts::Unknown => println!("Attempts: unknown"),
+    }
+    for blocker in duty.blockers() {
+        let reason = match blocker {
+            Blocker::UnknownBudget => "unknown budget",
+            Blocker::UnknownDelivery => "unknown delivery",
+            Blocker::Exhausted => "budget exhausted",
+        };
+        println!("Blocked: {reason}");
+    }
+}
+
+fn status(repo: &Repository) -> Result<()> {
+    println!("Repository: {}", repo.common.display());
+    let Some(snapshot) = repo.load()? else {
+        println!("No known selection");
+        return Ok(());
+    };
+    println!("Track: {}", snapshot.track);
+    if let Err(e) = repo.check_track(&snapshot.track) {
+        eprintln!("Warning: {e:#}");
+    }
+    let now = Utc::now();
+    for duty in snapshot.duties {
+        show(&duty, now);
+    }
+    Ok(())
+}
+
+fn main() -> Result<()> {
+    let cli = Cli::parse();
+    let repo = Repository::discover()?;
+    match cli.command {
+        Action::Record(record) => record.save(&repo),
+        Action::Status => status(&repo),
+    }
+}
