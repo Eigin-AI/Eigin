@@ -1,0 +1,266 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Weaver · Eigin engineering</title>
+<style>
+:root { color-scheme:light dark; --paper:#f8f7f2; --ink:#192f30; --muted:#526563; --line:#cbd4ce; --accent:#096552; --panel:#e5efe9 }
+@media (prefers-color-scheme:dark) { :root { --paper:#142223; --ink:#edf2ed; --muted:#afc2bf; --line:#405452; --accent:#89dfbf; --panel:#203837 } }
+* { box-sizing:border-box }
+body { margin:auto; padding: clamp(20px,5vw,64px); max-width:1000px; background:var(--paper); color:var(--ink); font:17px/1.5 system-ui,sans-serif }
+header,section { margin-bottom:2.4rem }
+h1 { font:normal clamp(4rem,12vw,7.5rem)/1 Georgia,serif; letter-spacing:-.06em; margin:.2em 0 }
+h2 { font-size:1.28rem; margin:0 0 .7rem }
+p,ul,ol { margin:.6rem 0; max-width:72ch }
+ul,ol { padding-left:1.3rem }
+li+li { margin-top:.4em }
+small,dt { color:var(--accent); font:600 .8rem/1.6 ui-monospace,monospace; text-transform:uppercase; letter-spacing:.08em }
+a { color:var(--accent); text-underline-offset:.2em }
+.lead { font:normal clamp(1.35rem,3vw,1.8rem)/1.35 Georgia,serif; max-width:42ch }
+.grid { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(100%,210px),1fr)); gap:1rem; margin:1rem 0 }
+article { background:var(--panel); padding:1.1rem; border-radius:.6rem }
+article p { margin-bottom:0 }
+details { border-top:1px solid var(--line); padding:.85rem 0 }
+details:last-child { border-bottom:1px solid var(--line) }
+summary { cursor:pointer; font-weight:600 }
+summary::marker { color:var(--accent) }
+details p, dd, footer { color:var(--muted) }
+dd { margin:0 0 .9rem }
+.flow { display:flex; flex-wrap:wrap; align-items:center; gap:.55rem; padding:0; list-style:none }
+.flow li { margin:0 }
+.flow li+li:before { content:'→'; margin-right:.55rem; color:var(--accent) }
+@media print { details::details-content { display:block } }
+nav { display:flex; flex-wrap:wrap; gap:.6rem 1.2rem; margin:1.3rem 0 }
+nav a { text-underline-offset:.3rem }
+.views a { padding:.45rem .9rem; border:1px solid var(--line); border-radius:2rem; text-decoration:none }
+:target { scroll-margin-top:1rem }
+h3 { font-size:1.05rem; margin:1.5rem 0 .4rem }
+blockquote { margin:1rem 0; padding:.25rem 1rem; border-left:3px solid var(--accent); font:italic 1.18rem/1.45 Georgia,serif }
+#brief section { border-top:1px solid var(--line); padding-top:1rem }
+#brief { overflow-wrap:anywhere }
+#brief h2 a { font-size:.85rem; font-weight:400; margin-left:.5rem }
+pre { font:clamp(.65rem,2.4vw,1rem)/1.65 ui-monospace,monospace; overflow:auto; padding:1rem; background:var(--panel); border-radius:.6rem }
+@supports selector(body:has(:target)) {
+  @media screen {
+    body:not(:has(#brief:target, #brief :target)) #brief,
+    body:has(#brief:target, #brief :target) #overview { display:none }
+    body:not(:has(#brief:target, #brief :target)) .views a[href="#overview"],
+    body:has(#brief:target, #brief :target) .views a[href="#brief"] { background:var(--ink); color:var(--paper) }
+  }
+}
+</style>
+</head>
+<body>
+<header>
+<small>Eigin / Engineering environment · Vision draft</small>
+<h1>Weaver</h1>
+<p class="lead">Scale human engineering intent. Keep well-defined work moving while the engineer concentrates on one decision at a time.</p>
+<p>Weaver coordinates Pi sessions across Eigin worktrees. Engineers set goals, shape the architecture and decide how far the work can run ahead.</p>
+<nav class="views" aria-label="Reading mode"><a href="#overview">Human overview</a><a href="#brief">Agent brief</a></nav>
+</header>
+<main>
+<div id="overview">
+<nav aria-label="Overview sections"><a href="#morning">Morning</a><a href="#authority">Authority</a><a href="#limits">Limits</a><a href="#loops">Loops</a><a href="#trial">First trial</a></nav>
+<section id="morning">
+<h2>A morning with Weaver</h2>
+<div class="grid">
+<article><small>01 / Catch up</small><p>Read or listen to a five-minute briefing. What changed? What surprised us? What needs a decision?</p></article>
+<article><small>02 / Choose</small><p>See related decisions together. Pick the most useful way to spend the next 45 minutes.</p></article>
+<article><small>03 / Focus</small><p>Review one change with its author. Pause related work in the same conversation. Leave other requests queued.</p></article>
+</div>
+<details><summary>What the dashboard shows</summary>
+<p>Start with urgent requests, then show each track’s goal, current stage and blockers. Use stages such as building, verifying and awaiting review. Omit percentage estimates. Reveal evidence, cost and transcripts on demand.</p>
+<p>Use the same Eigin design system as the website and contributor portal. Follow the system preference for light or dark mode and update when it changes.</p>
+<p>Use the <a href="145-sdk-migration.html">SDK migration dashboard</a> as a reference for progressive disclosure. Pair the dashboard with an ongoing ops conversation for planning, prioritisation and steering. Open the original worker session for detailed questions.</p></details>
+<details><summary>What can interrupt focus</summary>
+<p>Surface a serious production problem immediately. Flag a fully stalled track; decide whether it warrants an interruption based on urgency and focus settings. Queue partial blockers, conflicting proposals and changes to tomorrow’s plans. A worker can wait.</p></details>
+</section>
+<section id="authority">
+<h2>Who decides?</h2>
+<ol class="flow"><li>Priority</li><li>Track</li><li>Milestone</li><li>Task</li></ol>
+<details><summary>Engineers own goals, milestones and architectural changes</summary>
+<dl><dt>Priority</dt><dd>Make Eigin extensible.</dd><dt>Track</dt><dd>Migrate to the new SDK. Interview the engineer, explore the goal together and agree on success criteria and constraints.</dd><dt>Milestone</dt><dd>Establish the provider architecture. Review a visual plan and the first implementation together.</dd><dt>Task</dt><dd>Migrate a provider. Delegate more as the pattern becomes familiar. Revisit the plan when an assumption breaks.</dd></dl>
+<p>Allow independent bugs, experiments and spontaneous ideas without requiring a track. Record follow-ups without automatically expanding the current scope.</p></details>
+<details><summary>Workers can repeat an approved pattern</summary>
+<p>If provider five breaks the abstraction, investigate why. Compare approaches in disposable worktrees if authorised. Preserve findings and evidence after discarding the code. Avoid local exceptions. Bring architectural changes back to the engineer before proceeding.</p>
+<p>Pause dependent work when a premise fails. Continue independent work within its limits. If the goal itself looks wrong, stop pursuing it and explain why.</p></details>
+<details><summary>Review depth follows risk and evidence</summary>
+<p>Consider impact, reversibility, novelty and demonstrated confidence. Combine worker judgement with affected paths, domain rules and required evidence. Engineers can flag customer or strategic constraints the worker cannot infer.</p>
+<p>Lead with a diagram, a behavioural example or a short recording. Show changed responsibilities, open questions and verification gaps. Offer the diff on demand. Split review by concern and present one set of findings.</p>
+<p>Stacked changes and automatic integration are future options. Automatic integration requires explicit authority, a familiar low-risk pattern, sufficient evidence and a recovery path. Record every outcome for review and correction.</p></details>
+</section>
+<section id="limits">
+<h2>Three limits on autonomous work</h2>
+<details><summary>Attention · How often do we ask the engineer to switch?</summary><p>Group requests across workers by topic, urgency and dependencies. Aim for one or two track switches per hour. Offer a recommendation the engineer can override.</p></details>
+<details><summary>Understanding · Can the engineer still navigate the system?</summary><p>Use C4 levels to describe what changed. Maintain an overview of the system context and containers. Make component responsibilities easy to recover. A small change that moves ownership may require more explanation than another complete integration.</p><p>Test catch-up by asking where a fault would originate or where a new feature belongs. The limit on unseen changes remains open.</p></details>
+<details><summary>Compute · Will capacity last until reset?</summary><p>Track session cost and daily API spend, or subscription usage against time remaining where data is available. Allow model choices by stage and manual overrides. Slow down or stop at agreed limits. No independent spending authority.</p></details>
+</section>
+<section id="loops">
+<h2>Two loops, different schedules</h2>
+<article><small>Execution · per task</small><ol class="flow"><li>Plan</li><li>Implement</li><li>Verify</li><li>Review</li><li>Integrate</li></ol>
+<small>Learning · batched for approval</small><ol class="flow"><li>Observe</li><li>Interpret</li><li>Propose</li><li>Approve</li><li>Apply</li></ol></article>
+<details><summary>Steer immediately. Approve lasting changes separately.</summary><p>“Pause the migrations” takes effect across affected sessions, with confirmation. “Module files should act as indexes” becomes a proposed convention with scope, an example and a link to the <a href="https://code.eigin.ai/dev/eigin/-/merge_requests/370#note_7090">original review</a>. Approve the convention separately from any blocking check.</p></details>
+<details><summary>Keep the daily learning review short</summary><p>Collect plan annotations, MR comments, in-session corrections and occasional direct feedback. Treat worker retrospectives as leads. Group related suggestions into a 15–30 minute review: approve, discuss or dismiss. Keep pending proposals out of other sessions.</p>
+<p>Prefer a short example, a principle or a targeted instruction at the relevant step. Automate reliable checks. Budget context by stage and propose consolidation or retirement when guidance overlaps. Preserve the rationale without loading the entire history.</p></details>
+</section>
+<section id="trial">
+<h2>First experiment · proposed</h2>
+<p>Can two local tracks progress during one uninterrupted review, then leave the engineer able to explain what changed?</p>
+<details><summary>First prove the worker boundary</summary><p>Evaluate <a href="https://github.com/nolabs-ai/nono-packs/blob/main/pi/README.md">nono’s Pi profile</a> on macOS with disposable worktrees and dummy secrets. Verify that workers and child processes can edit their own checkout while denied access to unrelated files, credentials and other worktrees. Inspect shared Git permissions. Keep copied secrets out of the checkout.</p>
+<p>Test Pi authentication, build tools and local CI separately. A credentialed relay running worker-edited code could expose secrets. Defer that check until a safe execution path exists. Mark missing evidence explicitly and prevent integration.</p></details>
+<details><summary>Then run a supervised rehearsal</summary><ol><li>Choose two bounded tasks with agreed evidence. Allow local changes only. Keep merge and publication manual.</li><li>Introduce an architectural question on one track. Confirm it stays unanswered, dependent work pauses and the other track proceeds.</li><li>Ask for a pause in the review thread. Check which workers stopped and whether the briefing accurately reports unfinished verification.</li><li>Record interruptions, catch-up time, missed decisions and repeated feedback. Decide together whether to try an overnight run.</li></ol></details>
+<details><summary>What belongs in the monorepo?</summary><p>Share Eigin-specific tools, conventions, approved plans, decisions and experiment findings. Keep credentials, machine configuration and personal presentation preferences local. Start on one Mac. Leave shared ownership and cross-machine scheduling open.</p></details>
+<details><summary>Architecture questions and references</summary><ul><li>Should Weaver live in <code>src/eigin_weaver/</code> as an application or in <code>tools/</code> alongside the existing engineering CLI?</li><li>How should a second Mac discover claimed work and recent decisions without conflicting with the first?</li><li>How do pause, resume and worker conversations survive restarts?</li><li>Which local checks can safely run unattended? What evidence should expire after a change?</li><li>What signals show that the codebase has moved too far ahead of its owner?</li></ul>
+<p>Compare <a href="https://github.com/pingdynasty/10km">10km</a> for auditing, <a href="https://github.com/openai/symphony/blob/main/SPEC.md">Symphony</a> for reconciling active work with plans, and <a href="https://github.com/ComposioHQ/agent-orchestrator">Agent Orchestrator</a> for routing failures back to workers.</p></details>
+</section>
+<a href="#brief">Read the full agent brief →</a>
+</div>
+<!-- Agent handoff: read #brief through the decision record. No script or external data required. -->
+<div id="brief">
+<small>Agent brief · Architecture exploration</small>
+<h2>Start here · <a href="https://code.eigin.ai/dev/eigin/-/work_items/569">Weaver #569</a></h2>
+<p>Read this brief before proposing a design. The overview is a shorter account of the same interview. The links below are research leads. Verify current code and tool behaviour before relying on them.</p>
+<article><strong>Next session</strong>
+<p>Investigate the four linked questions in parallel where practical. Bring back one visual comparison of alternatives. Walk through a normal morning and a failed run. Interview the engineer about unresolved trade-offs before choosing an architecture. Stay in exploration; production implementation needs a separate decision.</p></article>
+<nav aria-label="Agent brief chapters"><a href="#intent">Intent</a><a href="#model">Work model</a><a href="#delegation">Delegation</a><a href="#attention">Experience</a><a href="#learning">Learning</a><a href="#trust">Isolation</a><a href="#research">Research</a><a href="#scenarios">Scenarios</a><a href="#decisions">Decision record</a></nav>
+<section id="intent">
+<h2>01 · What the engineer wants to preserve</h2>
+<blockquote>“We are here to scale human engineering intent.”</blockquote>
+<p>Weaver is Eigin’s internal engineering environment. Today one engineer starts several Pi sessions, often spending two to four rounds on each plan. While one agent implements, the engineer starts another. Soon there are two reviews, a plan, two manual tests and a sequencing decision competing for attention. A waiting worker creates pressure to leave the most important review.</p>
+<p>The engineer enjoys the opening interview, goal discovery and visual plan review. Keep those moments. The first implementation often receives extensive feedback because it determines naming, ownership and the shape of every later change. Concentrate engineering attention there. Repeating the same correction on the seventh implementation is evidence that the learning loop failed.</p>
+<p>The existing ops conversation is the closest analogue to the desired home base. It handles GitLab issues, quick investigations, follow-ups and the question “what next?”. Give it enough visibility across tracks to recommend a sequence. Let an engineer override that sequence for strategic reasons, a customer need or curiosity without explaining every external constraint.</p>
+<h3>How to judge an improvement</h3>
+<p>Ask whether the engineer can spend longer on one topic, recognise what changed and intervene before a wrong premise spreads. Count repeated corrections and unnecessary switches alongside completed work. More merged lines or busy workers alone tell us little. Idle workers are acceptable.</p>
+</section>
+<section id="model">
+<h2>02 · Work and durable knowledge</h2>
+<p>Conceptual relationships for discussion. These are examples rather than a database schema or a requirement for a persistent agent at every level.</p>
+<pre aria-label="Example track hierarchy">Priority    Make Eigin extensible
+  └ Track    Migrate to the SDK
+     └ Milestone    Establish provider design
+        ├ Task    Build the first integration
+        └ Task    Repeat the approved pattern
+
+Independent task    Try Godot bindings
+  └ Finding    Evidence for a future decision</pre>
+<dl>
+<dt>Priority → track</dt><dd>A direction can motivate several tracks. A track lasts days to weeks, sometimes a month or more. Open one deliberately. Agree on the problem, desired outcome, exclusions, constraints and how to recognise success. Rethinking prompt injection may start with research before the goal is clear.</dd>
+<dt>Track → milestone</dt><dd>Collaboratively plan the next meaningful outcome. Identify decisions that establish precedents, evidence needed and dependencies. Keep later milestones coarse until discoveries justify more detail. Revisit the goal if the premise changes.</dd>
+<dt>Task → execution</dt><dd>A task describes an outcome. A Pi session is an attempt to deliver it. A worktree holds edits. An MR is one reviewable change. Avoid assuming a fixed one-to-one relationship: retrying a session should preserve the task, and a single decision may affect several MRs.</dd>
+<dt>Discovery → finding or follow-up</dt><dd>Capture the question, setup, observation, evidence, limitations and what to try next. A disposable prototype can end with a negative result. Keep the finding when deleting the checkout. Put unrelated improvements in the backlog rather than silently increasing scope.</dd>
+<dt>Decision → affected work</dt><dd>Keep enough rationale and scope to identify which tasks depend on an assumption. If the engineer revises it, surface affected work, including anything already integrated. A decision about this task does not automatically become a project convention.</dd>
+<dt>Evidence → claim</dt><dd>Show what ran, against which revision, on which surface and what remains unknown. Distinguish a worker’s explanation from a harness-observed result. Invalidate or recheck affected claims after edits. A screenshot demonstrates appearance, not data integrity.</dd>
+</dl>
+</section>
+<section id="delegation">
+<h2>03 · How much work may proceed?</h2>
+<blockquote>“I don't want to lose track of of what we've what we've done.”</blockquote>
+<p>Autonomy follows the maturity of a pattern. It can decrease within a mature track when a task crosses a new boundary. The engineer accepts stacked progress and, eventually, some unattended merges. Those preferences grant no merge permission today.</p>
+<pre aria-label="Decision flow for a worker">Approved goal and pattern?
+  ├ No → investigate; park dependent work
+  └ Yes → implement within the agreed scope
+           ├ Evidence missing → show the gap
+           └ Evidence ready → apply review policy
+                              and authority limits</pre>
+<h3>When an integration does not fit</h3>
+<p>Identify the broken assumption. A local exception can hide a design problem and become a precedent. Investigate how the general concept should work. If authorised, compare alternatives in disposable worktrees. Continue an obvious low-level fix within the approved architecture. Ask before changing the architecture, even if a prototype passes. If the goal itself is wrong, stop pursuing it. Continue unaffected work only where independence is clear.</p>
+<h3>Risk is a judgement supported by evidence</h3>
+<ul>
+<li><strong>Impact and reversibility.</strong> Assess the consequence of failure and the actual recovery path. Reverting code may leave corrupted data. A persistent migration requires close review. A contained visual change may warrant a quick skim.</li>
+<li><strong>Novelty.</strong> Detect new dependencies, domain boundaries and departures from approved examples. Consider changed paths and affected apps alongside the worker’s judgement. A small public API change can set a large precedent.</li>
+<li><strong>Confidence.</strong> Define what must be demonstrated for this change. Local CI, simulator recordings and physical-device observations answer different questions. Mark untested surfaces explicitly. The harness must be able to check required evidence independently of the worker’s assertion.</li>
+<li><strong>External context.</strong> Let engineers tighten limits for a customer, strategy or release. Agents cannot reliably infer what they have never been told.</li>
+</ul>
+<h3>Three independent reasons to slow down</h3>
+<p><strong>Attention.</strong> Aim for one or two track changes an hour. Batch related reviews while preserving individual decisions. Balance the cost of a new worktree and CI run against a change large enough to exhaust the reviewer.</p>
+<p><strong>Comprehension.</strong> Use C4 context, container, component and code levels. The lead wants system context, a working container map and ready access to component responsibilities. Ask where a fault would originate and where a new feature belongs. New ownership between components may deserve a diagram even for a tiny diff. Three more routine integrations overnight was an example of a tolerable pace, not a quota. Explore catch-up time and unseen responsibility changes before setting thresholds.</p>
+<p><strong>Compute.</strong> For API usage, show session cost and spend against an authorised daily pace. For subscription use, compare available capacity to time until reset where observable. Make missing data visible. Allow different planning and building models and deliberate upgrades when capacity remains. At a limit, slow or stop. Never purchase capacity or silently switch to a paid fallback.</p>
+</section>
+<section id="attention">
+<h2>04 · A day in the interface</h2>
+<blockquote>“Executive summary, told short and plain.”</blockquote>
+<ol>
+<li><strong>On a walk.</strong> Read or listen to what changed, what proved difficult and what needs attention. Lead with changes to the engineer’s mental model. A proposed five-minute target tests concision. A voice implementation can wait.</li>
+<li><strong>At the desk.</strong> Show the most urgent decisions, track intent and stage: planning, building, verifying, reviewing, waiting or integrating. Separate a partially blocked track from one with no remaining work. Avoid percentages. Reveal detailed evidence, resource use and transcripts on request.</li>
+<li><strong>Choose a focus.</strong> Ask the orchestrator how to spend 45 minutes. Prefer related decisions and high-impact unblocks. A fully stalled track deserves visibility. A conflict affecting tomorrow can wait. Interrupt for serious production danger. Decide the precise focus-mode policy with the engineer.</li>
+<li><strong>Open the work.</strong> Discuss goals and milestones with the orchestrator. For implementation questions, return to the original worker with its context. A dashboard beside a conversation is fine. If that session is unavailable, identify the handoff and show the evidence a replacement used.</li>
+<li><strong>Steer in place.</strong> A request to pause migrations in a review thread should identify affected workers and report who actually stopped, who is still running and what is queued. A question about a possible pause is not permission to change state.</li>
+</ol>
+<h3>Prepare for human judgement</h3>
+<p>Before asking for review, run relevant checks for organisation, code health and existing conventions. Split long review criteria by concern and consolidate findings. Present a short path through the change: what responsibility moved, why, a diagram or pseudocode, observed behaviour, outstanding risks and the decision requested. Put code links behind those claims. A long prose guide can be as tiring as a large diff.</p>
+<p>Preserve the useful parts of Plannotator: visual plans, annotations and questions answered by the implementer. Herdr and Pi fit the current workflow; the surrounding stages can change. Keep GitLab useful to contributors for issues, MRs and history. Reuse Eigin’s website and contributor portal design system, including automatic light and dark modes. The <a href="145-sdk-migration.html">SDK dashboard</a> illustrates progressive disclosure; its static data cannot establish live worker status.</p>
+</section>
+<section id="learning">
+<h2>05 · Learn without bloating the next session</h2>
+<blockquote>“I don't want to have to ask for whether it has good code health.”</blockquote>
+<p>Execution and learning run at different speeds. Apply a direct correction to the current work. Capture a possible convention for later consideration. Do not silently insert pending suggestions into other workers’ context.</p>
+<ol>
+<li><strong>Collect.</strong> Link plan annotations, review comments, in-thread corrections and occasional direct feedback. Ask at session end what was frustrating when useful. Treat self-reported successes and failures as leads. Manual edits are rare.</li>
+<li><strong>Interpret.</strong> Ask whether this was a one-off correction, a track constraint, a repo principle or a problem with the harness itself. Group related observations. Preserve the source and uncertainty.</li>
+<li><strong>Propose.</strong> Aim for a 15–30 minute batch. Show one plain-language change, scope, example and likely effect. Offer approve, discuss and dismiss. Allow the engineer to refine the wording. A blocking check needs separate review, with examples of what it flags.</li>
+<li><strong>Apply.</strong> Use the smallest useful mechanism: reference example, principle, contextual instruction, focused reviewer or deterministic check. Surface it when relevant to the task and stage. Approved changes need not interrupt active sessions.</li>
+<li><strong>Maintain.</strong> Keep stable principles and essential commands such as <code>just</code> easy to find. Budget context by stage. Propose merging, narrowing or retiring redundant rules. Keep rare safety constraints enforceable even when seldom triggered. Resolve contradictions explicitly.</li>
+</ol>
+<h3>Review examples for evaluating proposals</h3>
+<ul>
+<li><a href="https://code.eigin.ai/dev/eigin/-/merge_requests/370#note_7090">!370 · Module structure</a> — propose where the index-only convention applies. Check exceptions before suggesting automated enforcement.</li>
+<li><a href="https://code.eigin.ai/dev/eigin/-/merge_requests/377#note_7312">!377 · Naming</a> — show a test named for its domain behaviour rather than its migration history. A reference may work better than a naming rule.</li>
+<li><a href="https://code.eigin.ai/dev/eigin/-/merge_requests/373#note_7148">!373 · Documentation</a> — show the end-to-end turn before individual methods. Try this as contextual guidance for SDK documentation.</li>
+</ul>
+<p>These are candidate interpretations. Also expect feedback on domain boundaries, copy, interaction, grouping, ordering and spacing that a formatter misses. Investigate Eigin’s own context delivery mechanisms for ideas before designing a new one.</p>
+</section>
+<section id="trust">
+<h2>06 · Local execution and trust</h2>
+<p>Start on the engineer’s Mac. Prioritise preventing accidental writes outside the assigned checkout and access to credentials. A linked Git worktree shares repository metadata. Command guardrails alone cannot constrain every subprocess. Verify the effective permissions of the worker, its tools and children.</p>
+<h3>Proposed trial with disposable data</h3>
+<ul>
+<li>Evaluate <a href="https://github.com/nolabs-ai/nono-packs/blob/main/pi/README.md">nono’s Pi pack</a> on macOS. Check the resolved profile, network access, writable paths and shared Git operations. Use dummy secrets. Verify both necessary access and expected denials. Record which normal operations fail.</li>
+<li>Check Pi authentication and extensions, build caches, local CI, Xcode and simulators separately. Treat scripts edited by a worker as worker-controlled even when launched by a host service. Do not broaden grants just to obtain a green result.</li>
+<li>Some existing testing workflows copy credentials into worktrees. Exclude real secrets from this trial. Distinguish authorising a specific outbound API request from running a relay that receives secrets. A proxy may address the first case. Modified relay code can still expose credentials supplied to its process.</li>
+<li>When isolation prevents verification, record the missing claim and queue the supervised step. Do not present the change as verified or eligible for automatic integration.</li>
+</ul>
+<p>Choose a boundary after the trial. A dedicated Mac, remote execution and multiple servers are possible later. No cloud dependency is required to evaluate the first workflow.</p>
+</section>
+<section id="research">
+<h2>07 · Research assignments</h2>
+<p>Read the current project instructions first. Recheck these paths and upstream docs against the checkout and installed versions. The existing synchronous workflow is a source of useful behaviour; replacing parts of it is in scope for discussion.</p>
+<h3><a href="https://code.eigin.ai/dev/eigin/-/work_items/570">#570 · Worker control</a></h3>
+<p>Trace <code>.pi/extensions/eigin/index.ts</code>, <code>.pi/extensions/eigin/workflow/</code> and the feature plan and merge guidance under <code>.pi/guidance/</code>. Existing AFK behaviour can pick a recommended answer. A pending architectural question must stay open in Weaver. Compare Pi SDK, RPC and session resumption against current Pi documentation. Show how pause, restart, original-worker access and approval boundaries work.</p>
+<p>Compare <a href="https://github.com/pingdynasty/10km">10km</a> for separate planning, curation and auditing, <a href="https://github.com/openai/symphony/blob/main/SPEC.md">Symphony</a> for reconciling active runs with changed intent, and <a href="https://github.com/ComposioHQ/agent-orchestrator">Agent Orchestrator</a> for bounded retries. Explain which mechanisms to borrow and where their defaults conflict with human authority.</p>
+<h3><a href="https://code.eigin.ai/dev/eigin/-/work_items/571">#571 · Worker isolation</a></h3>
+<p>Compare the <a href="https://nono.sh/docs/cli/internals/security-model">nono security model</a> with the required operations above. Inspect <code>.pi/extensions/guardrails.json</code>, <code>.pi/guidance/git-policy.md</code>, <code>.buildkite/scripts/local_ci.py</code> and <code>.buildkite/README.md</code>. Account for shared CI queues, cached results and host approval gates. Distinguish documented capabilities from locally tested behaviour.</p>
+<h3><a href="https://code.eigin.ai/dev/eigin/-/work_items/572">#572 · Shared state and learning</a></h3>
+<p>Compare repo files, GitLab and machine-local state for each concept. Walk through two Macs working from the same repo, learning independently and pulling accepted changes. Explain how stale state and duplicate claims are detected. Keep credentials, session material and private preferences out of shared artifacts. Compare an application in <code>src/eigin_weaver/</code> with integration into <code>tools/</code>.</p>
+<h3><a href="https://code.eigin.ai/dev/eigin/-/work_items/573">#573 · Attention and review</a></h3>
+<p>Study the SDK dashboard, <code>.pi/guidance/review-guide.md</code>, the website and contributor portal. Show a low-fidelity morning view, one decision with a diagram and the return to focus after steering a worker. Identify actual reusable design tokens and components before choosing a UI stack.</p>
+</section>
+<section id="scenarios">
+<h2>08 · Test proposed designs against these situations</h2>
+<p>These are design probes. No tests or overnight runs are claimed here.</p>
+<dl>
+<dt>Two workers, one uninterrupted review</dt><dd>Start with supervised local work, no publication or merge. One worker finds a broken assumption. The other can finish an independent check. The engineer sees one queued decision and no fabricated approval. Failure: every worker waits, or AFK chooses an answer.</dd>
+<dt>Pause during review</dt><dd>The engineer says to hold further migrations. Show affected tasks and acknowledgements. A worker goes offline before confirming. Its state stays unknown until reconciled. Failure: the UI reports all paused or new dependent work starts.</dd>
+<dt>Green CI, missing device evidence</dt><dd>CI passes but a simulator cannot reproduce a physical-device interaction. Show the remaining manual step. Failure: a worker’s confidence closes the gap.</dd>
+<dt>Correct work, too much to absorb</dt><dd>Several routine integrations land under a hypothetical future delegation policy. Summarise them together. Highlight any changed ownership separately and slow further work if the engineer cannot place the changes. Failure: the briefing is a list of commits.</dd>
+<dt>Discarded experiment</dt><dd>Remove the Godot prototype. A future engineer can still find the feasibility result, what was tested and what remains uncertain. Failure: the only evidence was in a deleted session.</dd>
+<dt>Repeated feedback</dt><dd>Three reviews expose one naming issue. Show one scoped proposal with source links. Dismissal leaves behaviour unchanged. Approval should help the next relevant task without expanding unrelated prompts.</dd>
+<dt>Second contributor</dt><dd>A fresh clone exposes the shared tooling, accepted guidance and rationale. The contributor can use their own presentation preferences. Failure: project knowledge depends on the first engineer’s home directory.</dd>
+</dl>
+</section>
+<section id="decisions">
+<h2>09 · Decision record for the next conversation</h2>
+<dl>
+<dt>Direction established in the interview</dt><dd>One opinionated Eigin engineering environment, local Mac first. Share tools and accepted knowledge in the monorepo. Preserve human authority over goals, architecture and durable rules. Prioritise attention and evidence. Keep conversation and visual review complementary. Prefer incomplete verification to unsafe grants.</dd>
+<dt>Proposals to validate</dt><dd>nono as the worker boundary, a two-track supervised rehearsal, a five-minute catch-up target and particular mappings between sessions, worktrees and tasks. No library, persistence format or orchestration architecture has been adopted.</dd>
+<dt>Ask before deciding</dt><dd>Where does authoritative work state live? Who may claim or resume it? What pauses immediately? How are unanswered questions represented? How do we measure understanding and pace compute? What authorises stacking, publication or integration? How do permissions and evidence survive a retry?</dd>
+<dt>Deliberately deferred</dt><dd>Full multi-user ownership and routing, cloud scheduling, independent product support, automatic merging and an exhaustive implementation backlog. Leave room for several engineers with different technical backgrounds without designing their entire workflow today.</dd>
+</dl>
+<p>After a decision, update the relevant chapter and the short overview together. Record who approved it, the scope and the supporting issue or evidence. Keep research proposals distinct from accepted policy.</p>
+<a href="#overview">← Human overview</a> · <a href="#brief">Start of brief</a>
+</section>
+</div>
+</main>
+<footer>Weaver · Eigin internal tooling · Proposed behaviour, pending architecture review</footer>
+</body>
+</html>
