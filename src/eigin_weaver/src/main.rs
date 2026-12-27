@@ -1,3 +1,4 @@
+mod actions;
 mod local;
 mod private;
 use anyhow::Result;
@@ -19,6 +20,10 @@ enum Action {
     Record(Record),
     /// Inspect local duties without changing them.
     Status,
+    /// Observe current waits once and persist any new reminders.
+    Check(actions::Check),
+    /// Record an explicit decision about a pending wait.
+    Disposition(actions::Disposition),
 }
 
 #[derive(clap::Args)]
@@ -62,6 +67,7 @@ impl Record {
                 None => State::Waiting(wait),
             },
             attempts: self.attempts.map_or(Attempts::Unknown, Attempts::Remaining),
+            progress: None,
             delivery: if self.unknown_delivery {
                 Delivery::Unknown
             } else {
@@ -98,6 +104,7 @@ fn show(duty: &Duty, now: DateTime<Utc>) {
         Attempts::Remaining(n) => println!("Attempts: {n}"),
         Attempts::Unknown => println!("Attempts: unknown"),
     }
+    show_progress(duty);
     for blocker in duty.blockers() {
         let reason = match blocker {
             Blocker::UnknownBudget => "unknown budget",
@@ -105,6 +112,22 @@ fn show(duty: &Duty, now: DateTime<Utc>) {
             Blocker::Exhausted => "budget exhausted",
         };
         println!("Blocked: {reason}");
+    }
+}
+
+fn show_progress(duty: &Duty) {
+    println!("Revision: {}", duty.revision());
+    let Some(progress) = &duty.progress else {
+        return;
+    };
+    if let Some(n) = &progress.pending {
+        println!("Pending: {:?} at {}", n.cause, n.observed);
+        if let Some(at) = n.reminded {
+            println!("Reminded: {at}");
+        }
+    }
+    if let Some(last) = &progress.last {
+        println!("Evidence for revision {}: {}", last.revision, last.reason);
     }
 }
 
@@ -131,5 +154,7 @@ fn main() -> Result<()> {
     match cli.command {
         Action::Record(record) => record.save(&repo),
         Action::Status => status(&repo),
+        Action::Check(check) => check.run(&repo),
+        Action::Disposition(disposition) => disposition.run(&repo),
     }
 }

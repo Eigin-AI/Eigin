@@ -394,3 +394,6 @@ fn unsafe_track_overviews_cannot_hide_or_change_duties() {
     symlink(repo.first.join(TRACK), track).unwrap();
     check();
 }
+
+#[path = "restart/checkins.rs"]
+mod checkins;

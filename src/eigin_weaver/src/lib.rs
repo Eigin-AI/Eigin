@@ -1,5 +1,7 @@
-//! Repository-local responsibilities and their read-only assessment.
+//! Repository-local responsibilities and deterministic check-ins.
+mod check;
 use anyhow::{Result, ensure};
+pub use check::*;
 use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
 use std::collections::HashSet;
@@ -23,6 +25,12 @@ pub struct Duty {
     pub state: State,
     pub attempts: Attempts,
     pub delivery: Delivery,
+    #[serde(
+        default,
+        deserialize_with = "read_progress",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub progress: Option<Progress>,
 }
 
 /// Explicit remaining follow-ups; unknown never implies a fresh allowance.
@@ -101,15 +109,21 @@ pub fn validate_id(id: &str) -> Result<()> {
     Ok(())
 }
 
+fn read_progress<'de, D: serde::Deserializer<'de>>(input: D) -> Result<Option<Progress>, D::Error> {
+    Progress::deserialize(input).map(Some)
+}
+
 impl Snapshot {
     /// Append without replacing existing duties or changing selection.
-    pub fn record(previous: Option<Self>, track: String, duty: Duty) -> Result<Self> {
+    pub fn record(previous: Option<Self>, track: String, mut duty: Duty) -> Result<Self> {
         let mut snapshot = previous.unwrap_or_else(|| Self {
             version: 1,
             track: track.clone(),
             duties: vec![],
         });
         ensure!(track == snapshot.track, "another track is selected");
+        snapshot.upgrade();
+        duty.progress = Some(Progress::default());
         snapshot.duties.push(duty);
         snapshot.validate()?;
         Ok(snapshot)
@@ -118,7 +132,7 @@ impl Snapshot {
     /// Reject unsupported or ambiguous state before reading or updating it.
     pub fn validate(&self) -> Result<()> {
         ensure!(
-            self.version == 1,
+            matches!(self.version, 1 | 2),
             "unsupported snapshot version {}",
             self.version
         );
@@ -128,6 +142,13 @@ impl Snapshot {
         for duty in &self.duties {
             validate_id(&duty.id)?;
             ensure!(seen.insert(&duty.id), "duplicate duty {}", duty.id);
+            ensure!(
+                duty.progress.is_some() == (self.version == 2),
+                "invalid progress for snapshot version"
+            );
+            if let Some(progress) = &duty.progress {
+                progress.validate(&duty.state)?;
+            }
             duty.validate()?;
         }
         Ok(())
@@ -201,6 +222,7 @@ mod tests {
             state: State::Waiting(wait()),
             attempts: Attempts::Unknown,
             delivery: Delivery::Unknown,
+            progress: None,
         };
         let after = deadline + TimeDelta::seconds(1);
         assert_eq!(
