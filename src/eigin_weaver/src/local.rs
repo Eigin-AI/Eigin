@@ -119,6 +119,21 @@ impl Repository {
         private::load(&dir)
     }
 
+    /// Re-read under lock and publish results only after a successful replacement.
+    pub fn update<T>(&self, apply: impl FnOnce(&mut Snapshot) -> Result<(T, bool)>) -> Result<T> {
+        let dir =
+            private::directory(&data_root()?, &self.key, false)?.context("no selected track")?;
+        let _lock = private::lock(&dir)?;
+        let mut state = private::load(&dir)?.context("no selected track")?;
+        self.check_track(&state.track)?;
+        let (result, changed) = apply(&mut state)?;
+        if changed {
+            state.validate()?;
+            private::save(&dir, &state)?;
+        }
+        Ok(result)
+    }
+
     pub fn record(&self, track: String, duty: Duty) -> Result<()> {
         self.check_track(&track)?;
         let dir = private::directory(&data_root()?, &self.key, true)?

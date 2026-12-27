@@ -8,7 +8,7 @@ requires: [direction]
 ## Outcomes
 
 - [x] Restart with an open duty. Recover its next action, owner, relevant event, fallback deadline and remaining budget without reading a transcript. [Cross-worktree restart test](../../../../src/eigin_weaver/tests/restart.rs) (#574).
-- [ ] A worker finishing at the deadline produces one follow-up. A busy ops session retains the overdue check. A missing check-in triggers a bounded reminder even if the worker is busy.
+- [x] A worker finishing at the deadline produces one follow-up. A busy ops session retains the overdue check. A missing check-in triggers a bounded reminder even if the worker is busy. [Local notice and restart tests](../../../../src/eigin_weaver/tests/restart/checkins.rs) (#576). Worker activity is independent of Ops availability.
 - [ ] Human holds survive restart and suppress automatic starts and wakes in scope. Unknown budget or delivery state prevents blind retries. Independent work remains eligible.
 - [ ] A worker message cannot impersonate human approval or overwrite a concurrent human edit. Demonstrate recovery after a crash between sending and recording a receipt.
 
