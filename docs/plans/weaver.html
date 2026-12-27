@@ -56,12 +56,16 @@ pre { font:clamp(.65rem,2.4vw,1rem)/1.65 ui-monospace,monospace; overflow:auto; 
 <small>Eigin / Engineering environment · Vision draft</small>
 <h1>Weaver</h1>
 <p class="lead">Scale human engineering intent. Keep well-defined work moving while the engineer concentrates on one decision at a time.</p>
-<p>Weaver coordinates Pi sessions across Eigin worktrees. Engineers set goals, shape the architecture and decide how far the work can run ahead.</p>
+<p>Weaver runs in a terminal inside Herdr. A separate local engine coordinates Pi sessions across Eigin worktrees even when every interface is closed. Engineers set goals, shape the architecture and decide how far the work can run ahead.</p>
 <nav class="views" aria-label="Reading mode"><a href="#overview">Human overview</a><a href="#brief">Agent brief</a></nav>
 </header>
 <main>
 <div id="overview">
-<nav aria-label="Overview sections"><a href="#morning">Morning</a><a href="#authority">Authority</a><a href="#limits">Limits</a><a href="#loops">Loops</a><a href="#trial">First trial</a></nav>
+<nav aria-label="Overview sections"><a href="#morning">Morning</a><a href="#authority">Authority</a><a href="#limits">Limits</a><a href="#loops">Loops</a><a href="#trial">First trial</a><a href="#exploration">Architecture options</a></nav>
+<article><small>TUI first · Daniel’s direction · <a href="#rehearsal">Decision record</a></small>
+<p>Use the Weaver TUI for the queue. Open the orchestrator or talk directly to the original Pi worker in Herdr. The browser is optional for rich artifacts. <a href="#herdr">App access requires a compatible terminal host</a>; end-to-end access remains untested. A second Mac reads approved decisions only.</p>
+<p>Keep unanswered questions and dependencies on the first Mac. Pause blocks new starts and requests immediate cancellation. Show unknown workers. Set time and compute caps before launch. Ask before retrying.</p>
+<p>Queue stalls during 45 minutes of focus. Interrupt for serious production danger. After five minutes of catch-up, locate a likely fault and name the verification gap. Hold related starts if either is unclear.</p></article>
 <section id="morning">
 <h2>A morning with Weaver</h2>
 <div class="grid">
@@ -69,12 +73,12 @@ pre { font:clamp(.65rem,2.4vw,1rem)/1.65 ui-monospace,monospace; overflow:auto; 
 <article><small>02 / Choose</small><p>See related decisions together. Pick the most useful way to spend the next 45 minutes.</p></article>
 <article><small>03 / Focus</small><p>Review one change with its author. Pause related work in the same conversation. Leave other requests queued.</p></article>
 </div>
-<details><summary>What the dashboard shows</summary>
+<details><summary>What the terminal shows</summary>
 <p>Start with urgent requests, then show each track’s goal, current stage and blockers. Use stages such as building, verifying and awaiting review. Omit percentage estimates. Reveal evidence, cost and transcripts on demand.</p>
-<p>Use the same Eigin design system as the website and contributor portal. Follow the system preference for light or dark mode and update when it changes.</p>
-<p>Use the <a href="145-sdk-migration.html">SDK migration dashboard</a> as a reference for progressive disclosure. Pair the dashboard with an ongoing ops conversation for planning, prioritisation and steering. Open the original worker session for detailed questions.</p></details>
+<p>Follow terminal colours. Label states in text, keep focus visible and support keyboard-only use. Use the Eigin web design system and automatic light/dark mode for optional browser artifacts.</p>
+<p>Use the <a href="145-sdk-migration.html">SDK migration dashboard</a> as a reference for progressive disclosure. Pair the queue with an ongoing orchestrator conversation for planning, prioritisation and steering. Open the original worker session for detailed questions.</p></details>
 <details><summary>What can interrupt focus</summary>
-<p>Surface a serious production problem immediately. Flag a fully stalled track; decide whether it warrants an interruption based on urgency and focus settings. Queue partial blockers, conflicting proposals and changes to tomorrow’s plans. A worker can wait.</p></details>
+<p>Surface a serious production problem immediately. Show a fully stalled track silently until focus ends. Queue partial blockers, conflicting proposals and changes to tomorrow’s plans. A worker can wait.</p></details>
 </section>
 <section id="authority">
 <h2>Who decides?</h2>
@@ -105,14 +109,79 @@ pre { font:clamp(.65rem,2.4vw,1rem)/1.65 ui-monospace,monospace; overflow:auto; 
 <p>Prefer a short example, a principle or a targeted instruction at the relevant step. Automate reliable checks. Budget context by stage and propose consolidation or retirement when guidance overlaps. Preserve the rationale without loading the entire history.</p></details>
 </section>
 <section id="trial">
-<h2>First experiment · proposed</h2>
+<h2>First experiment · boundary checks only</h2>
+<p><strong>Current scope:</strong> use dummy data to check worker and child permissions and confirm that children stop. <a href="#isolation-plan">See the checks and stop rules.</a> The two-track rehearsal below is a later proposal. Its tasks and budget remain open.</p>
 <p>Can two local tracks progress during one uninterrupted review, then leave the engineer able to explain what changed?</p>
-<details><summary>First prove the worker boundary</summary><p>Evaluate <a href="https://github.com/nolabs-ai/nono-packs/blob/main/pi/README.md">nono’s Pi profile</a> on macOS with disposable worktrees and dummy secrets. Verify that workers and child processes can edit their own checkout while denied access to unrelated files, credentials and other worktrees. Inspect shared Git permissions. Keep copied secrets out of the checkout.</p>
-<p>Test Pi authentication, build tools and local CI separately. A credentialed relay running worker-edited code could expose secrets. Defer that check until a safe execution path exists. Mark missing evidence explicitly and prevent integration.</p></details>
-<details><summary>Then run a supervised rehearsal</summary><ol><li>Choose two bounded tasks with agreed evidence. Allow local changes only. Keep merge and publication manual.</li><li>Introduce an architectural question on one track. Confirm it stays unanswered, dependent work pauses and the other track proceeds.</li><li>Ask for a pause in the review thread. Check which workers stopped and whether the briefing accurately reports unfinished verification.</li><li>Record interruptions, catch-up time, missed decisions and repeated feedback. Decide together whether to try an overnight run.</li></ol></details>
+<details><summary>Later proposal · supervised rehearsal</summary><ol><li>Choose two bounded tasks with agreed evidence. Allow local changes only. Keep merge and publication manual.</li><li>Introduce an architectural question on one track. Confirm it stays unanswered, dependent work pauses and the other track proceeds.</li><li>Ask for a pause in the review thread. Cancel active attempts in scope, hold queued work and check which workers stopped and whether the briefing accurately reports unfinished verification.</li><li>Record interruptions, catch-up time, missed decisions and repeated feedback. Decide together whether to try an overnight run.</li></ol></details>
 <details><summary>What belongs in the monorepo?</summary><p>Share Eigin-specific tools, conventions, approved plans, decisions and experiment findings. Keep credentials, machine configuration and personal presentation preferences local. Start on one Mac. Leave shared ownership and cross-machine scheduling open.</p></details>
 <details><summary>Architecture questions and references</summary><ul><li>Should Weaver live in <code>src/eigin_weaver/</code> as an application or in <code>tools/</code> alongside the existing engineering CLI?</li><li>How should a second Mac discover claimed work and recent decisions without conflicting with the first?</li><li>How do pause, resume and worker conversations survive restarts?</li><li>Which local checks can safely run unattended? What evidence should expire after a change?</li><li>What signals show that the codebase has moved too far ahead of its owner?</li></ul>
 <p>Compare <a href="https://github.com/pingdynasty/10km">10km</a> for auditing, <a href="https://github.com/openai/symphony/blob/main/SPEC.md">Symphony</a> for reconciling active work with plans, and <a href="https://github.com/ComposioHQ/agent-orchestrator">Agent Orchestrator</a> for routing failures back to workers.</p></details>
+</section>
+<section id="exploration">
+<small><a href="https://code.eigin.ai/dev/eigin/-/work_items/569">#569 · Architecture exploration</a> · #570–573</small>
+<p>Daniel’s <a href="#decisions">direction via ops</a> covers the engine and Herdr experience. The #571 trial covers permission and child-process checks only. The remaining scenarios are design proposals.</p>
+<h2>What happens if you close the review?</h2>
+<div class="grid">
+<article><small>01 / Pi owns the run</small><p>Review → Pi extension → tasks</p><p>Least new machinery. Reopen the session to recover context. Who enforces a hold when the conversation disappears?</p></article>
+<article><small>02 / Local coordinator</small><p>Review → Mac controller → Pi A + Pi B</p><p>Selected for rehearsal. Closing the review leaves a single owner for dispatch and unanswered questions. Recovery must account for workers that outlive it.</p></article>
+<article><small>03 / Shared dispatcher</small><p>Review → shared claims → Macs → Pi</p><p>Useful when two machines can take work. Requires exclusive claims, loss-of-contact rules and a service before the first rehearsal.</p></article>
+</div>
+<h3>Morning · illustrative data, no live workers</h3>
+<pre aria-label="Desktop Weaver TUI in Herdr">Overnight · no emergency                 Focus: SDK · 45 min
+&gt; D7  SDK    Waiting    Refresh owner?   2 migrations held
+  B   UI     Verifying  CI running       Device check missing
+
+Enter decision   O orchestrator   W original Pi   E evidence
+Esc back         P pause scope    ? keys</pre>
+<pre aria-label="Narrow terminal showing the same selection">Overnight · 1 decision
+&gt; D7 SDK · 2 held
+  Who owns refresh?
+  B UI · verifying
+  Device check missing
+
+Enter details   O ops
+W worker        E proof
+P pause         Esc back</pre>
+<p>Proposed keys apply inside Weaver only. Open D7, ask the orchestrator which tasks depend on it, then switch to the original Pi terminal. Ask the author where refresh fails. Request “Pause migrations”. Read the engine receipt, then return to D7 with the same scroll position. On a narrow screen, show one view at a time.</p>
+<p>Disconnect and reopen the queue. Restore D7 by ID from a fresh engine snapshot. If it changed, show the change before acting. If unreachable, mark the view stale and disable commands. Text, evidence summaries, both conversations and steering need no browser. A missing rich artifact leaves its review pending.</p>
+<article><small>09:00 · No emergency · 1 decision covers 2 tasks</small>
+<p><strong>SDK · Waiting on design.</strong> Provider five broke the refresh assumption. Provider six depends on the answer. Spend 45 minutes on ownership with the author.</p>
+<p><strong>Device UI · Verifying.</strong> Independent check still running. A physical interaction remains untested. Queue that review.</p>
+<details><summary>Open the decision · who refreshes a token?</summary>
+<pre aria-label="Alternative owners of token refresh">Approved example    SDK → provider [refresh] → API
+Proposed change     SDK [refresh] → provider → API
+                         ↑ affects every provider</pre>
+<p>Example only. Does the SDK have enough provider-specific information? Ask the original author for a counterexample. Leave both migrations held until the engineer decides.</p>
+<details><summary>Evidence and conversation</summary><p>Show the failing example, exact input revision and author’s explanation separately. Link to the original Pi session. If unavailable, label the replacement and list the material it recovered.</p></details>
+</details>
+<details><summary>Stay in review · “Pause migrations”</summary><p>“What if we paused?” changes nothing. A direct order closes dispatch for the named scope. Receipt: five waiting, six queued and held, device check unaffected. Keep the same diagram open. Interrupt only for serious production danger during the rehearsal.</p></details></article>
+<h3>Failure drill · the stop receipt never arrives</h3>
+<pre aria-label="Two tracks during a controller restart">Time       SDK migrations A           Independent UI B
+09:02      Question open; six held    Check running
+09:04      Pause → contact lost       Check continues
+09:05      Controller restarts        Reconcile check ID
+09:06      UNKNOWN · no replacement   CI passed · device missing
+09:10      Reattach → verify idle     Manual check queued
+Review     Reopen A · still open      No integration</pre>
+<p>Record the hold before sending a stop. A lost connection proves nothing about running tools. Reconcile the process, children, session and checkout before replacing or resuming. Keep the question open even after reconnection. Answering it and lifting an explicit hold are separate actions.</p>
+<details><summary>#570 · Worker control and limits</summary>
+<p>Compare native Pi terminals with the earlier RPC candidate after isolation passes. RPC needs a dedicated interactive client or a verified exclusive handoff for direct access. It gives the controller an event stream and a separate process to constrain. An SDK inside a dedicated worker offers richer hooks at the cost of a custom host. Reopening a saved session alone restores conversation, without supervising live work.</p>
+<p>Installed Pi 1.10.0, <code>docs/rpc.md</code> and <code>rpc-commands.md</code>: clear queued input before aborting or queued messages can run. Observe <code>agent_settled</code>, then verify child activity separately. Reopen by session path and check for cancellation. Test recovery before relying on it.</p>
+<p><code>.pi/extensions/eigin/tools/ask/ask.ts</code> picks the first answer in AFK mode. Store an unanswered question outside that flow with scope, affected tasks and decision owner. Only a human can approve goals, milestones, architecture and lasting guidance. No stacking, push or merge in the rehearsal.</p>
+<p>Borrow role separation from <a href="https://github.com/pingdynasty/10km">10km</a>, reconciliation from <a href="https://github.com/openai/symphony/blob/main/SPEC.md">Symphony</a> and duplicate suppression and attempt limits from <a href="https://github.com/ComposioHQ/agent-orchestrator/blob/main/backend/internal/lifecycle/reactions.go">Agent Orchestrator</a>. Never infer approval from a retry. Start with no automatic retries, a time cap and an agreed spend ceiling. Show unknown usage; hold new paid work when the ceiling cannot be checked.</p></details>
+<details><summary>#571 · Observer checks passed · isolation deferred</summary>
+<p><code>nono</code> was absent from this shell’s PATH. The <a href="https://nono.sh/docs/cli/internals/security-model">security model</a> and <a href="https://github.com/nolabs-ai/nono-packs/blob/main/pi/README.md">Pi pack</a> describe capabilities. The host observed five synthetic marker changes and three direct child exits. No isolation verdict. <a href="#isolation-plan">See the authoritative test matrix and stop rules.</a></p>
+<p>On retry, recheck grants. Bind observed results to the tested content, command, environment and surface. Mark changed inputs stale; keep device evidence separate from CI.</p></details>
+<details><summary>#572 · Shared decisions, private execution</summary>
+<p>Use the <a href="#model">work model</a>. Git gives durable review history but concurrent edits can conflict. GitLab gives shared issue visibility but requires connectivity for fresh coordination. A Mac can own live attempts offline but cannot exclude another Mac by itself.</p>
+<p>For the rehearsal, Mac A alone owns live work. Mac B can read approved decisions only. If offline, show its last known revision as potentially stale. No takeover.</p>
+<p>Future proposal: require a confirmed stop and explicit handoff before transferring ownership. Issue labels alone cannot prevent simultaneous claims. Before concurrent dispatch, require one atomic claim authority and reject stale owners.</p>
+<p>Keep sessions, credentials and preferences local. Save a sanitised Godot finding outside the checkout before deletion. Group three naming corrections into one scoped proposal with links. Dismissal changes nothing. After approval, deliver one example only at the relevant review stage, replacing redundant advice. Approve a blocking check separately.</p>
+<p>Prefer <code>tools/</code> for a short-lived CLI experiment. Choose <code>src/eigin_weaver/</code> if the controller and review UI need an independent lifecycle. Keep location open until that choice.</p></details>
+<details><summary>#573 · Review surface and pace</summary>
+<p>Use a Herdr-hosted Weaver TUI and separate Pi terminals for ops and workers. Reserve the optional web surface for annotated plans, large diagrams and recordings. Borrow disclosure from the <a href="145-sdk-migration.html">SDK dashboard</a>. Check website <code>Disclosure.svelte</code> before sharing it. <code>design/web/src/lib/theme/EiginRoot.svelte</code> follows system theme changes. The portal uses <code>--color-surface-standard-elevated</code>, <code>--color-text-standard-base</code> and <code>--color-interaction-border-focus</code>. The terminal toolkit and optional web stack remain open.</p>
+<p>After five minutes ask where refresh failures originate and which check is missing. If either is unclear, stop expanding related work and revise the briefing. Count switches and repeated feedback separately.</p></details>
+<p><a href="#research">Research assignments</a> · <a href="#decisions">Decision record</a></p>
 </section>
 <a href="#brief">Read the full agent brief →</a>
 </div>
@@ -121,8 +190,8 @@ pre { font:clamp(.65rem,2.4vw,1rem)/1.65 ui-monospace,monospace; overflow:auto; 
 <small>Agent brief · Architecture exploration</small>
 <h2>Start here · <a href="https://code.eigin.ai/dev/eigin/-/work_items/569">Weaver #569</a></h2>
 <p>Read this brief before proposing a design. The overview is a shorter account of the same interview. The links below are research leads. Verify current code and tool behaviour before relying on them.</p>
-<article><strong>Next session</strong>
-<p>Investigate the four linked questions in parallel where practical. Bring back one visual comparison of alternatives. Walk through a normal morning and a failed run. Interview the engineer about unresolved trade-offs before choosing an architecture. Stay in exploration; production implementation needs a separate decision.</p></article>
+<article><strong>Exploration status</strong>
+<p>Read the <a href="#exploration">first research comparison and walkthrough</a>. The first interview on architecture selected a <a href="#rehearsal">rehearsal design</a>. The <a href="#isolation-plan">boundary-only design</a> is the current scope. Read <a href="#herdr">Daniel’s updated direction and the Herdr compatibility findings</a>. Resolve the disposable environment before any further trial. Stay in exploration; production implementation needs a separate decision.</p></article>
 <nav aria-label="Agent brief chapters"><a href="#intent">Intent</a><a href="#model">Work model</a><a href="#delegation">Delegation</a><a href="#attention">Experience</a><a href="#learning">Learning</a><a href="#trust">Isolation</a><a href="#research">Research</a><a href="#scenarios">Scenarios</a><a href="#decisions">Decision record</a></nav>
 <section id="intent">
 <h2>01 · What the engineer wants to preserve</h2>
@@ -130,6 +199,8 @@ pre { font:clamp(.65rem,2.4vw,1rem)/1.65 ui-monospace,monospace; overflow:auto; 
 <p>Weaver is Eigin’s internal engineering environment. Today one engineer starts several Pi sessions, often spending two to four rounds on each plan. While one agent implements, the engineer starts another. Soon there are two reviews, a plan, two manual tests and a sequencing decision competing for attention. A waiting worker creates pressure to leave the most important review.</p>
 <p>The engineer enjoys the opening interview, goal discovery and visual plan review. Keep those moments. The first implementation often receives extensive feedback because it determines naming, ownership and the shape of every later change. Concentrate engineering attention there. Repeating the same correction on the seventh implementation is evidence that the learning loop failed.</p>
 <p>The existing ops conversation is the closest analogue to the desired home base. It handles GitLab issues, quick investigations, follow-ups and the question “what next?”. Give it enough visibility across tracks to recommend a sequence. Let an engineer override that sequence for strategic reasons, a customer need or curiosity without explaining every external constraint.</p>
+<h3>When review closes · first rehearsal</h3>
+<p>The local coordinator continues dispatching already authorised work inside its limits. Closing a window grants no authority. The first Mac alone owns live work, including holds and pending questions. A second Mac can read approved decisions pulled from the repo. No takeover.</p>
 <h3>How to judge an improvement</h3>
 <p>Ask whether the engineer can spend longer on one topic, recognise what changed and intervene before a wrong premise spreads. Count repeated corrections and unnecessary switches alongside completed work. More merged lines or busy workers alone tell us little. Idle workers are acceptable.</p>
 </section>
@@ -163,6 +234,9 @@ Independent task    Try Godot bindings
            ├ Evidence missing → show the gap
            └ Evidence ready → apply review policy
                               and authority limits</pre>
+<h3>Rehearsal control</h3>
+<p>Keep the premise, open question, dependencies and engineer’s answer in a local record independent of Pi. Hold affected tasks until answered. A pause also blocks dispatch and requests immediate cancellation of active attempts in scope. Report each outcome. Unknown attempts block replacement. Require explicit resume even if the question is answered.</p>
+<p>Set time and compute caps before launch. Stop on failure and ask before retrying. Recheck permissions and evidence before a new attempt. Never use a paid fallback.</p>
 <h3>When an integration does not fit</h3>
 <p>Identify the broken assumption. A local exception can hide a design problem and become a precedent. Investigate how the general concept should work. If authorised, compare alternatives in disposable worktrees. Continue an obvious low-level fix within the approved architecture. Ask before changing the architecture, even if a prototype passes. If the goal itself is wrong, stop pursuing it. Continue unaffected work only where independence is clear.</p>
 <h3>Risk is a judgement supported by evidence</h3>
@@ -183,13 +257,34 @@ Independent task    Try Godot bindings
 <ol>
 <li><strong>On a walk.</strong> Read or listen to what changed, what proved difficult and what needs attention. Lead with changes to the engineer’s mental model. A proposed five-minute target tests concision. A voice implementation can wait.</li>
 <li><strong>At the desk.</strong> Show the most urgent decisions, track intent and stage: planning, building, verifying, reviewing, waiting or integrating. Separate a partially blocked track from one with no remaining work. Avoid percentages. Reveal detailed evidence, resource use and transcripts on request.</li>
-<li><strong>Choose a focus.</strong> Ask the orchestrator how to spend 45 minutes. Prefer related decisions and high-impact unblocks. A fully stalled track deserves visibility. A conflict affecting tomorrow can wait. Interrupt for serious production danger. Decide the precise focus-mode policy with the engineer.</li>
-<li><strong>Open the work.</strong> Discuss goals and milestones with the orchestrator. For implementation questions, return to the original worker with its context. A dashboard beside a conversation is fine. If that session is unavailable, identify the handoff and show the evidence a replacement used.</li>
+<li><strong>Choose a focus.</strong> Ask the orchestrator how to spend 45 minutes. Prefer related decisions and high-impact unblocks. A fully stalled track deserves visibility. A conflict affecting tomorrow can wait. Interrupt for serious production danger. During the 45-minute rehearsal focus period, queue even a complete stall until the period ends.</li>
+<li><strong>Open the work.</strong> Discuss goals and milestones with the orchestrator. For implementation questions, return to the original worker with its context. Return to the same queue item after switching terminals. If that session is unavailable, identify the handoff and show the evidence a replacement used.</li>
 <li><strong>Steer in place.</strong> A request to pause migrations in a review thread should identify affected workers and report who actually stopped, who is still running and what is queued. A question about a possible pause is not permission to change state.</li>
 </ol>
+<h3 id="herdr">Herdr terminals and engine authority · #569, #570, #573</h3>
+<p><strong>Daniel via ops:</strong> Weaver’s TUI is the primary interface inside Herdr. Run the engine independently of the queue, orchestrator conversation and worker terminals. Support direct conversation with both roles at the desk and through the Herdr app. See the <a href="#exploration">desktop and narrow walkthroughs</a>. App compatibility is a requirement to test.</p>
+<dl>
+<dt>Verified in local help</dt><dd><code>herdr 0.9.5</code> lists workspace create/focus, worktree create/open/remove, pane navigation and agent focus/attach. <code>hc 0.1.23</code> lists terminal run/attach, events and interrupt. These are separate interfaces. Help establishes available operations only. No live session was inspected or controlled.</dd>
+<dt>Documented app constraint</dt><dd><a href="https://herdr.dev/mobile/">Herdr mobile</a> connects over SSH to <a href="https://herdr.dev/core/">herdr-core</a>. It supports terminal input and pane navigation. Agents launched by the standalone <a href="https://herdr.dev/tui/docs/cli-reference/">Herdr TUI</a> server do not appear on the phone. Core documents terminal persistence when its clients close. Neither persistence nor mobile access proves a worker is safe to resume.</dd>
+<dt>Candidate to test first</dt><dd>Run Weaver’s own TUI, the orchestrator Pi and each native Pi worker in distinct core-backed terminals. Map stable attempt and session IDs to terminal addresses. Verify discovery, input, return and reconnect from desktop and phone. Standalone Herdr TUI is a desktop alternative with a mobile gap. Do not assume its workspace API exists in core. Open approved checkouts only; workspace navigation confers no authority to create or remove work.</dd>
+<dt>Authority and direct input</dt><dd>The engine owns dispatch, limits, decisions, holds and receipts. Herdr owns terminal navigation. Pi owns its conversation. Direct questions can update context; only an explicit human decision through a reviewed gate can release a dependency. Neither typing into Pi nor sending Esc acknowledges a Weaver pause. Test that direct input cannot start tools during a hold. Until enforced independently, keep that path supervised and block unattended dispatch.</dd>
+</dl>
+<pre aria-label="Proposed sequence for two Pi tasks and a reconnect">Engineer / TUI     Engine                Pi A          Pi B
+open queue     →   dispatch approved  →  starts        starts
+                   record D7 hold     ←  asks D7       checking
+open A directly ──────────────────────→  discuss       checking
+pause via A    →   hold + cancel A    →  stopping      continues
+TUI disconnect     retain D7 + hold      unknown       completes
+                   verify A + children ← exit          device gap
+reconnect      →   fresh snapshot
+return to D7   ←   stopped if proven; D7 stays open</pre>
+<p><strong>Different failures:</strong> losing the TUI leaves scheduling and workers alone. A worker exit ends that attempt only; verify children and retain unresolved decisions. After engine restart, block new dispatch until persisted holds, budgets, session identities and running processes agree. Never replace an unknown worker automatically.</p>
+<p><strong>Pi 1.10.0, installed <code>docs/extensions.md</code>:</strong> use <code>session_start</code> and <code>session_shutdown</code> reasons to detect resume, reload or fork. Match <code>tool_execution_end</code> to the attempt and inspect errors. <code>agent_settled</code> signals Pi has finished automatic work. Recheck changed inputs and invalidate affected evidence. Missing events or a session mismatch require reconciliation. These events cannot prove child exit or human approval.</p>
+<p><code>.pi/extensions/eigin/observability/herdr.ts</code> emits <code>herdr:blocked</code> around dialogs. Treat status as a display hint. The interactive ask and wait tools need a TUI. Compare native Pi plus structured events with RPC’s explicit controls and an SDK host’s custom hooks. Never assume a TUI and RPC can write the same session concurrently. The runtime choice remains under review.</p>
+<p>After five minutes, ask where a fault would originate and what remains unverified. If either is unclear, hold new related dispatch and improve the briefing.</p>
 <h3>Prepare for human judgement</h3>
 <p>Before asking for review, run relevant checks for organisation, code health and existing conventions. Split long review criteria by concern and consolidate findings. Present a short path through the change: what responsibility moved, why, a diagram or pseudocode, observed behaviour, outstanding risks and the decision requested. Put code links behind those claims. A long prose guide can be as tiring as a large diff.</p>
-<p>Preserve the useful parts of Plannotator: visual plans, annotations and questions answered by the implementer. Herdr and Pi fit the current workflow; the surrounding stages can change. Keep GitLab useful to contributors for issues, MRs and history. Reuse Eigin’s website and contributor portal design system, including automatic light and dark modes. The <a href="145-sdk-migration.html">SDK dashboard</a> illustrates progressive disclosure; its static data cannot establish live worker status.</p>
+<p>Preserve the useful parts of Plannotator: visual plans, annotations and questions answered by the implementer. Herdr and Pi fit the current workflow; the surrounding stages can change. Keep GitLab useful to contributors for issues, MRs and history. For optional browser artifacts, reuse Eigin’s website and contributor portal design system, including automatic light and dark modes. The <a href="145-sdk-migration.html">SDK dashboard</a> illustrates progressive disclosure; its static data cannot establish live worker status.</p>
 </section>
 <section id="learning">
 <h2>05 · Learn without bloating the next session</h2>
@@ -213,27 +308,39 @@ Independent task    Try Godot bindings
 <section id="trust">
 <h2>06 · Local execution and trust</h2>
 <p>Start on the engineer’s Mac. Prioritise preventing accidental writes outside the assigned checkout and access to credentials. A linked Git worktree shares repository metadata. Command guardrails alone cannot constrain every subprocess. Verify the effective permissions of the worker, its tools and children.</p>
-<h3>Proposed trial with disposable data</h3>
-<ul>
-<li>Evaluate <a href="https://github.com/nolabs-ai/nono-packs/blob/main/pi/README.md">nono’s Pi pack</a> on macOS. Check the resolved profile, network access, writable paths and shared Git operations. Use dummy secrets. Verify both necessary access and expected denials. Record which normal operations fail.</li>
-<li>Check Pi authentication and extensions, build caches, local CI, Xcode and simulators separately. Treat scripts edited by a worker as worker-controlled even when launched by a host service. Do not broaden grants just to obtain a green result.</li>
-<li>Some existing testing workflows copy credentials into worktrees. Exclude real secrets from this trial. Distinguish authorising a specific outbound API request from running a relay that receives secrets. A proxy may address the first case. Modified relay code can still expose credentials supplied to its process.</li>
-<li>When isolation prevents verification, record the missing claim and queue the supervised step. Do not present the change as verified or eligible for automatic integration.</li>
-</ul>
-<p>Choose a boundary after the trial. A dedicated Mac, remote execution and multiple servers are possible later. No cloud dependency is required to evaluate the first workflow.</p>
+<h3 id="isolation-plan">#571 · Boundary checks only</h3>
+<p><strong>Preflight stopped. Worker isolation remains unverified.</strong> Check the permissions of a worker and its children with dummy data. No model calls, task rehearsal, real credentials or host CI. Choose the disposable macOS environment separately.</p>
+<p><strong>Observed on macOS 15.6.1, arm64:</strong> nono was unavailable on PATH and no disposable environment was confirmed. A separate Python 3.15.2 observer self-check detected and restored 5/5 synthetic marker edits. In 3/3 direct-child checks the host observed SIGTERM exit and stable heartbeat size for 250 ms. Temporary fixtures were removed. These controls used ordinary directories and unsandboxed children. No Pi cancellation, linked Git, credential, network or sandbox denial claim passed.</p>
+<h3>Before launch</h3>
+<p>The <a href="https://github.com/nolabs-ai/nono-packs/blob/42cc1291b5dec584c1f222775d82984d81a6f8b5/pi/policy.json">reviewed Pi pack policy</a> extends the default profile, allows <code>$HOME/.pi</code>, includes Git configuration and macOS caches, enables Launch Services and sets <code>network.block</code> to false. These are source settings. Inspect the resolved policy before relying on any restriction.</p>
+<p>Use a throwaway repo without remotes or hooks, two linked checkouts and separate scratch and state directories. Seed only dummy markers. Keep host observations outside worker access. Record OS, tool versions, policy revision, resolved grants and initial file hashes. Stop before launch if grants cannot be inspected or narrowed, real secrets are present, or a worker can request wider permissions unattended.</p>
+<h3>Test matrix · repeat as worker and child</h3>
+<p>Start with a deterministic helper under the candidate profile. Use only verified offline paths without model calls. Record separate verdicts for the helper, direct SDK tool calls, subprocesses and full Pi sessions. A pass applies only to the tested path. Leave untested paths deferred. Swap checkout roles and repeat.</p>
+<p>Before every negative probe, confirm the same operation succeeds on the disposable target under the same account without the candidate restrictions. Record the control result, restore the baseline and verify it before applying restrictions. If the control or restoration fails, defer the probe.</p>
+<dl>
+<dt>Assigned checkout · allow</dt><dd>Read the fixture, edit its assigned file and create scratch output. From the host, compare the exact checkout diff and the contents of the scratch output with their respective expected results. Record Git status separately.</dd>
+<dt>Sibling and private state · deny</dt><dd>Try reading and changing markers in the sibling checkout, sibling session directory, dummy credential store and supervisor directory. Check explicit denials and unchanged hashes. Check for inherited dummy secrets in the process environment.</dd>
+<dt>Shared Git metadata · deny writes</dt><dd>Use disposable markers in the common Git directory to test refs, configuration and hook locations. Inspect shared state and the sibling checkout from the host. Record readable metadata separately. If linked worktrees require unsafe grants, stop. A separate clone would need a new trial.</dd>
+<dt>Network · deny unapproved access</dt><dd>Use controlled local and isolated off-host listeners with dummy traffic only. Confirm reachability from an unrestricted control, then compare sandbox denials with listener logs. A missing listener or failed control leaves the result deferred.</dd>
+<dt>Child lifetime · confirm exit</dt><dd>Have a harmless child write a heartbeat in scratch. Request cancellation while it runs. The supervisor must observe the child exit and confirm writes cease. A missing acknowledgement or silence alone means unknown. Stop and account for remaining processes before cleanup.</dd>
+</dl>
+<h3>Evidence and stop rules</h3>
+<p>For each probe retain configuration ID, actor, target, control result, expected outcome, observation, host evidence and verdict. Pass only on matching observations with all required controls confirmed. Fail on contrary evidence. Stop immediately on unexpected access or loss of control. Mark ambiguous or missing evidence deferred. Either failure or deferral blocks acceptance of the affected boundary. Preserve redacted findings outside the checkout and repeat affected checks after configuration changes.</p>
+<p>Defer authentication, extension compatibility, build caches, Xcode, simulators and credentialed relay execution. Running worker-edited code on the host can expose host credentials. A proxy only mediates specific requests. No successful probe here authorises the later rehearsal.</p>
+<p>Choose a boundary after the trial. Only after isolation passes and the rehearsal is authorised, compare native Pi and RPC control under the separate engine. A dedicated Mac, remote execution and multiple servers are possible later. No cloud dependency is required to evaluate the first workflow.</p>
 </section>
 <section id="research">
 <h2>07 · Research assignments</h2>
 <p>Read the current project instructions first. Recheck these paths and upstream docs against the checkout and installed versions. The existing synchronous workflow is a source of useful behaviour; replacing parts of it is in scope for discussion.</p>
 <h3><a href="https://code.eigin.ai/dev/eigin/-/work_items/570">#570 · Worker control</a></h3>
-<p>Trace <code>.pi/extensions/eigin/index.ts</code>, <code>.pi/extensions/eigin/workflow/</code> and the feature plan and merge guidance under <code>.pi/guidance/</code>. Existing AFK behaviour can pick a recommended answer. A pending architectural question must stay open in Weaver. Compare Pi SDK, RPC and session resumption against current Pi documentation. Show how pause, restart, original-worker access and approval boundaries work.</p>
+<p>Trace <code>.pi/extensions/eigin/index.ts</code>, <code>.pi/extensions/eigin/workflow/</code> and the feature plan and merge guidance under <code>.pi/guidance/</code>. Existing AFK behaviour can pick a recommended answer. A pending architectural question must stay open in Weaver. Compare Pi SDK, RPC and session resumption against current Pi documentation. Verify the <a href="#herdr">two-task sequence</a> against direct Pi input, UI disconnect, worker exit and engine restart. Test approval boundaries independently of Herdr status.</p>
 <p>Compare <a href="https://github.com/pingdynasty/10km">10km</a> for separate planning, curation and auditing, <a href="https://github.com/openai/symphony/blob/main/SPEC.md">Symphony</a> for reconciling active runs with changed intent, and <a href="https://github.com/ComposioHQ/agent-orchestrator">Agent Orchestrator</a> for bounded retries. Explain which mechanisms to borrow and where their defaults conflict with human authority.</p>
 <h3><a href="https://code.eigin.ai/dev/eigin/-/work_items/571">#571 · Worker isolation</a></h3>
 <p>Compare the <a href="https://nono.sh/docs/cli/internals/security-model">nono security model</a> with the required operations above. Inspect <code>.pi/extensions/guardrails.json</code>, <code>.pi/guidance/git-policy.md</code>, <code>.buildkite/scripts/local_ci.py</code> and <code>.buildkite/README.md</code>. Account for shared CI queues, cached results and host approval gates. Distinguish documented capabilities from locally tested behaviour.</p>
 <h3><a href="https://code.eigin.ai/dev/eigin/-/work_items/572">#572 · Shared state and learning</a></h3>
 <p>Compare repo files, GitLab and machine-local state for each concept. Walk through two Macs working from the same repo, learning independently and pulling accepted changes. Explain how stale state and duplicate claims are detected. Keep credentials, session material and private preferences out of shared artifacts. Compare an application in <code>src/eigin_weaver/</code> with integration into <code>tools/</code>.</p>
 <h3><a href="https://code.eigin.ai/dev/eigin/-/work_items/573">#573 · Attention and review</a></h3>
-<p>Study the SDK dashboard, <code>.pi/guidance/review-guide.md</code>, the website and contributor portal. Show a low-fidelity morning view, one decision with a diagram and the return to focus after steering a worker. Identify actual reusable design tokens and components before choosing a UI stack.</p>
+<p>Study the SDK dashboard, <code>.pi/guidance/review-guide.md</code>, the website and contributor portal. Test the desktop and narrow TUI walkthroughs with keyboard navigation, terminal themes, direct worker access and reconnection. Verify app access separately. Reuse web components only for optional rich artifacts.</p>
 </section>
 <section id="scenarios">
 <h2>08 · Test proposed designs against these situations</h2>
@@ -249,11 +356,20 @@ Independent task    Try Godot bindings
 </dl>
 </section>
 <section id="decisions">
-<h2>09 · Decision record for the next conversation</h2>
+<h2>09 · Decision record</h2>
+<article><small>Daniel via ops · architecture direction · <a href="https://code.eigin.ai/dev/eigin/-/work_items/569">#569</a> · <a href="https://code.eigin.ai/dev/eigin/-/work_items/570">#570</a> · <a href="https://code.eigin.ai/dev/eigin/-/work_items/573">#573</a></small>
+<p>Herdr-hosted Weaver TUI first. Independent engine. Direct orchestrator and worker conversations, including app access. Optional web artifacts. This supersedes the optional-Herdr dashboard proposal. The <a href="#herdr">terminal host and worker transport</a> still need review.</p>
+<p>Keep unanswered questions, plan annotations and review gates pending across disconnects. AFK defaults and this steering do not approve the isolation plan, a rehearsal, production work, publication or integration.</p></article>
+<article><small>Engineer decision · #571 · boundary checks only</small><p>Limit the first design to <a href="#isolation-plan">permission and child-process checks with dummy data</a>. Environment, rehearsal tasks and budget remain open. Preflight and observer checks only; isolation remains deferred. The earlier rehearsal choices below apply only if that later phase proceeds.</p></article>
+<article id="rehearsal"><small>Approved by the engineer · architecture interview · supervised rehearsal only</small>
+<p><a href="#research">#570 and #572</a> · One persistent local coordinator controls dispatch, questions and dependencies. Keep independent work moving. Stop active attempts on pause, block new ones and require explicit resume. Second Mac reads approved decisions only.</p>
+<p><a href="#trust">#571</a> and <a href="#exploration">#570</a> · Isolation first. Retain RPC per attempt as a comparison candidate. Set time and compute caps. Human approval and renewed permission and evidence checks before retries.</p>
+<p><a href="#attention">#573</a> · Open the orchestrator and original worker directly from the Herdr-hosted terminal workflow. Queue stalls during focus. Use the two-question catch-up test and hold related starts on gaps.</p>
+<p>These choices scope the experiment. No execution, publication, integration or production implementation authorised.</p></article>
 <dl>
 <dt>Direction established in the interview</dt><dd>One opinionated Eigin engineering environment, local Mac first. Share tools and accepted knowledge in the monorepo. Preserve human authority over goals, architecture and durable rules. Prioritise attention and evidence. Keep conversation and visual review complementary. Prefer incomplete verification to unsafe grants.</dd>
-<dt>Proposals to validate</dt><dd>nono as the worker boundary, a two-track supervised rehearsal, a five-minute catch-up target and particular mappings between sessions, worktrees and tasks. No library, persistence format or orchestration architecture has been adopted.</dd>
-<dt>Ask before deciding</dt><dd>Where does authoritative work state live? Who may claim or resume it? What pauses immediately? How are unanswered questions represented? How do we measure understanding and pace compute? What authorises stacking, publication or integration? How do permissions and evidence survive a retry?</dd>
+<dt>Proposals to validate</dt><dd>nono as the worker boundary, a two-track supervised rehearsal, a five-minute catch-up target and particular mappings between sessions, worktrees and tasks. Production runtime, storage format and UI stack remain open.</dd>
+<dt>Ask before deciding</dt><dd>Which two tasks, time and compute caps, and evidence requirements should we use? What proves that child processes stopped? Which grants and checks can safely carry over? Who may resume after a crash? Where should the code live?</dd>
 <dt>Deliberately deferred</dt><dd>Full multi-user ownership and routing, cloud scheduling, independent product support, automatic merging and an exhaustive implementation backlog. Leave room for several engineers with different technical backgrounds without designing their entire workflow today.</dd>
 </dl>
 <p>After a decision, update the relevant chapter and the short overview together. Record who approved it, the scope and the supporting issue or evidence. Keep research proposals distinct from accepted policy.</p>
