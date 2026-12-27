@@ -1,6 +1,6 @@
 # Weaver prototype findings
 
-These completed experiments used the local #570 checkout based on `86c127af` with uncommitted changes. They inform the plan. They do not establish that a fresh clone contains a working implementation.
+These experiments inform the plan. The mobile and scheduling trials used the local #570 checkout based on `86c127af` with uncommitted changes. The question experiment is preserved separately. None of these trials establishes live support on `main`.
 
 ## Mobile navigation
 
@@ -19,3 +19,15 @@ These completed experiments used the local #570 checkout based on `86c127af` wit
 - [x] A worker finishing a draft triggered an ops review. Ops requested missing content and verified the revision.
 
 **Open:** The trials used temporary local delivery wrappers. A watcher exiting forgot the duty. Ordinary Pi input could not authenticate a sender or atomically protect concurrent typing. [Continuity](milestones/continuity.md) covers the next checks.
+
+## Structured questions
+
+**Can Ops answer a routine question without driving a terminal?** Yes, in an isolated fixture. A separate client answered a synthetic question over a Unix socket. The real Pi dialog and worker were not connected.
+
+[Experiment and tests at 26e432ff](https://code.eigin.ai/dev/eigin/-/tree/26e432ffa1583e6a81ea12f1d2fcd4aedbe65431/tools/experiments/weaver-questions) · [Production work #575](https://code.eigin.ai/dev/eigin/-/work_items/575)
+
+- [x] A single resolver accepted at most one result per live invocation. Local input, delegated replies, cancellation and shutdown competed for that result. The test launcher supplied identity and scoped grants. No result established human approval.
+- [x] After losing a receipt, the client queried the original request and recovered the result without repeating completion. A new runtime or an evicted receipt returned unknown. Keep the duty open in that case.
+- [x] A long-running question exposed a retention bug: 32 later questions finished first, then the original answer lost its receipt immediately. Keeping the last 32 **settlements** instead of the last 32 opened questions fixed the retry. All 17 tests passed.
+
+**Before live use:** Establish who can issue and revoke delegation and how credentials stay out of worker reach. The fixture used mutually authenticated TLS with temporary test identities. It did not demonstrate isolation between processes running as the same user. Keep remote answers off until that boundary is verified. Test the original dialog alongside a real client, including disconnects, disposal and worker resumption. A receipt alone cannot prove the worker continued. The production transport remains open.
