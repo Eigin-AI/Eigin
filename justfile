@@ -10,6 +10,15 @@ tools     := "cargo run --quiet --manifest-path tools/Cargo.toml --"
 
 # --- Cross-cutting ---
 
+[doc('Remove local build outputs: [all|tools|weaver|sdk|cli|relay|ios|webapp|website|contributor|docs] [--dry-run]')]
+[positional-arguments]
+clean *args:
+    #!/usr/bin/env bash
+    set -euo pipefail
+    build=$(mktemp -d)
+    trap 'rm -rf -- "$build"' EXIT
+    cargo run --quiet --locked --manifest-path tools/clean/Cargo.toml --target-dir "$build" -- "$@"
+
 [doc('Manage versions: show | sync | check')]
 [positional-arguments]
 version action *args:

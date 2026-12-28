@@ -100,6 +100,7 @@ docs/book
 ## Rust
 src/eigin_relay/target/
 tools/target/
+tools/clean/target/
 
 ## Build logs
 logs/

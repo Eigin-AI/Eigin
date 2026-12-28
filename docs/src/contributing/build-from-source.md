@@ -61,6 +61,8 @@ Use `just <command> <target> [variant] [options]`. For example, `just build webs
 | `just test` | iOS, relay unit tests, CLI, SDK (Rust, Apple and web), gallery/shared UI, webapp, website standard checks and contributor app and content checks. Includes SDK web and webapp browser tests. |
 | `just lint` and `just format` | iOS Swift, relay and CLI Rust, SDK Rust/Swift/web, webapp, website, contributor, gallery/shared UI (including ESLint), docs Markdown except signed agreements, and Rust tooling. Lint also validates iOS localization. |
 
+Run `just clean --dry-run` to preview build outputs, then `just clean` for this checkout or `just clean weaver` for one target.
+
 ### Local CI
 
 Worktrees share one CI slot and up to 25 GiB of cached builds per user. CI defaults to three build jobs and checks for 20 GiB free before starting a suite. `just ci --plan` skips the queue. `just test` and `just run` keep their own build outputs and can run independently.
