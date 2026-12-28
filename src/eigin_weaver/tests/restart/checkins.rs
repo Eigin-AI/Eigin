@@ -305,3 +305,6 @@ fn idle_check_skips_hold_and_uncertain_delivery_without_blocking_independent_wor
     let report = success(repo.status());
     assert!(report.contains("Hold: Ask Daniel") && report.contains("Blocked: unknown delivery"));
 }
+
+#[path = "holds.rs"]
+mod holds;

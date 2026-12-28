@@ -1,8 +1,10 @@
 //! Repository-local responsibilities and deterministic check-ins.
 mod check;
+mod holds;
 use anyhow::{Result, ensure};
 pub use check::*;
 use chrono::{DateTime, Utc};
+pub use holds::HoldChange;
 use serde::{Deserialize, Serialize};
 use std::collections::HashSet;
 
@@ -50,7 +52,7 @@ pub enum Delivery {
 }
 
 /// A check-in with an absolute fallback time.
-#[derive(Serialize, Deserialize)]
+#[derive(Clone, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Wait {
     pub event: String,
@@ -123,7 +125,7 @@ impl Snapshot {
         });
         ensure!(track == snapshot.track, "another track is selected");
         snapshot.upgrade();
-        duty.progress = Some(Progress::default());
+        duty.progress = Some(Progress::new(snapshot.version));
         snapshot.duties.push(duty);
         snapshot.validate()?;
         Ok(snapshot)
@@ -132,7 +134,7 @@ impl Snapshot {
     /// Reject unsupported or ambiguous state before reading or updating it.
     pub fn validate(&self) -> Result<()> {
         ensure!(
-            matches!(self.version, 1 | 2),
+            matches!(self.version, 1..=3),
             "unsupported snapshot version {}",
             self.version
         );
@@ -143,11 +145,11 @@ impl Snapshot {
             validate_id(&duty.id)?;
             ensure!(seen.insert(&duty.id), "duplicate duty {}", duty.id);
             ensure!(
-                duty.progress.is_some() == (self.version == 2),
+                duty.progress.is_some() == (self.version >= 2),
                 "invalid progress for snapshot version"
             );
             if let Some(progress) = &duty.progress {
-                progress.validate(&duty.state)?;
+                progress.validate(&duty.state, self.version)?;
             }
             duty.validate()?;
         }

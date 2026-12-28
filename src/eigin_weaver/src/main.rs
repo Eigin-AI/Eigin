@@ -22,6 +22,15 @@ enum Action {
     Status,
     /// Observe current waits once and persist any new reminders.
     Check(actions::Check),
+    /// Pause one waiting duty on explicit human instruction.
+    Hold {
+        #[command(flatten)]
+        target: actions::Target,
+        #[arg(long)]
+        reason: String,
+    },
+    /// Resume one held wait only on explicit human instruction.
+    Release(actions::Target),
     /// Record an explicit decision about a pending wait.
     Disposition(actions::Disposition),
 }
@@ -78,14 +87,18 @@ impl Record {
     }
 }
 
-fn show(duty: &Duty, now: DateTime<Utc>) {
-    let status = match duty.status(now) {
+fn status_label(status: Status) -> &'static str {
+    match status {
         Status::Overdue => "overdue",
         Status::Waiting => "waiting",
         Status::Held => "held",
         Status::Active => "active",
         Status::Complete => "complete",
-    };
+    }
+}
+
+fn show(duty: &Duty, now: DateTime<Utc>) {
+    let status = status_label(duty.status(now));
     println!(
         "\nDuty: {}\nOwner: {}\nNext: {}\nState: {status}",
         duty.id, duty.owner, duty.next
@@ -155,6 +168,10 @@ fn main() -> Result<()> {
         Action::Record(record) => record.save(&repo),
         Action::Status => status(&repo),
         Action::Check(check) => check.run(&repo),
+        Action::Hold { target, reason } => {
+            target.apply(&repo, eigin_weaver::HoldChange::Hold(reason))
+        }
+        Action::Release(target) => target.apply(&repo, eigin_weaver::HoldChange::Release),
         Action::Disposition(disposition) => disposition.run(&repo),
     }
 }
