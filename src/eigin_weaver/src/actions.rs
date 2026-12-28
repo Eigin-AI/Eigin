@@ -122,3 +122,31 @@ impl Disposition {
         })
     }
 }
+
+/// A single duty as inspected by the operator.
+#[derive(Args)]
+#[command(
+    after_help = "Hold and release preserve pending notices and prior charges.
+Weaver trusts local access without verifying identity.
+Older clients cannot read the v3 snapshot saved on success."
+)]
+pub struct Target {
+    #[arg(long)]
+    id: String,
+    /// Current duty revision from `weaver status`.
+    #[arg(long)]
+    revision: u64,
+}
+
+impl Target {
+    /// Report the new revision only after the snapshot is saved.
+    pub fn apply(self, repo: &Repository, change: eigin_weaver::HoldChange) -> Result<()> {
+        let (label, revision) = repo.update(|state| {
+            let duty = state.change_hold(&self.id, self.revision, change)?;
+            let label = crate::status_label(duty.status(Utc::now()));
+            Ok(((label, duty.revision()), true))
+        })?;
+        println!("Duty: {}\nState: {label}\nRevision: {revision}", self.id);
+        Ok(())
+    }
+}

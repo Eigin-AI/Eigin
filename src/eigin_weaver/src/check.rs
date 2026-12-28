@@ -5,6 +5,13 @@ use super::*;
 #[serde(deny_unknown_fields)]
 pub struct Progress {
     pub revision: u64,
+    /// Hold and release transitions since the last disposition, from version three.
+    #[serde(
+        default,
+        deserialize_with = "read_changes",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub(super) hold_changes: Option<u64>,
     #[serde(deserialize_with = "Option::deserialize")]
     pub pending: Option<Notice>,
     #[serde(deserialize_with = "Option::deserialize")]
@@ -61,27 +68,46 @@ impl Default for Progress {
     fn default() -> Self {
         Self {
             revision: 1,
+            hold_changes: None,
             pending: None,
             last: None,
         }
     }
 }
 
+fn read_changes<'de, D: serde::Deserializer<'de>>(input: D) -> Result<Option<u64>, D::Error> {
+    u64::deserialize(input).map(Some)
+}
+
 impl Progress {
-    pub(super) fn validate(&self, state: &State) -> Result<()> {
-        match &self.last {
-            Some(last) => {
-                ensure!(
-                    last.revision > 0 && last.revision.checked_add(1) == Some(self.revision),
-                    "invalid disposition revision"
-                );
-                text(&last.reason)?;
-            }
-            None => ensure!(self.revision == 1, "missing disposition"),
+    pub(super) fn new(version: u32) -> Self {
+        Self {
+            hold_changes: (version == 3).then_some(0),
+            ..Self::default()
         }
+    }
+
+    pub(super) fn validate(&self, state: &State, version: u32) -> Result<()> {
+        ensure!(
+            self.hold_changes.is_some() == (version == 3),
+            "invalid hold count for snapshot version"
+        );
+        let last = if let Some(last) = &self.last {
+            ensure!(last.revision > 0, "invalid disposition revision");
+            text(&last.reason)?;
+            last.revision
+        } else {
+            0
+        };
+        let expected = last
+            .checked_add(1)
+            .and_then(|n| n.checked_add(self.hold_changes.unwrap_or(0)));
+        ensure!(expected == Some(self.revision), "invalid progress revision");
         if let Some(notice) = &self.pending {
-            let State::Waiting(wait) = state else {
-                anyhow::bail!("notice outside waiting duty")
+            let wait = match state {
+                State::Waiting(wait) => wait,
+                State::Held { wait, .. } if version == 3 => wait,
+                _ => anyhow::bail!("notice outside waiting duty"),
             };
             ensure!(
                 notice.reminded.is_none_or(|at| at >= notice.observed),
@@ -165,8 +191,8 @@ impl Snapshot {
         };
         *progress = Progress {
             revision,
-            pending: None,
             last: Some(evidence),
+            ..Progress::new(self.version)
         };
         Ok(())
     }
