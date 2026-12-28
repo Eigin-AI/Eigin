@@ -12,10 +12,15 @@ const FAKE: &str = r#"#!/bin/sh
 set -eu
 name=${0##*/}
 if [ "$name" = cargo ] && [ "${1:-}" = run ]; then
-    while [ "$1" != -- ]; do shift; done
-    shift
     name=tools
-    case "$1" in
+    while [ "$1" != -- ]; do
+        if [ "$1" = tools/clean/Cargo.toml ]; then name=clean; fi
+        if [ "$1" = --target-dir ] && [ -d "$2" ] && [ ! -e tools/target ]; then isolated=yes; fi
+        shift
+    done
+    shift
+    if [ "$name" = clean ]; then test "${isolated:-no}" = yes; fi
+    case "${1:-}" in
         run|stop|logs)
             if [ "$VALIDATE_DEV" = yes ]; then exec "$TOOLS" "$@"; fi ;;
     esac
@@ -211,6 +216,33 @@ fn ios_device_names_and_log_filters_keep_argument_boundaries() {
 }
 
 #[test]
+fn cleanup_protects_worktree_boundaries() {
+    let target = TempDir::new().unwrap();
+    let status = Command::new("cargo")
+        .current_dir(env!("CARGO_MANIFEST_DIR"))
+        .args([
+            "test",
+            "--locked",
+            "--manifest-path",
+            "clean/Cargo.toml",
+            "--target-dir",
+        ])
+        .arg(target.path())
+        .status()
+        .unwrap();
+    assert!(status.success());
+}
+
+#[test]
+fn cleanup_forwards_target_and_preview_to_the_cleaner() {
+    assert_eq!(successful(&["clean"]), "clean\n");
+    assert_eq!(
+        successful(&["clean", "weaver", "--dry-run"]),
+        "clean\tweaver\t--dry-run\n"
+    );
+}
+
+#[test]
 fn invalid_targets_variants_and_obsolete_recipes_start_no_work() {
     for args in [
         vec!["eval", "screening", "--unknown"],
@@ -229,7 +261,6 @@ fn invalid_targets_variants_and_obsolete_recipes_start_no_work() {
         vec!["logs", "web", "gallery"],
         vec!["stop", "web"],
         vec!["docs", "serve"],
-        vec!["clean"],
         vec!["sdk-notices", "--check"],
         vec!["showcase"],
         vec!["assets", "upload"],

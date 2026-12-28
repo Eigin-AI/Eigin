@@ -1,10 +1,10 @@
 # Repository tools dependencies
 
-Direct dependencies of `tools/`. Resolved transitive dependencies are recorded in its Cargo lockfile.
+Direct dependencies of `tools/` and `tools/clean/`. Each package records transitive dependencies in its Cargo lockfile.
 
 | Dependency | Version | Scope | License |
 |---|---|---|---|
-| [anyhow](https://github.com/dtolnay/anyhow) | 1.0.102 | runtime | MIT OR Apache-2.0 |
+| [anyhow](https://github.com/dtolnay/anyhow) | 1.0.102 (tools), 1.0.105 (clean) | runtime | MIT OR Apache-2.0 |
 | [clap](https://github.com/clap-rs/clap) | 4.6.1 | runtime | MIT OR Apache-2.0 |
 | [convert_case](https://github.com/rutrum/convert-case) | 0.6.0 | runtime | MIT |
 | [ed25519-dalek](https://github.com/dalek-cryptography/curve25519-dalek/tree/main/ed25519-dalek) | 2.2.0 | runtime | BSD-3-Clause |
@@ -18,6 +18,7 @@ Direct dependencies of `tools/`. Resolved transitive dependencies are recorded i
 | [rand](https://github.com/rust-random/rand) | 0.8.6 | runtime | MIT OR Apache-2.0 |
 | [regex](https://github.com/rust-lang/regex) | 1.12.3 | runtime | MIT OR Apache-2.0 |
 | [resvg](https://github.com/RazrFalcon/resvg) | 0.44.0 | runtime | MPL-2.0 |
+| [rustix](https://github.com/bytecodealliance/rustix) | 1.1.7 | cleanup | Apache-2.0 WITH LLVM-exception OR Apache-2.0 OR MIT |
 | [semver](https://github.com/dtolnay/semver) | 1.0.28 | runtime | MIT OR Apache-2.0 |
 | [serde](https://github.com/serde-rs/serde) | 1.0.228 | runtime | MIT OR Apache-2.0 |
 | [serde_json](https://github.com/serde-rs/json) | 1.0.149 | runtime | MIT OR Apache-2.0 |
@@ -27,6 +28,7 @@ Direct dependencies of `tools/`. Resolved transitive dependencies are recorded i
 | [toml](https://github.com/toml-rs/toml) | 0.8.23 | runtime | MIT OR Apache-2.0 |
 | [toml_edit](https://github.com/toml-rs/toml) | 0.22.27 | runtime | MIT OR Apache-2.0 |
 | [ttf-parser](https://github.com/harfbuzz/ttf-parser) | 0.25.1 | runtime | MIT OR Apache-2.0 |
+| [unicase](https://github.com/seanmonstar/unicase) | 2.10.0 | cleanup | MIT OR Apache-2.0 |
 | [uuid](https://github.com/uuid-rs/uuid) | 1.23.3 | runtime | Apache-2.0 OR MIT |
 | [walkdir](https://github.com/BurntSushi/walkdir) | 2.5.0 | runtime | Unlicense/MIT |
 
