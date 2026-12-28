@@ -1,0 +1,290 @@
+use super::{plan::Track, workers::Workers};
+use crate::local::Repository;
+use chrono::Utc;
+use crossterm::event::KeyCode;
+use eigin_weaver::{Duty, Snapshot, State, Status};
+use std::{collections::HashMap, path::Path};
+
+#[derive(Default, PartialEq, Eq, Clone, Copy, Debug)]
+pub(super) enum Page {
+    Tracks,
+    #[default]
+    Overview,
+    Task,
+    Details,
+    Plan,
+    Outcomes,
+    Goal,
+}
+
+pub(super) struct Task {
+    pub number: usize,
+    pub duty: Duty,
+    pub status: Status,
+}
+
+impl Task {
+    pub fn notice(&self) -> Option<&eigin_weaver::Notice> {
+        self.duty.progress.as_ref()?.pending.as_ref()
+    }
+
+    // Only an explicit operator marker distinguishes human input from a general pause.
+    pub fn input(&self) -> Option<&str> {
+        let State::Held { reason, .. } = &self.duty.state else {
+            return None;
+        };
+        reason
+            .strip_prefix("Needs input:")
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+    }
+
+    pub fn label(&self) -> &'static str {
+        match self.status {
+            Status::Held if self.input().is_some() => "Needs input",
+            Status::Held => "Paused",
+            Status::Waiting => "Waiting",
+            Status::Overdue => "Overdue",
+            Status::Active => "Active",
+            Status::Complete => "Complete",
+        }
+    }
+}
+
+#[derive(Default)]
+pub(super) struct Model {
+    pub tracks: Vec<Track>,
+    pub local: Option<String>,
+    pub error: Option<&'static str>,
+    pub browsing: Option<String>,
+    pub tasks: Vec<Task>,
+    pub selected: Option<usize>,
+    pub milestone: usize,
+    pub page: Page,
+    pub scroll: u16,
+    goal_from: Page,
+    pub workers: Workers,
+    next_number: usize,
+    numbers: HashMap<String, usize>,
+    started: bool,
+    pub unavailable: bool,
+}
+
+impl Model {
+    pub fn refresh(&mut self, repo: &Repository, path: Option<&Path>) {
+        let milestone = self
+            .milestones()
+            .get(self.milestone)
+            .map(|item| item.id.clone());
+        let catalog = repo.track_ids();
+        self.error = catalog.is_err().then_some("Track directory unavailable");
+        self.tracks = catalog
+            .unwrap_or_default()
+            .into_iter()
+            .filter_map(|id| Track::read(repo, id))
+            .collect();
+        self.restore_milestone(milestone);
+        let Ok(snapshot) = repo.load() else {
+            self.unavailable();
+            return;
+        };
+        self.unavailable = false;
+        self.update(snapshot);
+        let pins = path
+            .zip(self.local.as_deref())
+            .map(|(path, track)| {
+                super::workers::pins(&repo.operator_file(path)?, &repo.common, track)
+            })
+            .transpose();
+        let ids = self.tasks.iter().map(|t| t.duty.id.as_str()).collect();
+        self.workers.refresh(pins, &ids);
+    }
+
+    fn unavailable(&mut self) {
+        self.unavailable = true;
+        self.error = Some("Cannot read local state");
+        self.workers = Workers::default();
+        self.tasks.clear();
+        self.selected = None;
+        if !self.started {
+            self.started = true;
+            self.browsing = self.tracks.first().map(|t| t.id.clone());
+            self.open(Page::Tracks);
+        } else if matches!(self.page, Page::Task | Page::Details) {
+            self.open(Page::Overview);
+        }
+    }
+
+    fn restore_milestone(&mut self, old: Option<String>) {
+        let index = self
+            .milestones()
+            .iter()
+            .position(|m| Some(&m.id) == old.as_ref());
+        if index.is_none() && self.page == Page::Outcomes {
+            self.open(Page::Plan);
+        }
+        self.milestone = index.unwrap_or(0);
+    }
+
+    pub(super) fn update(&mut self, snapshot: Option<Snapshot>) {
+        let local = snapshot.as_ref().map(|s| s.track.clone());
+        let changed = local != self.local;
+        let reading_plan = matches!(self.page, Page::Plan | Page::Outcomes | Page::Goal);
+        if changed || !self.started {
+            self.workers = Workers::default();
+            self.tasks.clear();
+            if changed {
+                self.next_number = 0;
+                self.numbers.clear();
+            }
+            self.local = local;
+            if !reading_plan {
+                self.milestone = 0;
+
+                self.browsing = self
+                    .local
+                    .clone()
+                    .or_else(|| self.tracks.first().map(|t| t.id.clone()));
+                self.open(if self.local.is_some() {
+                    Page::Overview
+                } else {
+                    Page::Tracks
+                });
+            }
+            self.started = true;
+        }
+        if self.browsing.is_none() {
+            self.browsing = self.tracks.first().map(|t| t.id.clone());
+        }
+        let old = self.task().map(|t| t.duty.id.clone());
+        self.replace_tasks(snapshot);
+        self.selected = self
+            .tasks
+            .iter()
+            .position(|t| Some(&t.duty.id) == old.as_ref());
+        if changed {
+            self.selected = (!self.tasks.is_empty()).then_some(0);
+        } else if self.selected.is_none() && matches!(self.page, Page::Task | Page::Details) {
+            self.open(Page::Overview);
+        }
+        self.milestone = self
+            .milestone
+            .min(self.milestones().len().saturating_sub(1));
+    }
+
+    fn replace_tasks(&mut self, snapshot: Option<Snapshot>) {
+        self.tasks.clear();
+        let now = Utc::now();
+        for duty in snapshot.into_iter().flat_map(|s| s.duties) {
+            let status = duty.status(now);
+            if status == Status::Complete {
+                continue;
+            }
+            let number = *self.numbers.entry(duty.id.clone()).or_insert_with(|| {
+                self.next_number += 1;
+                self.next_number
+            });
+            self.tasks.push(Task {
+                number,
+                duty,
+                status,
+            });
+        }
+        self.tasks.sort_by_key(|t| t.number);
+    }
+
+    pub fn track(&self) -> Option<&Track> {
+        self.tracks
+            .iter()
+            .find(|t| Some(&t.id) == self.browsing.as_ref())
+    }
+    pub fn milestones(&self) -> &[super::plan::Milestone] {
+        self.track().map_or(&[], |t| &t.milestones)
+    }
+    pub fn is_local(&self) -> bool {
+        !self.unavailable && self.local.is_some() && self.local == self.browsing
+    }
+    pub fn task(&self) -> Option<&Task> {
+        self.tasks.get(self.selected?)
+    }
+    fn open(&mut self, page: Page) {
+        self.page = page;
+        self.scroll = 0;
+    }
+
+    pub fn key(&mut self, key: KeyCode) {
+        match key {
+            KeyCode::Esc => self.open(match self.page {
+                Page::Goal => self.goal_from,
+                Page::Details => Page::Task,
+                Page::Outcomes => Page::Plan,
+                Page::Overview => Page::Tracks,
+                _ => Page::Overview,
+            }),
+            KeyCode::Char('i') if matches!(self.page, Page::Overview | Page::Plan) => {
+                self.goal_from = self.page;
+                self.open(Page::Goal);
+            }
+            KeyCode::Char('t') => self.open(Page::Tracks),
+            KeyCode::Char('m') if self.track().is_some() => self.open(Page::Plan),
+            KeyCode::Enter => self.enter(),
+            KeyCode::Char(n @ '1'..='9') if self.page == Page::Overview && self.is_local() => {
+                self.shortcut(n);
+            }
+            KeyCode::Down => self.step(1),
+            KeyCode::Up => self.step(-1),
+            _ => (),
+        }
+    }
+
+    fn shortcut(&mut self, n: char) {
+        if let Some(i) = self
+            .tasks
+            .iter()
+            .position(|t| t.number == n as usize - '0' as usize)
+        {
+            self.selected = Some(i);
+            self.open(Page::Task);
+        }
+    }
+
+    fn enter(&mut self) {
+        match self.page {
+            Page::Tracks => self.open(Page::Overview),
+            Page::Overview if self.is_local() && self.task().is_some() => self.open(Page::Task),
+            Page::Overview if self.track().is_some() && !self.is_local() => self.open(Page::Plan),
+            Page::Task => self.open(Page::Details),
+            Page::Plan if !self.milestones().is_empty() => self.open(Page::Outcomes),
+            _ => (),
+        }
+    }
+
+    fn step(&mut self, delta: isize) {
+        let advance =
+            |i: usize, len: usize| i.saturating_add_signed(delta).min(len.saturating_sub(1));
+        match self.page {
+            Page::Tracks => {
+                let idx = self
+                    .tracks
+                    .iter()
+                    .position(|t| Some(&t.id) == self.browsing.as_ref());
+                let next = idx.map_or(0, |i| advance(i, self.tracks.len()));
+                if let Some(track) = self.tracks.get(next)
+                    && self.browsing.as_ref() != Some(&track.id)
+                {
+                    self.browsing = Some(track.id.clone());
+                    self.milestone = 0;
+                    self.selected = None;
+                }
+            }
+            Page::Overview if self.is_local() && !self.tasks.is_empty() => {
+                self.selected = Some(self.selected.map_or(0, |i| advance(i, self.tasks.len())))
+            }
+            Page::Plan => self.milestone = advance(self.milestone, self.milestones().len()),
+            Page::Details | Page::Outcomes | Page::Goal => {
+                self.scroll = self.scroll.saturating_add_signed(delta as i16)
+            }
+            _ => (),
+        }
+    }
+}

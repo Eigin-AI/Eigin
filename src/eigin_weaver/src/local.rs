@@ -47,11 +47,10 @@ fn data_root() -> Result<PathBuf> {
     Ok(root)
 }
 
-fn overview(root: &Path, id: &str) -> Result<String> {
-    const LIMIT: u64 = 256 * 1024;
+fn directory(root: &Path, components: &[&str]) -> Result<File> {
     let flags = OFlags::RDONLY | OFlags::NOFOLLOW | OFlags::NONBLOCK | OFlags::CLOEXEC;
     let mut dir = File::open(root)?;
-    for component in [".weaver", "tracks", id] {
+    for &component in components {
         dir = File::from(openat(
             &dir,
             component,
@@ -59,16 +58,22 @@ fn overview(root: &Path, id: &str) -> Result<String> {
             Mode::empty(),
         )?);
     }
-    let file = File::from(openat(&dir, "README.md", flags, Mode::empty())?);
+    Ok(dir)
+}
+
+fn document(dir: File, name: &Path) -> Result<String> {
+    const LIMIT: u64 = 256 * 1024;
+    let flags = OFlags::RDONLY | OFlags::NOFOLLOW | OFlags::NONBLOCK | OFlags::CLOEXEC;
+    let file = File::from(openat(&dir, name, flags, Mode::empty())?);
     ensure!(
         file.metadata()?.is_file(),
-        "expected a regular track overview"
+        "expected a regular track document"
     );
     let mut source = String::new();
     file.take(LIMIT + 1).read_to_string(&mut source)?;
     ensure!(
         source.len() as u64 <= LIMIT,
-        "track overview exceeds 256 KiB"
+        "track document exceeds 256 KiB"
     );
     Ok(source)
 }
@@ -91,8 +96,49 @@ impl Repository {
     }
 
     pub fn check_track(&self, id: &str) -> Result<()> {
+        self.track(id).map(|_| ())
+    }
+
+    /// Resolve operator input outside the checkout and its Git metadata.
+    pub fn operator_file(&self, path: &Path) -> Result<PathBuf> {
+        let parent = path.parent().context("missing bindings directory")?;
+        let dir = env::current_dir()?.join(parent).canonicalize()?;
+        ensure!(
+            !dir.starts_with(&self.root) && !dir.starts_with(&self.common),
+            "keep bindings outside the checkout"
+        );
+        Ok(dir.join(path.file_name().context("missing bindings filename")?))
+    }
+
+    /// List candidate track IDs without following directory symlinks.
+    pub fn track_ids(&self) -> Result<Vec<String>> {
+        let dir = directory(&self.root, &[".weaver", "tracks"])?;
+        let mut ids = Vec::new();
+        for entry in rustix::fs::Dir::read_from(dir)? {
+            let entry = entry?;
+            if let Ok(id) = entry.file_name().to_str()
+                && validate_id(id).is_ok()
+            {
+                ids.push(id.to_owned());
+            }
+        }
+        ids.sort();
+        Ok(ids)
+    }
+
+    /// Read a bounded milestone document relative to its track.
+    pub fn milestone(&self, id: &str, name: &str) -> Result<String> {
         validate_id(id)?;
-        let source = overview(&self.root, id).context("cannot read track overview")?;
+        validate_id(name)?;
+        let dir = directory(&self.root, &[".weaver", "tracks", id, "milestones"])?;
+        document(dir, Path::new(&format!("{name}.md")))
+    }
+
+    /// Read an active track and its ordered, validated milestone IDs.
+    pub fn track(&self, id: &str) -> Result<(String, Vec<String>)> {
+        validate_id(id)?;
+        let dir = directory(&self.root, &[".weaver", "tracks", id])?;
+        let source = document(dir, Path::new("README.md")).context("cannot read track overview")?;
         let mut lines = source.lines();
         ensure!(lines.next() == Some("---"), "missing track header");
         let mut yaml = String::new();
@@ -106,10 +152,10 @@ impl Repository {
         }
         let header: Header = serde_yaml_ng::from_str(&yaml)?;
         ensure!(!header.archived, "archived track");
-        for milestone in header.milestones {
-            validate_id(&milestone)?;
+        for milestone in &header.milestones {
+            validate_id(milestone)?;
         }
-        Ok(())
+        Ok((source, header.milestones))
     }
 
     pub fn load(&self) -> Result<Option<Snapshot>> {
@@ -141,5 +187,36 @@ impl Repository {
         let _lock = private::lock(&dir)?;
         let state = Snapshot::record(private::load(&dir)?, track, duty)?;
         private::save(&dir, &state)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::{fs, os::unix::fs::symlink};
+
+    #[test]
+    fn milestone_reads_stay_inside_the_track() {
+        let root = tempfile::tempdir().unwrap();
+        let repo = Repository {
+            common: root.path().canonicalize().unwrap(),
+            root: root.path().canonicalize().unwrap(),
+            key: "fixture".into(),
+        };
+        let dir = root.path().join(".weaver/tracks/a/milestones");
+        fs::create_dir_all(&dir).unwrap();
+        fs::write(dir.join("first.md"), "first").unwrap();
+        assert_eq!(repo.milestone("a", "first").unwrap(), "first");
+        assert!(repo.milestone("a", "../first").is_err());
+        symlink(dir.join("first.md"), dir.join("second.md")).unwrap();
+        assert!(repo.milestone("a", "second").is_err());
+        symlink(dir.parent().unwrap(), root.path().join(".weaver/tracks/b")).unwrap();
+        assert!(repo.milestone("b", "first").is_err());
+        let external = tempfile::tempdir().unwrap();
+        let alias = external.path().join("alias");
+        symlink(&dir, &alias).unwrap();
+        assert!(repo.operator_file(&alias.join("pins")).is_err());
+        assert!(repo.operator_file(&dir.join("pins")).is_err());
+        assert!(repo.operator_file(&external.path().join("pins")).is_ok());
     }
 }

@@ -8,6 +8,18 @@ milestones: [direction, attention, continuity, isolation, rehearsal, learning]
 
 **Success:** During a focused review, one task can pause on a design question while another progresses. Afterwards the engineer can explain what changed, what remains unverified and where to intervene. An unanswered question stays open across restarts.
 
+## Live overview
+
+From the checkout root, open the read-only viewer:
+
+```sh
+cargo run --locked --manifest-path src/eigin_weaver/Cargo.toml -- live
+```
+
+Use **t** for tracks, **m** for the plan, **i** for the full goal, arrows to select, **Enter** to open and **Esc** to go back. **1–9** open tasks directly. **q** quits. The viewer refreshes about once a second.
+
+[Viewer guide: isolated demo and optional Herdr bindings](../../../src/eigin_weaver/viewer.md)
+
 ## Engineering intent
 
 [Protect focus](intent.md#protect-focus) · [Preserve understanding](intent.md#preserve-understanding) · [Delegate repetition](intent.md#delegate-repetition) · [Keep commitments](intent.md#keep-commitments) · [Learn from feedback](intent.md#learn-from-feedback)
