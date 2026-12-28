@@ -24,6 +24,20 @@ impl Repo {
         ]);
         cmd
     }
+
+    fn rearm(&self) -> Command {
+        let mut cmd = self.decide(1, "draft inspected");
+        cmd.args([
+            "wait",
+            "--next",
+            "Review revision",
+            "--event",
+            "Draft ready",
+            "--deadline",
+            "2099-01-01T00:00:00Z",
+        ]);
+        cmd
+    }
 }
 
 #[test]
@@ -78,6 +92,70 @@ fn busy_event_survives_restart_and_competing_idle_checks_charge_once() {
 }
 
 #[test]
+fn competing_idle_check_charges_only_for_a_reminder_before_disposition() {
+    let repo = Repo::new();
+    success(
+        repo.record("review")
+            .args(["--attempts", "2"])
+            .output()
+            .unwrap(),
+    );
+    let pending = success(
+        repo.check(BEFORE, "busy")
+            .args(["--event", EVENT])
+            .output()
+            .unwrap(),
+    );
+    assert_eq!(pending, "Pending: review\n");
+
+    let check = repo
+        .check(DUE, "idle")
+        .current_dir(&repo.first)
+        .stdout(std::process::Stdio::piped())
+        .spawn()
+        .unwrap();
+    let mut decision = repo.rearm().spawn().unwrap();
+    let output = check.wait_with_output().unwrap();
+    let status = decision.wait().unwrap();
+    assert!(status.success(), "disposition: {status}");
+    let budget = match success(output).as_str() {
+        "" => "Attempts: 2",
+        "Reminder: review\n" => "Attempts: 1",
+        other => panic!("unexpected idle check: {other:?}"),
+    };
+
+    let report = success(repo.status());
+    for field in [
+        "Revision: 2",
+        "Evidence for revision 1: draft inspected",
+        "State: waiting",
+        "Next: Review revision",
+        "Event: Draft ready",
+        budget,
+    ] {
+        assert!(
+            report.lines().any(|line| line == field),
+            "missing {field}: {report}"
+        );
+    }
+    assert!(
+        !report.contains("Pending:") && !report.contains("Reminded:"),
+        "{report}"
+    );
+
+    let path = repo.snapshot();
+    let before = fs::read(&path).unwrap();
+    let replay = success(
+        repo.check(DUE, "idle")
+            .args(["--event", EVENT])
+            .output()
+            .unwrap(),
+    );
+    assert_eq!(replay, "");
+    assert_eq!(fs::read(path).unwrap(), before);
+}
+
+#[test]
 fn disposition_scopes_reused_event_to_new_wait_and_preserves_budget() {
     let repo = Repo::new();
     success(
@@ -95,20 +173,7 @@ fn disposition_scopes_reused_event_to_new_wait_and_preserves_budget() {
         ),
         "Pending: review\nReminder: review\n"
     );
-    success(
-        repo.decide(1, "draft inspected")
-            .args([
-                "wait",
-                "--next",
-                "Review revision",
-                "--event",
-                "Draft ready",
-                "--deadline",
-                "2099-01-01T00:00:00Z",
-            ])
-            .output()
-            .unwrap(),
-    );
+    success(repo.rearm().output().unwrap());
     assert!(
         success(
             repo.check(DUE, "idle")
