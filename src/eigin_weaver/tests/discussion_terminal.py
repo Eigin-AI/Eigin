@@ -57,7 +57,12 @@ class Exchange(unittest.TestCase):
         self.assertEqual(result.returncode, 0, result.stderr)
         return json.loads(result.stdout)
 
-    def open(self, width=49, height=13):
+    def open(self, width=49, height=13, *, with_task=False):
+        if with_task:
+            sp.run([WEAVER, 'record', '--track', 'weaver', '--id', 'phone-review',
+                    '--owner', 'Ops', '--next', 'Review wording', '--event', 'report',
+                    '--deadline', '2099-01-01T00:00:00Z'],
+                   cwd=self.repo, env=self.env, check=True, capture_output=True, timeout=4)
         self.master, slave = pty.openpty()
         self.addCleanup(os.close, self.master)
         self.addCleanup(os.close, slave)
@@ -66,7 +71,7 @@ class Exchange(unittest.TestCase):
         self.process = sp.Popen([WEAVER, 'live'], cwd=self.repo, env=self.env,
                                 stdin=slave, stdout=slave, stderr=slave)
         self.addCleanup(self.stop, self.process)
-        self.expect('Tracks')
+        self.expect('Weaver / Tasks' if with_task else 'Tracks')
         self.keys('m')
         self.expect('Goals & Plan')
 
@@ -255,6 +260,12 @@ class Exchange(unittest.TestCase):
             os.read(self.master, 65536)
         return self.redraw(footer).replace(' ', '')
 
+    def assert_tasks(self):
+        frame = self.fresh_frame('t tracks')
+        self.assertIn('Weaver/Tasks', frame)
+        self.assertIn('1phone-reviewWaiting', frame)
+        self.assertNotIn('Publishedgoal:', frame)
+
     def home_frame(self):
         frame = self.fresh_frame('h History')
         self.assertIn('iFull', frame)
@@ -408,12 +419,12 @@ class Exchange(unittest.TestCase):
         self.keys('y')
         agreed = self.wait_status('accepted')
         self.close()
-        self.open(32, 10)
+        self.open(32, 10, with_task=True)
         self.redraw('Agreed locally v2')
         self.keys('\x1b[D')
         self.redraw('Agree the correction')
         self.keys('\x1b')
-        self.expect('Overview')
+        self.assert_tasks()
         self.keys('m')
         self.expect('Agree the correction')
         self.keys('h')
@@ -447,7 +458,7 @@ class Exchange(unittest.TestCase):
         # Two simultaneous views must not both confirm or replace the same draft.
         first_terminal = self.master
         first_process = self.process
-        self.open(120, 30)
+        self.open(120, 30, with_task=True)
         self.keys('a')
         self.expect('wording only')
         self.keys('y')
@@ -457,13 +468,12 @@ class Exchange(unittest.TestCase):
         self.assertEqual(self.cli('read')['current'], agreed)
         self.redraw('Keep work moving.')
         self.keys('\x1b')
-        self.expect('Overview')
-        self.redraw('Published goal: Keep well-defined')
+        self.assert_tasks()
         self.keys('i')
         self.expect('/ Goal')
         self.redraw('Published goal: Keep well-defined')
         self.keys('\x1b')
-        self.expect('Overview')
+        self.assert_tasks()
         self.keys('m')
         self.expect('Agreed locally v1')
         second = self.send('What follows?')

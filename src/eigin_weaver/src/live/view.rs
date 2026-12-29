@@ -1,5 +1,6 @@
-use super::model::{Model, Page, Task};
-use eigin_weaver::State;
+mod tasks;
+
+use super::model::{Model, Page};
 use ratatui::{
     prelude::*,
     widgets::{Paragraph, Wrap},
@@ -50,7 +51,7 @@ pub(super) fn draw(frame: &mut Frame, m: &mut Model) {
     }
     let [mut body, footer] =
         Layout::vertical([Constraint::Min(1), Constraint::Length(1)]).areas(area);
-    if area.width >= 88 && matches!(m.page, Page::Overview | Page::Tracks) {
+    if area.width >= 88 && m.page == Page::Tracks {
         let [side, main] =
             Layout::horizontal([Constraint::Length(22), Constraint::Min(1)]).areas(body);
         tracks(frame, side, m);
@@ -61,8 +62,8 @@ pub(super) fn draw(frame: &mut Frame, m: &mut Model) {
         return;
     }
     heading(frame, body, m);
-    let keys = content(frame, body, m);
-    row(frame, footer, 0, text(format!("q quit  {keys}")));
+    let controls = content(frame, body, m);
+    row(frame, footer, 0, text(controls));
 }
 
 fn heading(frame: &mut Frame, body: Rect, m: &Model) {
@@ -76,6 +77,7 @@ fn heading(frame: &mut Frame, body: Rect, m: &Model) {
         Page::Plan => "Plan",
         Page::Outcomes => "Outcomes",
         Page::Task | Page::Details => "Task",
+        _ if m.is_local() => "Tasks",
         _ => "Overview",
     };
     row(frame, body, 0, text(format!("{title} / {page}")).bold());
@@ -86,23 +88,24 @@ fn content(frame: &mut Frame, body: Rect, m: &mut Model) -> &'static str {
         Page::Direction => unreachable!("direction owns its footer"),
         Page::Overview | Page::Tracks => {
             overview(frame, body, m);
-            if m.page == Page::Tracks {
-                "↑↓ tracks  Enter open"
-            } else {
-                "m Goals & Plan  t tracks"
+            match m.page {
+                Page::Tracks => "q quit  ↑↓ tracks  Enter open",
+                _ if !m.is_local() => "q quit  m Goals & Plan  t tracks",
+                _ if body.width < 49 => "↑↓  ↵ open  m plan  t tracks  q",
+                _ => "↑↓ select  ↵ open  m Goals & Plan  t tracks  q",
             }
         }
         Page::Plan => {
             plan(frame, body, m);
-            "Esc back i goal ↵ open"
+            "q quit  Esc back i goal ↵ open"
         }
         Page::Task => {
-            task(frame, body, m);
-            "Esc back  Enter details"
+            tasks::open(frame, body, m);
+            "q quit  Esc back  Enter details"
         }
         Page::Details | Page::Outcomes | Page::Goal => {
             details(frame, body, m);
-            "Esc back  ↑↓ scroll"
+            "q quit  Esc back  ↑↓ scroll"
         }
     }
 }
@@ -150,7 +153,7 @@ fn goal(m: &Model) -> String {
     }
 }
 
-// Keep space for the task summary and two mobile rows, even with a long goal.
+// Reserve space for the controls below a long goal.
 fn goal_rows(f: &mut Frame, a: Rect, m: &Model, reserved: u16) -> u16 {
     let available = a.height.saturating_sub(reserved + 1);
     if available == 0 {
@@ -180,130 +183,17 @@ fn goal_preview(value: &str, width: u16) -> String {
 }
 
 fn overview(f: &mut Frame, a: Rect, m: &Model) {
-    let y = 1 + goal_rows(f, a, m, 7);
     if !m.is_local() {
+        let y = 1 + goal_rows(f, a, m, 7);
         row(
             f,
             a,
             y + 1,
             text(m.error.unwrap_or("No local task data here")),
         );
-        return;
-    }
-    if m.tasks.is_empty() {
-        row(f, a, y + 1, text("No open tasks"));
-        return;
-    }
-    row(f, a, y, text(attention(m)));
-    row(f, a, y + 1, text(activity(m, a.width)));
-    tasks(f, a, m, y + 3);
-}
-
-fn attention(m: &Model) -> String {
-    let input = m
-        .tasks
-        .iter()
-        .find_map(|t| t.input().map(|s| format!("Needs input #{}: {s}", t.number)));
-    let pauses = m
-        .tasks
-        .iter()
-        .filter(|t| matches!(t.duty.state, State::Held { .. }))
-        .count();
-    input.unwrap_or_else(|| format!("{} open · {pauses} paused", m.tasks.len()))
-}
-
-fn activity(m: &Model, width: u16) -> String {
-    let notices = m.tasks.iter().filter(|t| t.notice().is_some()).count();
-    let statuses = m
-        .tasks
-        .iter()
-        .filter_map(|t| m.workers.activity(&t.duty.id))
-        .collect::<Vec<_>>();
-    let running = statuses.iter().filter(|w| w.status == "Running").count();
-    let unknown = m.tasks.len() - statuses.len();
-    let live = if statuses.is_empty() {
-        "Activity unknown".into()
-    } else if unknown == 0 {
-        format!("{running} running")
     } else {
-        format!("{running} running · {unknown} unknown")
-    };
-    let summary = format!("Notices: {notices} · {live}");
-    if Line::from(summary.as_str()).width() > usize::from(width) {
-        format!("!{notices} · {live}")
-    } else {
-        summary
-    }
-}
-
-fn clipped(value: &str, limit: usize) -> String {
-    let value = clean(value);
-    if Line::from(value.as_str()).width() <= limit {
-        return value;
-    }
-    let mut result = String::new();
-    for c in value.chars() {
-        let candidate = format!("{result}{c}");
-        if Line::from(candidate.as_str()).width() >= limit {
-            break;
-        }
-        result = candidate;
-    }
-    format!("{result}…")
-}
-
-fn task_label(t: &Task, width: u16) -> String {
-    let prefix = format!("{} ", t.number);
-    let flag = if t.notice().is_some() { " !" } else { "" };
-    let room = usize::from(width).saturating_sub(prefix.len() + 3 + flag.len());
-    let status = match &t.duty.state {
-        State::Waiting(wait) if t.status == eigin_weaver::Status::Waiting => clipped(
-            &format!("Waiting for {}", wait.event),
-            room.saturating_sub(5),
-        ),
-        _ => t.label().to_owned(),
-    };
-    let id = clipped(
-        &t.duty.id,
-        room.saturating_sub(Line::from(status.as_str()).width()),
-    );
-    format!("{prefix}{id} · {status}{flag}")
-}
-
-fn tasks(f: &mut Frame, a: Rect, m: &Model, start: u16) {
-    let desktop = a.width >= 75;
-    let height = if desktop { 1 } else { 2 };
-    let capacity = a.height.saturating_sub(start) / height;
-    for (n, i) in window(m.selected.unwrap_or(0), m.tasks.len(), capacity as usize).enumerate() {
-        let t = &m.tasks[i];
-        let id = &t.duty.id;
-        let worker = m.workers.label(id);
-        let hint = m
-            .workers
-            .activity(id)
-            .and_then(|w| w.hint.clone())
-            .unwrap_or_else(|| format!("Next: {}", t.duty.next));
-        let label = task_label(
-            t,
-            if desktop {
-                34
-            } else {
-                a.width.saturating_sub(2)
-            },
-        );
-        let y = start + n as u16 * height;
-        let selected = m.selected == Some(i) && m.page == Page::Overview;
-        if desktop {
-            row(
-                f,
-                a,
-                y,
-                choice(format!("{label:<34} {worker:<12} {hint}"), selected),
-            );
-        } else {
-            row(f, a, y, choice(label, selected));
-            row(f, a, y + 1, text(format!("  {worker} · {hint}")));
-        }
+        row(f, a, 1, text(format!("Ops · {}", m.workers.ops_status())));
+        tasks::list(f, a, m);
     }
 }
 
@@ -334,57 +224,11 @@ fn plan(f: &mut Frame, a: Rect, m: &Model) {
     }
 }
 
-fn task(f: &mut Frame, a: Rect, m: &Model) {
-    let Some(t) = m.task() else { return };
-    let d = &t.duty;
-    row(f, a, 1, text(task_label(t, a.width)));
-    let action = match &d.state {
-        State::Held { reason, .. } => t.input().unwrap_or(reason).into(),
-        _ => format!("Next: {}", d.next),
-    };
-    row(f, a, 3, text(action));
-    row(f, a, 4, text(format!("Owner: {}", d.owner)));
-    row(f, a, 5, text(format!("Worker: {}", m.workers.label(&d.id))));
-    if let Some(hint) = m.workers.activity(&d.id).and_then(|w| w.hint.as_ref()) {
-        row(f, a, 2, text(format!("Now: {hint}")));
-    }
-    row(f, a, 6, text("Chat unavailable: no safe focus"));
-    row(f, a, 8, choice("View details", true));
-}
-
-fn task_text(t: &Task) -> Vec<String> {
-    let d = &t.duty;
-    let mut lines = vec![
-        format!("{} · {}", d.id, t.label()),
-        format!("Owner: {}", d.owner),
-    ];
-    if let State::Held { reason, .. } = &d.state {
-        lines.push(format!("Reason: {reason}"));
-    }
-    if let Some(n) = t.notice() {
-        lines.push(format!("Follow-up: {:?} at {}", n.cause, n.observed));
-    }
-    lines.push(format!("Next: {}", d.next));
-    if let State::Waiting(wait) | State::Held { wait, .. } = &d.state {
-        lines.push(format!("Waiting for: {}", wait.event));
-        lines.push(format!("Deadline: {}", wait.deadline));
-    }
-    lines
-}
-
 fn details(f: &mut Frame, a: Rect, m: &mut Model) {
     let lines = if m.page == Page::Goal {
         vec![goal(m)]
     } else if m.page == Page::Details {
-        let mut lines = m.task().map(task_text).unwrap_or_default();
-        if let Some(hint) = m
-            .task()
-            .and_then(|t| m.workers.activity(&t.duty.id))
-            .and_then(|a| a.hint.as_ref())
-        {
-            lines.push(format!("Activity: {hint}"));
-        }
-        lines
+        tasks::details(m)
     } else if let Some(item) = m.milestones().get(m.milestone) {
         let mut lines = vec![format!("{} · {}", item.name, item.heading)];
         if item.heading != item.purpose {

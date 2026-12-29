@@ -17,17 +17,7 @@ milestones: [direction, attention, continuity, isolation, rehearsal, learning]
 
 [What we learned](findings.md#direction-and-collaboration)
 
-## Live overview
-
-From the checkout root, open the viewer:
-
-```sh
-cargo run --locked --manifest-path src/eigin_weaver/Cargo.toml -- live
-```
-
-Use **t** for tracks, **m** for Goals & Plan (including milestones and discussion), **i** for the full goal, arrows to select, **Enter** to open and **Esc** to go back. **1–9** open tasks directly. **q** quits. The viewer refreshes about once a second.
-
-[Viewer guide: isolated demo and optional Herdr bindings](../../../src/eigin_weaver/viewer.md)
+Launch Weaver with `cargo run --locked --manifest-path src/eigin_weaver/Cargo.toml -- live`. Append `--help` for controls and options.
 
 ## Engineering intent
 

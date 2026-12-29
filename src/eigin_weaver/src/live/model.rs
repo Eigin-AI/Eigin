@@ -138,20 +138,28 @@ impl Model {
         if self.browsing.is_none() {
             self.browsing = self.tracks.first().map(|t| t.id.clone());
         }
+        let revision = self.task().map(|t| t.duty.revision());
         let old = self.task().map(|t| t.duty.id.clone());
         self.replace_tasks(snapshot);
-        self.selected = self
-            .tasks
-            .iter()
-            .position(|t| Some(&t.duty.id) == old.as_ref());
-        if changed {
-            self.selected = (!self.tasks.is_empty()).then_some(0);
-        } else if self.selected.is_none() && matches!(self.page, Page::Task | Page::Details) {
-            self.open(Page::Overview);
-        }
+        self.selected = if changed {
+            self.first_task()
+        } else {
+            old.and_then(|id| self.tasks.iter().position(|t| t.duty.id == id))
+        };
+        self.restore_task_page(revision);
         self.milestone = self
             .milestone
             .min(self.milestones().len().saturating_sub(1));
+    }
+
+    fn restore_task_page(&mut self, revision: Option<u64>) {
+        match (self.page, self.selected) {
+            (Page::Task | Page::Details, None) => self.open(Page::Overview),
+            (Page::Details, Some(_)) if self.task().map(|t| t.duty.revision()) != revision => {
+                self.scroll = 0;
+            }
+            _ => (),
+        }
     }
 
     fn sync_track(&mut self, local: Option<String>, changed: bool) {
@@ -273,9 +281,20 @@ impl Model {
         }
     }
 
+    fn first_task(&self) -> Option<usize> {
+        (!self.tasks.is_empty()).then_some(0)
+    }
+
+    fn enter_track(&mut self) {
+        if self.is_local() {
+            self.selected = self.selected.or_else(|| self.first_task());
+        }
+        self.open(Page::Overview);
+    }
+
     fn enter(&mut self) {
         match self.page {
-            Page::Tracks => self.open(Page::Overview),
+            Page::Tracks => self.enter_track(),
             Page::Overview if self.is_local() && self.task().is_some() => self.open(Page::Task),
             Page::Overview if !self.is_local() => self.open_plan(),
             Page::Task => self.open(Page::Details),
