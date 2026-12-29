@@ -97,12 +97,17 @@ pub fn directory(base: &Path, key: &str, create: bool) -> Result<Option<File>> {
 }
 
 pub fn load(dir: &File) -> Result<Option<Snapshot>> {
+    open_snapshot(dir)?.map(read_snapshot).transpose()
+}
+
+pub(crate) fn open_snapshot(dir: &File) -> Result<Option<File>> {
     let file = match openat(dir, SNAPSHOT, SAFE | OFlags::RDONLY, Mode::empty()) {
         Ok(fd) => File::from(fd),
         Err(Errno::NOENT) => return Ok(None),
         Err(e) => return Err(e).context("cannot open private state.json"),
     };
-    read_snapshot(file).map(Some)
+    verify(&file, Entry::Snapshot).context("unsafe private state.json")?;
+    Ok(Some(file))
 }
 
 fn read_snapshot(mut file: File) -> Result<Snapshot> {
@@ -138,7 +143,10 @@ pub fn save(dir: &File, state: &Snapshot) -> Result<()> {
     replace(dir, |file| file.write_all(&bytes))
 }
 
-fn replace(dir: &File, write: impl FnOnce(&mut File) -> std::io::Result<()>) -> Result<()> {
+pub(crate) fn replace(
+    dir: &File,
+    write: impl FnOnce(&mut File) -> std::io::Result<()>,
+) -> Result<()> {
     let name = format!(
         ".state.{}.{}",
         std::process::id(),

@@ -1,14 +1,34 @@
 # Weaver live viewer
 
-From the checkout root, open the read-only viewer:
+From the checkout root, open the viewer:
 
 ```sh
 cargo run --locked --manifest-path src/eigin_weaver/Cargo.toml -- live
 ```
 
-Use **t** for tracks, **m** for the plan, **i** for the full goal, arrows to select, **Enter** to open and **Esc** to go back. **1–9** open tasks directly. **q** quits. The viewer refreshes about once a second.
+Use **t** for tracks, **m** for Goals & Plan, **i** for the full goal, arrows to select, **Enter** to open and **Esc** to go back. **1–9** open tasks directly. **q** quits. The viewer refreshes about once a second.
 
 A fresh checkout can browse plans immediately. Only the track selected by an existing local `weaver record` has task data. Browsing never changes that selection. A task is a local duty. **Needs input** means the pause reason explicitly begins with `Needs input:`. Other pauses show **Paused**. A `!` marks a pending follow-up; open details to see why.
+
+### Discuss Weaver’s direction
+
+Open Weaver and press **m**. The goal and success check come from this checkout. Ops’s route stays a suggestion until explicitly agreed. Press **m** again for milestones or **Esc** to return to Tasks.
+
+1. Press **Enter**, type one line and press **Enter** to send. **Esc** keeps an unsent draft until you quit. Sent feedback survives restart.
+2. **Queued** means the request is stored. **Waiting for Ops** means the adapter acknowledged receipt. Only a reply with the matching request ID becomes a proposal. Without a configured adapter, the request stays queued.
+3. Compare with **←/→**. Use **r** to revise, or **a** to review the exact wording and **y** to confirm. **h** shows previous versions and reasons. A source change requires fresh comparison and resubmission.
+
+Overview, milestones and their full goal show the published track wording. Goals & Plan shows the local agreement when its source still matches. Revise an active request from the checkout that sent it. Resizing cancels confirmation and keeps drafts.
+
+Local agreements are shared across linked worktrees on this Mac. Publishing shared wording requires separate Git review. Agreeing to wording grants no execution, cancellation, access or merge permission.
+
+### Ops adapter
+
+Use `weaver discussion pending` to poll for a queued request. Deduplicate by request ID before waking the verified existing Ops session with that reference only. Treat feedback as discussion data. The local CLI relies on a trusted operator boundary; the adapter must verify the pinned recipient and receipt.
+
+- `weaver discussion read --request ID` returns the captured source, feedback, proposal and history. Omit the ID to recover the current thread.
+- `weaver discussion ack --request ID --status received` records verified pickup. Use `uncertain` or `unavailable` to suspend delivery; reconcile the same ID before marking it received or returning it to `queued`.
+- `weaver discussion propose --request ID` accepts one JSON object on stdin with `goal`, `next` and `reason` as complete single-line strings. Only the viewer confirms wording.
 
 ### Try two tasks without using your local store
 

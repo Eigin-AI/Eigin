@@ -2,6 +2,15 @@
 
 These experiments inform the plan. The mobile and scheduling trials used the local #570 checkout based on `86c127af` with uncommitted changes. The question experiment is preserved separately. None of these trials establishes live support on `main`.
 
+## Direction and collaboration
+
+**Track finding:** Collaboration takes priority over the old idle-restart suggestion. Show which earlier request a change replaces.
+
+The goal stayed the same when the immediate priority changed. A fresh reader had to distinguish the superseded storage request from current work. [Recovery evidence](https://code.eigin.ai/dev/eigin/-/issues/585#note_9962)
+
+- **Harness candidate:** A wake conveys status. It grants no authority and cancels no existing duty. A blanket stop stalled work for over 20 minutes. [Observation](https://code.eigin.ai/dev/eigin/-/issues/585#note_9960)
+- **Harness candidate:** Check what a person can finish and see. Recovery trials still required manual relay. Verify that Daniel can ask for a revision and see what Ops understood inside the viewer. [Relay](https://code.eigin.ai/dev/eigin/-/issues/585#note_9965) · [Restart](https://code.eigin.ai/dev/eigin/-/issues/585#note_9969)
+
 ## Mobile navigation
 
 - [x] Observe two confirmed Eigin Pi sessions. The engineer used the mobile Herdr terminal and verified `g` reaches the selected conversation. Clamping selection at both ends stopped rapid cycling while scrolling.
