@@ -83,7 +83,7 @@ fn full_goal_returns_to_the_same_task_or_plan() {
 #[test]
 fn terminal_restores_on_error_and_unwind() {
     fn fail(panic: bool) -> anyhow::Result<()> {
-        let _terminal = super::Restore::enter()?;
+        let _terminal = super::terminal::Restore::enter()?;
         assert!(!panic, "synthetic failure");
         anyhow::bail!("synthetic failure")
     }

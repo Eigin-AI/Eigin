@@ -20,19 +20,59 @@ use std::{
 struct Bindings {
     repository: PathBuf,
     track: String,
-    tasks: Vec<Pin>,
+    tasks: Vec<TaskPin>,
+    ops: Option<Pin>,
+    #[serde(default)]
+    titles: HashMap<String, String>,
 }
 
-#[derive(Clone, Deserialize, PartialEq, Eq)]
-#[serde(deny_unknown_fields)]
-pub(super) struct Pin {
+#[derive(Default)]
+pub(super) struct DisplayBindings {
+    pins: HashMap<String, Pin>,
+    ops: Option<Pin>,
+    titles: HashMap<String, String>,
+}
+
+#[derive(Clone, Copy, Default, Deserialize, PartialEq, Eq, Hash)]
+#[serde(rename_all = "lowercase")]
+enum SessionKind {
+    #[default]
+    Id,
+    Path,
+}
+
+impl SessionKind {
+    fn valid(self, value: &str) -> bool {
+        match self {
+            Self::Id => !value.is_empty(),
+            // A session path is an opaque Herdr identity, never a filesystem lookup.
+            Self::Path => {
+                value.starts_with('/')
+                    && value.ends_with(".jsonl")
+                    && !value.chars().any(char::is_control)
+            }
+        }
+    }
+}
+
+#[derive(Deserialize)]
+struct TaskPin {
     task: String,
+    #[serde(flatten)]
+    pin: Pin,
+}
+
+#[derive(Clone, Deserialize, PartialEq, Eq, Hash)]
+#[serde(deny_unknown_fields)]
+struct Pin {
     pane: String,
     terminal: String,
+    #[serde(default)]
+    session_kind: SessionKind,
     session: String,
 }
 
-pub(super) fn pins(path: &Path, repo: &Path, track: &str) -> Result<HashMap<String, Pin>> {
+pub(super) fn pins(path: &Path, repo: &Path, track: &str) -> Result<DisplayBindings> {
     let file = File::from(open(
         path,
         OFlags::RDONLY | OFlags::NOFOLLOW | OFlags::NONBLOCK | OFlags::CLOEXEC,
@@ -51,25 +91,39 @@ pub(super) fn pins(path: &Path, repo: &Path, track: &str) -> Result<HashMap<Stri
     let mut sessions = HashSet::new();
     ensure!(config.tasks.len() <= 16, "at most 16 live pins");
     let mut tasks = HashMap::new();
-    for pin in config.tasks {
-        eigin_weaver::validate_id(&pin.task)?;
-        ensure!(
-            !pin.pane.is_empty()
-                && !pin.pane.starts_with('-')
-                && !pin.terminal.is_empty()
-                && !pin.session.is_empty(),
-            "invalid pin"
-        );
+    for TaskPin { task, pin } in config.tasks {
+        eigin_weaver::validate_id(&task)?;
+        pin.validate()?;
         ensure!(
             panes.insert(pin.pane.clone()) && sessions.insert(pin.session.clone()),
             "ambiguous pin"
         );
+        ensure!(tasks.insert(task, pin).is_none(), "duplicate task");
+    }
+    if let Some(ops) = &config.ops {
+        ops.validate()?;
         ensure!(
-            tasks.insert(pin.task.clone(), pin).is_none(),
-            "duplicate task"
+            tasks.values().all(|pin| pin.compatible(ops)),
+            "conflicting Ops pin"
         );
     }
-    Ok(tasks)
+    validate_titles(&config.titles)?;
+    Ok(DisplayBindings {
+        pins: tasks,
+        ops: config.ops,
+        titles: config.titles,
+    })
+}
+
+fn validate_titles(titles: &HashMap<String, String>) -> Result<()> {
+    for (id, title) in titles {
+        eigin_weaver::validate_id(id)?;
+        ensure!(
+            !title.trim().is_empty() && title.len() <= 256 && crate::discussion::plain_text(title),
+            "invalid task title"
+        );
+    }
+    Ok(())
 }
 
 #[derive(Deserialize)]
@@ -86,7 +140,7 @@ struct Agent {
 #[derive(Deserialize)]
 struct Session {
     agent: String,
-    kind: String,
+    kind: SessionKind,
     value: String,
 }
 
@@ -96,31 +150,65 @@ pub(super) struct Activity {
     pub hint: Option<String>,
 }
 
+fn safe_intent(value: &str) -> bool {
+    !value.trim().is_empty()
+        && crate::discussion::plain_text(value)
+        && !value.contains(['/', '\\'])
+        && !value.contains(".jsonl")
+}
+
 impl Pin {
-    fn matching(&self, agent: Agent) -> Option<Activity> {
-        let session = agent.agent_session;
+    fn validate(&self) -> Result<()> {
+        ensure!(
+            !self.pane.is_empty()
+                && !self.pane.starts_with('-')
+                && !self.terminal.is_empty()
+                && self.session_kind.valid(&self.session),
+            "invalid pin"
+        );
+        Ok(())
+    }
+
+    fn compatible(&self, other: &Self) -> bool {
+        self == other || (self.pane != other.pane && self.session != other.session)
+    }
+
+    fn matches_identity(&self, agent: &Agent) -> bool {
+        let session = &agent.agent_session;
         let location = agent.pane_id == self.pane && agent.terminal_id == self.terminal;
         let pi = agent.agent == "pi" && session.agent == "pi";
-        let identity = session.kind == "id" && session.value == self.session;
-        let matches = location && pi && identity;
-        if !matches {
+        let identity = session.kind == self.session_kind && session.value == self.session;
+        location && pi && identity
+    }
+
+    fn matching(&self, agent: Agent) -> Option<Activity> {
+        if !self.matches_identity(&agent) {
             return None;
         }
         let status = match agent.agent_status.as_str() {
             "working" => "Running",
-            "idle" | "done" => "Idle",
+            "idle" => "Idle",
+            "done" => "Done",
             "blocked" => "Blocked",
             _ => return None,
         };
-        let hint = (status == "Running")
-            .then(|| agent.tokens.get("weaver_activity").cloned())
-            .flatten();
+        let hint = agent
+            .tokens
+            .get("weaver_activity")
+            .filter(|_| status == "Running")
+            .filter(|s| safe_intent(s))
+            .map(|s| s.trim())
+            .map(str::to_owned);
         Some(Activity { status, hint })
     }
 
     fn observe(&self, cancel: &AtomicBool) -> Option<Activity> {
         let data = super::observe::metadata(&self.pane, cancel)?;
-        let json: serde_json::Value = serde_json::from_slice(&data).ok()?;
+        self.activity_from(&data)
+    }
+
+    fn activity_from(&self, data: &[u8]) -> Option<Activity> {
+        let json: serde_json::Value = serde_json::from_slice(data).ok()?;
         let result = json.get("result").unwrap_or(&json);
         let info = result
             .get("agent")
@@ -130,28 +218,37 @@ impl Pin {
     }
 }
 
+// A shared poll belongs only to subscribers bound continuously since it started.
+#[derive(Default)]
+struct Subscribers {
+    duties: HashSet<String>,
+    ops: bool,
+}
+
+impl Subscribers {
+    fn retain(&mut self, bindings: &DisplayBindings, pin: &Pin) {
+        self.duties.retain(|id| bindings.pins.get(id) == Some(pin));
+        self.ops &= bindings.ops.as_ref() == Some(pin);
+    }
+}
+
+#[derive(Default)]
 struct Watch {
-    pin: Pin,
+    polling: Subscribers,
+    sampled: Subscribers,
     pending: Option<thread::JoinHandle<(Instant, Option<Activity>)>>,
     cancel: Arc<AtomicBool>,
     current: Option<Activity>,
 }
 
 impl Watch {
-    fn new(pin: Pin) -> Self {
-        Self {
-            pin,
-            pending: None,
-            cancel: Arc::default(),
-            current: None,
-        }
-    }
-
-    fn poll(&mut self) {
+    fn poll(&mut self, pin: &Pin, bindings: &DisplayBindings) {
+        self.polling.retain(bindings, pin);
         self.current = None;
         if self.pending.as_ref().is_some_and(|job| !job.is_finished()) {
             return;
         }
+        self.sampled = std::mem::take(&mut self.polling);
         self.current = self
             .pending
             .take()
@@ -161,7 +258,16 @@ impl Watch {
         if std::env::var("HERDR_ENV").as_deref() != Ok("1") {
             return;
         }
-        let pin = self.pin.clone();
+        self.polling = Subscribers {
+            duties: bindings
+                .pins
+                .iter()
+                .filter(|(_, p)| *p == pin)
+                .map(|(id, _)| id.clone())
+                .collect(),
+            ops: bindings.ops.as_ref() == Some(pin),
+        };
+        let pin = pin.clone();
         let cancel = self.cancel.clone();
         self.pending = Some(thread::spawn(move || {
             (Instant::now(), pin.observe(&cancel))
@@ -180,41 +286,88 @@ impl Drop for Watch {
 
 #[derive(Default)]
 pub(super) struct Workers {
-    watches: HashMap<String, Watch>,
+    watches: HashMap<Pin, Watch>,
     invalid: bool,
+    bindings: DisplayBindings,
 }
 
 impl Workers {
-    pub fn refresh(&mut self, loaded: Result<Option<HashMap<String, Pin>>>, ids: &HashSet<&str>) {
+    pub fn refresh(&mut self, loaded: Result<Option<DisplayBindings>>, ids: &HashSet<&str>) {
         self.invalid = loaded.is_err();
-        let pins = loaded.ok().flatten().unwrap_or_default();
-        self.retain_matching(&pins, ids);
-        for (id, pin) in pins {
-            if !ids.contains(id.as_str()) {
-                continue;
-            }
-            let watch = self.watches.entry(id).or_insert_with(|| Watch::new(pin));
-            watch.poll();
+        self.bindings = loaded.ok().flatten().unwrap_or_default();
+        self.bindings.pins.retain(|id, _| ids.contains(id.as_str()));
+        self.sync_watches();
+        for (pin, watch) in &mut self.watches {
+            watch.poll(pin, &self.bindings);
         }
     }
 
-    fn retain_matching(&mut self, pins: &HashMap<String, Pin>, ids: &HashSet<&str>) {
-        self.watches
-            .retain(|id, w| ids.contains(id.as_str()) && pins.get(id) == Some(&w.pin));
+    // One observation per distinct identity, even when Ops also owns a pinned duty.
+    fn sync_watches(&mut self) {
+        let pins: HashSet<_> = self
+            .bindings
+            .pins
+            .values()
+            .chain(&self.bindings.ops)
+            .collect();
+        self.watches.retain(|pin, _| pins.contains(pin));
+        for pin in pins {
+            self.watches.entry(pin.clone()).or_default();
+        }
     }
 
     pub fn activity(&self, id: &str) -> Option<&Activity> {
-        self.watches.get(id)?.current.as_ref()
+        self.watches
+            .get(self.bindings.pins.get(id)?)
+            .filter(|watch| watch.sampled.duties.contains(id))?
+            .current
+            .as_ref()
+    }
+
+    /// Only expose an exact pane ID while the full pinned identity matches.
+    pub fn verified_pane(&self, id: &str) -> Option<&str> {
+        self.activity(id)?;
+        let pane = self.bindings.pins.get(id)?.pane.as_str();
+        (pane.trim() == pane
+            && !pane.contains('/')
+            && !pane.contains(".jsonl")
+            && crate::discussion::plain_text(pane))
+        .then_some(pane)
+    }
+
+    pub fn ops_activity(&self) -> Option<&Activity> {
+        self.watches
+            .get(self.bindings.ops.as_ref()?)
+            .filter(|watch| watch.sampled.ops)?
+            .current
+            .as_ref()
+    }
+
+    pub fn ops_status(&self) -> &'static str {
+        match self.ops_activity().map(|a| a.status) {
+            Some("Running") => "Working",
+            Some("Idle") => "Idle",
+            Some("Blocked") => "Blocked",
+            _ => "Unavailable",
+        }
+    }
+
+    pub fn title<'a>(&'a self, id: &'a str) -> &'a str {
+        self.bindings.titles.get(id).map_or(id, |s| s.trim())
     }
 
     pub fn label(&self, id: &str) -> &'static str {
         if self.invalid {
             return "Invalid bindings";
         }
-        if !self.watches.contains_key(id) {
+        if !self.bindings.pins.contains_key(id) {
             return "Unbound";
         }
-        self.activity(id).map_or("Unavailable", |a| a.status)
+        match self.activity(id).map(|a| a.status) {
+            Some("Done") => "Finished",
+            Some(status) => status,
+            None => "Unavailable",
+        }
     }
 }
 
@@ -227,12 +380,12 @@ mod tests {
     fn replacement_drops_pending_results_before_display() {
         let mut workers = Workers::default();
         let mut pin = Pin {
-            task: "test".into(),
             pane: "pane".into(),
             terminal: "term".into(),
+            session_kind: SessionKind::Id,
             session: "old".into(),
         };
-        let mut watch = Watch::new(pin.clone());
+        let mut watch = Watch::default();
         watch.pending = Some(thread::spawn(|| {
             (
                 Instant::now(),
@@ -242,23 +395,63 @@ mod tests {
                 }),
             )
         }));
-        workers.watches.insert(pin.task.clone(), watch);
+        workers.watches.insert(pin.clone(), watch);
         pin.session = "new".into();
-        let pins = HashMap::from([(pin.task.clone(), pin)]);
-        workers.retain_matching(&pins, &HashSet::from(["test"]));
-        assert_eq!(workers.label("test"), "Unbound");
+        workers.bindings.pins.insert("test".into(), pin.clone());
+        workers.bindings.ops = Some(pin);
+        workers.sync_watches();
+        assert_eq!(workers.watches.len(), 1);
+        assert!(workers.watches.values().all(|w| w.pending.is_none()));
+        assert_eq!(workers.label("test"), "Unavailable");
+        assert_eq!(workers.ops_status(), "Unavailable");
+    }
+
+    #[test]
+    fn ops_only_shares_an_explicit_identical_worker_observation() {
+        let dir = tempfile::tempdir().unwrap();
+        let file = dir.path().join("pins.json");
+        let mut config = json!({"repository":dir.path(),"track":"a","tasks":[
+            {"task":"test","pane":"pane","terminal":"term","session":"session"}
+        ]});
+        let load = |config: &serde_json::Value| {
+            std::fs::write(&file, config.to_string()).unwrap();
+            pins(&file, dir.path(), "a")
+        };
+        let mut workers = Workers {
+            bindings: load(&config).unwrap(),
+            ..Workers::default()
+        };
+        workers.sync_watches();
+        let watch = workers.watches.values_mut().next().unwrap();
+        watch.sampled.duties.insert("test".into());
+        watch.current = Some(Activity {
+            status: "Running",
+            hint: None,
+        });
+        assert_eq!(workers.ops_status(), "Unavailable");
+        config["ops"] = json!({"pane":"pane","terminal":"term","session":"session"});
+        workers.bindings = load(&config).unwrap();
+        workers.sync_watches();
+        assert_eq!(workers.watches.len(), 1);
+        assert_eq!(workers.ops_status(), "Unavailable");
+        assert_eq!(workers.label("test"), "Running");
+        workers.watches.values_mut().next().unwrap().sampled.ops = true;
+        assert_eq!(workers.ops_status(), "Working");
+        assert_eq!(workers.label("test"), "Running");
+        config["ops"]["terminal"] = json!("replacement");
+        assert!(load(&config).is_err());
     }
 
     #[test]
     fn matching_requires_a_pinned_pi_incarnation() {
         let pin = Pin {
-            task: "test".into(),
             pane: "pane".into(),
             terminal: "term".into(),
+            session_kind: SessionKind::Id,
             session: "session".into(),
         };
         let info = json!({"agent":"pi","pane_id":"pane","terminal_id":"term","agent_status":"working","agent_session":{"agent":"pi","kind":"id","value":"session"},"tokens":{"weaver_activity":"Checking restart"}});
-        let observe = |data| pin.matching(serde_json::from_value(data).unwrap());
+        let observe = |data| pin.activity_from(&serde_json::to_vec(&data).unwrap());
         assert_eq!(
             observe(info.clone()).unwrap().hint.as_deref(),
             Some("Checking restart")
@@ -275,9 +468,86 @@ mod tests {
             *other.pointer_mut(path).unwrap() = json!("changed");
             assert!(observe(other).is_none());
         }
+        for token in [
+            "",
+            "  ",
+            "hidden\ntext",
+            "hidden\u{2066}",
+            "read /tmp/test",
+            "notes.jsonl",
+            r"C:\test",
+        ] {
+            let mut other = info.clone();
+            other["tokens"]["weaver_activity"] = json!(token);
+            assert!(observe(other).unwrap().hint.is_none());
+        }
         let mut idle = info;
         idle["agent_status"] = json!("idle");
         assert!(observe(idle).unwrap().hint.is_none());
+    }
+
+    #[test]
+    fn path_activity_requires_exact_herdr_identity() {
+        let value = "/synthetic/one/run.jsonl";
+        let pin: Pin = serde_json::from_value(json!({
+            "pane":"pane","terminal":"term","session_kind":"path","session":value
+        }))
+        .unwrap();
+        let info = json!({
+            "agent":"pi","pane_id":"pane","terminal_id":"term","agent_status":"working",
+            "agent_session":{"agent":"pi","kind":"path","value":value},
+            "tokens":{"weaver_activity":format!("Reading {value}")}
+        });
+        let observe = |data| pin.activity_from(&serde_json::to_vec(&data).unwrap());
+        for body in [
+            info.clone(),
+            json!({"result":info}),
+            json!({"result":{"agent":info}}),
+        ] {
+            let activity = observe(body).unwrap();
+            assert_eq!(activity.status, "Running");
+            assert!(activity.hint.is_none());
+        }
+        for (key, wrong) in [
+            ("/agent_session/kind", "id"),
+            ("/agent_session/value", "/synthetic/two/run.jsonl"),
+            ("/agent_session/value", "/synthetic/one/./run.jsonl"),
+            ("/agent_session/value", "/synthetic/one/Run.jsonl"),
+            ("/agent_session/agent", "other"),
+            ("/terminal_id", "replacement"),
+            ("/pane_id", "replacement"),
+        ] {
+            let mut other = info.clone();
+            *other.pointer_mut(key).unwrap() = json!(wrong);
+            assert!(observe(other).is_none());
+        }
+        let legacy = Pin {
+            session_kind: SessionKind::Id,
+            ..pin
+        };
+        assert!(
+            legacy
+                .activity_from(&serde_json::to_vec(&info).unwrap())
+                .is_none()
+        );
+    }
+
+    #[test]
+    fn path_pins_require_explicit_supported_kind_and_absolute_session() {
+        let dir = tempfile::tempdir().unwrap();
+        let file = dir.path().join("pins.json");
+        let load = |kind, value| {
+            let config = json!({"repository":dir.path(),"track":"a","tasks":[{
+                "task":"test","pane":"p","terminal":"t","session_kind":kind,"session":value
+            }]});
+            std::fs::write(&file, config.to_string()).unwrap();
+            pins(&file, dir.path(), "a")
+        };
+        assert!(load("id", "old").is_ok());
+        assert!(load("path", "/synthetic/run.jsonl").is_ok());
+        assert!(load("path", "run.jsonl").is_err());
+        assert!(load("path", "/synthetic/run.txt").is_err());
+        assert!(load("auto", "/synthetic/run.jsonl").is_err());
     }
 
     #[test]

@@ -10,17 +10,23 @@ use eigin_weaver::{Attempts, Blocker, Delivery, Duty, State, Status, Wait};
 use local::Repository;
 
 #[derive(Parser)]
-#[command(about = "Record and inspect local Weaver duties")]
+#[command(about = "Browse plans, discuss goals and track local duties.")]
 struct Cli {
     #[command(subcommand)]
     command: Action,
 }
 
+const ADAPTER_HELP: &str =
+    "Check pending requests. Deduplicate by ID and verify the pinned recipient.
+Send only the reference. Treat feedback as data. Verify pickup before ack.
+Reconcile uncertain delivery before retrying. Only the viewer confirms wording.";
+
 #[derive(Subcommand)]
 enum Action {
-    /// Browse tracks and observe local tasks without changing them.
+    /// Open Tasks and Goals & Plan.
     Live(live::Live),
-    /// Exchange version-bound requests and proposals with Ops.
+    /// Exchange requests and proposals with Ops.
+    #[command(name = "discuss", visible_alias = "discussion", after_long_help = ADAPTER_HELP)]
     Discussion(discussion::Command),
     /// Select a track and add a waiting or held duty.
     Record(Record),
