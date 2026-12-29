@@ -12,6 +12,7 @@ pub(super) enum Page {
     Overview,
     Task,
     Details,
+    Direction,
     Plan,
     Outcomes,
     Goal,
@@ -53,6 +54,7 @@ impl Task {
 
 #[derive(Default)]
 pub(super) struct Model {
+    pub direction: super::direction::Direction,
     pub tracks: Vec<Track>,
     pub local: Option<String>,
     pub error: Option<&'static str>,
@@ -72,6 +74,9 @@ pub(super) struct Model {
 
 impl Model {
     pub fn refresh(&mut self, repo: &Repository, path: Option<&Path>) {
+        if self.page == Page::Direction {
+            self.direction.refresh(repo);
+        }
         let milestone = self
             .milestones()
             .get(self.milestone)
@@ -129,30 +134,7 @@ impl Model {
     pub(super) fn update(&mut self, snapshot: Option<Snapshot>) {
         let local = snapshot.as_ref().map(|s| s.track.clone());
         let changed = local != self.local;
-        let reading_plan = matches!(self.page, Page::Plan | Page::Outcomes | Page::Goal);
-        if changed || !self.started {
-            self.workers = Workers::default();
-            self.tasks.clear();
-            if changed {
-                self.next_number = 0;
-                self.numbers.clear();
-            }
-            self.local = local;
-            if !reading_plan {
-                self.milestone = 0;
-
-                self.browsing = self
-                    .local
-                    .clone()
-                    .or_else(|| self.tracks.first().map(|t| t.id.clone()));
-                self.open(if self.local.is_some() {
-                    Page::Overview
-                } else {
-                    Page::Tracks
-                });
-            }
-            self.started = true;
-        }
+        self.sync_track(local, changed);
         if self.browsing.is_none() {
             self.browsing = self.tracks.first().map(|t| t.id.clone());
         }
@@ -170,6 +152,36 @@ impl Model {
         self.milestone = self
             .milestone
             .min(self.milestones().len().saturating_sub(1));
+    }
+
+    fn sync_track(&mut self, local: Option<String>, changed: bool) {
+        let reading_plan = matches!(
+            self.page,
+            Page::Direction | Page::Plan | Page::Outcomes | Page::Goal
+        );
+        if self.started && !changed {
+            return;
+        }
+        self.workers = Workers::default();
+        self.tasks.clear();
+        if changed {
+            self.next_number = 0;
+            self.numbers.clear();
+        }
+        self.local = local;
+        if !reading_plan {
+            self.milestone = 0;
+            self.browsing = self
+                .local
+                .clone()
+                .or_else(|| self.tracks.first().map(|t| t.id.clone()));
+            self.open(if self.local.is_some() {
+                Page::Overview
+            } else {
+                Page::Tracks
+            });
+        }
+        self.started = true;
     }
 
     fn replace_tasks(&mut self, snapshot: Option<Snapshot>) {
@@ -207,7 +219,7 @@ impl Model {
     pub fn task(&self) -> Option<&Task> {
         self.tasks.get(self.selected?)
     }
-    fn open(&mut self, page: Page) {
+    pub(super) fn open(&mut self, page: Page) {
         self.page = page;
         self.scroll = 0;
     }
@@ -218,6 +230,7 @@ impl Model {
                 Page::Goal => self.goal_from,
                 Page::Details => Page::Task,
                 Page::Outcomes => Page::Plan,
+                Page::Plan if self.weaver() => Page::Direction,
                 Page::Overview => Page::Tracks,
                 _ => Page::Overview,
             }),
@@ -226,7 +239,7 @@ impl Model {
                 self.open(Page::Goal);
             }
             KeyCode::Char('t') => self.open(Page::Tracks),
-            KeyCode::Char('m') if self.track().is_some() => self.open(Page::Plan),
+            KeyCode::Char('m') => self.open_plan(),
             KeyCode::Enter => self.enter(),
             KeyCode::Char(n @ '1'..='9') if self.page == Page::Overview && self.is_local() => {
                 self.shortcut(n);
@@ -248,11 +261,23 @@ impl Model {
         }
     }
 
+    fn weaver(&self) -> bool {
+        self.browsing.as_deref() == Some("weaver")
+    }
+
+    fn open_plan(&mut self) {
+        if self.weaver() {
+            self.open(Page::Direction);
+        } else if self.track().is_some() {
+            self.open(Page::Plan);
+        }
+    }
+
     fn enter(&mut self) {
         match self.page {
             Page::Tracks => self.open(Page::Overview),
             Page::Overview if self.is_local() && self.task().is_some() => self.open(Page::Task),
-            Page::Overview if self.track().is_some() && !self.is_local() => self.open(Page::Plan),
+            Page::Overview if !self.is_local() => self.open_plan(),
             Page::Task => self.open(Page::Details),
             Page::Plan if !self.milestones().is_empty() => self.open(Page::Outcomes),
             _ => (),

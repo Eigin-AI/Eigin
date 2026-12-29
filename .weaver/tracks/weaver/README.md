@@ -8,15 +8,24 @@ milestones: [direction, attention, continuity, isolation, rehearsal, learning]
 
 **Success:** During a focused review, one task can pause on a design question while another progresses. Afterwards the engineer can explain what changed, what remains unverified and where to intervene. An unanswered question stays open across restarts.
 
+## Route · Ops suggestion
+
+**Next:** Agree one change of direction with Ops here.
+**Why:** Tasks can progress toward the wrong priority.
+**Then:** Carry the correction into the next assignment.
+**Later:** Check what changed when Daniel returns.
+
+[What we learned](findings.md#direction-and-collaboration)
+
 ## Live overview
 
-From the checkout root, open the read-only viewer:
+From the checkout root, open the viewer:
 
 ```sh
 cargo run --locked --manifest-path src/eigin_weaver/Cargo.toml -- live
 ```
 
-Use **t** for tracks, **m** for the plan, **i** for the full goal, arrows to select, **Enter** to open and **Esc** to go back. **1–9** open tasks directly. **q** quits. The viewer refreshes about once a second.
+Use **t** for tracks, **m** for Goals & Plan (including milestones and discussion), **i** for the full goal, arrows to select, **Enter** to open and **Esc** to go back. **1–9** open tasks directly. **q** quits. The viewer refreshes about once a second.
 
 [Viewer guide: isolated demo and optional Herdr bindings](../../../src/eigin_weaver/viewer.md)
 
@@ -36,8 +45,6 @@ When throughput competes with the engineer’s ability to follow or steer the wo
 | [Isolation](milestones/isolation.md) | Establish what workers can safely do on a Mac. |
 | [Rehearsal](milestones/rehearsal.md) | Demonstrate two tracks under supervision. |
 | [Learning](milestones/learning.md) | Turn repeated feedback into approved guidance. |
-
-**Suggested next work:** Review [continuity](milestones/continuity.md) against the failure where both sessions went idle. Design the smallest restart test. Isolation can proceed independently. This is a recommendation, not a local execution queue.
 
 ## Current design decisions
 

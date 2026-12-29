@@ -116,6 +116,8 @@ class LiveTerminal(unittest.TestCase):
         os.write(self.master, b't\x1b[A\r')
         self.expect('review')
         os.write(self.master, b'm')
+        self.expect('Goals & Plan')
+        os.write(self.master, b'm')
         self.expect('First')
         os.write(self.master, b'\r')
         self.expect('Outcomes')

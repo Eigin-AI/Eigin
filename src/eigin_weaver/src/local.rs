@@ -15,7 +15,7 @@ use std::{
 
 pub struct Repository {
     pub common: PathBuf,
-    root: PathBuf,
+    pub(crate) root: PathBuf,
     key: String,
 }
 
@@ -136,8 +136,12 @@ impl Repository {
 
     /// Read an active track and its ordered, validated milestone IDs.
     pub fn track(&self, id: &str) -> Result<(String, Vec<String>)> {
+        Self::track_at(&self.root, id)
+    }
+
+    pub(crate) fn track_at(root: &Path, id: &str) -> Result<(String, Vec<String>)> {
         validate_id(id)?;
-        let dir = directory(&self.root, &[".weaver", "tracks", id])?;
+        let dir = directory(root, &[".weaver", "tracks", id])?;
         let source = document(dir, Path::new("README.md")).context("cannot read track overview")?;
         let mut lines = source.lines();
         ensure!(lines.next() == Some("---"), "missing track header");
@@ -156,6 +160,19 @@ impl Repository {
             validate_id(milestone)?;
         }
         Ok((source, header.milestones))
+    }
+
+    pub(crate) fn weaver_findings(root: &Path) -> Result<String> {
+        let dir = directory(root, &[".weaver", "tracks", "weaver"])?;
+        document(dir, Path::new("findings.md"))
+    }
+
+    pub(crate) fn discussion_dir(&self, create: bool) -> Result<Option<File>> {
+        private::directory(
+            &data_root()?,
+            &format!("{}-discussion-weaver", self.key),
+            create,
+        )
     }
 
     pub fn load(&self) -> Result<Option<Snapshot>> {

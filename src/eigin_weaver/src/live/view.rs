@@ -5,7 +5,7 @@ use ratatui::{
     widgets::{Paragraph, Wrap},
 };
 
-fn clean(s: &str) -> String {
+pub(super) fn clean(s: &str) -> String {
     s.chars()
         .filter(|c| !c.is_control() && !matches!(c,'\u{202a}'..='\u{202e}'|'\u{2066}'..='\u{2069}'))
         .collect()
@@ -34,10 +34,18 @@ fn window(index: usize, count: usize, height: usize) -> std::ops::Range<usize> {
     first..(first + height).min(count)
 }
 
+pub(super) fn too_small(width: u16, height: u16) -> bool {
+    height < 4 || width < 16
+}
+
 pub(super) fn draw(frame: &mut Frame, m: &mut Model) {
     let area = frame.area();
-    if area.height < 4 || area.width < 16 {
+    if too_small(area.width, area.height) {
         row(frame, area, 0, text("q quit"));
+        return;
+    }
+    if m.page == Page::Direction {
+        super::direction::draw(frame, &mut m.direction);
         return;
     }
     let [mut body, footer] =
@@ -75,12 +83,13 @@ fn heading(frame: &mut Frame, body: Rect, m: &Model) {
 
 fn content(frame: &mut Frame, body: Rect, m: &mut Model) -> &'static str {
     match m.page {
+        Page::Direction => unreachable!("direction owns its footer"),
         Page::Overview | Page::Tracks => {
             overview(frame, body, m);
             if m.page == Page::Tracks {
                 "↑↓ tracks  Enter open"
             } else {
-                "t tracks m plan i goal ↵"
+                "m Goals & Plan  t tracks"
             }
         }
         Page::Plan => {
@@ -133,8 +142,12 @@ fn tracks(f: &mut Frame, a: Rect, m: &Model) {
     }
 }
 
-fn goal(m: &Model) -> &str {
-    m.track().map_or("Plan unavailable", |t| &t.goal)
+fn goal(m: &Model) -> String {
+    match m.track() {
+        Some(t) if t.id == "weaver" => format!("Published goal: {}", t.goal),
+        Some(t) => t.goal.clone(),
+        None => "Plan unavailable".into(),
+    }
 }
 
 // Keep space for the task summary and two mobile rows, even with a long goal.
@@ -143,7 +156,7 @@ fn goal_rows(f: &mut Frame, a: Rect, m: &Model, reserved: u16) -> u16 {
     if available == 0 {
         return 0;
     }
-    let value = clean(goal(m));
+    let value = clean(&goal(m));
     let paragraph = Paragraph::new(value.as_str()).wrap(Wrap { trim: true });
     let height = paragraph.line_count(a.width);
     if height > usize::from(available) {
@@ -361,7 +374,7 @@ fn task_text(t: &Task) -> Vec<String> {
 
 fn details(f: &mut Frame, a: Rect, m: &mut Model) {
     let lines = if m.page == Page::Goal {
-        vec![goal(m).to_owned()]
+        vec![goal(m)]
     } else if m.page == Page::Details {
         let mut lines = m.task().map(task_text).unwrap_or_default();
         if let Some(hint) = m
