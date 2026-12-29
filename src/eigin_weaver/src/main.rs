@@ -1,4 +1,5 @@
 mod actions;
+mod live;
 mod local;
 mod private;
 use anyhow::Result;
@@ -16,6 +17,8 @@ struct Cli {
 
 #[derive(Subcommand)]
 enum Action {
+    /// Browse tracks and observe local tasks without changing them.
+    Live(live::Live),
     /// Select a track and add a waiting or held duty.
     Record(Record),
     /// Inspect local duties without changing them.
@@ -165,6 +168,7 @@ fn main() -> Result<()> {
     let cli = Cli::parse();
     let repo = Repository::discover()?;
     match cli.command {
+        Action::Live(view) => view.run(&repo),
         Action::Record(record) => record.save(&repo),
         Action::Status => status(&repo),
         Action::Check(check) => check.run(&repo),
