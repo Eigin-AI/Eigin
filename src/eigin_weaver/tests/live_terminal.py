@@ -112,6 +112,36 @@ class LiveTerminal(unittest.TestCase):
         self.resize(width, height + 1 if height % 2 else height - 1)
         return self.expect(*words)
 
+    def test_finished_results_reopen_without_changing_active_work(self):
+        self.record('first')
+        self.record('choice', event='Daniel decision: Ship now?', deadline='2099-01-01T00:00:00Z')
+        self.record('phone')
+        self.command(WEAVER, 'check')
+        evidence = 'Ops checked both widths. ' + 'Saved output. ' * 35 + 'End proof.'
+        self.command(WEAVER, 'disposition', '--id', 'phone', '--revision', '1', '--evidence', evidence, 'complete')
+        bindings = self.home / 'viewer.json'
+        bindings.write_text(json.dumps(dict(repository=str(self.repo / '.git'), track='weaver',
+                                            tasks=[], titles={'phone': 'Phone layout'})))
+        state = next(self.home.rglob('state.json'))
+        original = state.read_bytes()
+        for width, height in ((32, 10), (49, 13)):
+            self.start(width, height, '--bindings', str(bindings))
+            self.expect('f Finished', '2 choice NEEDS INPUT', 't tracks')
+            os.write(self.master, b'\x1b[Bf')
+            self.expect('> Phone layout')
+            os.write(self.master, b'\r')
+            self.expect('Evidence: Ops checked both widths.', 'scroll')
+            os.write(self.master, b'\x1b[B' * 40)
+            self.expect('End proof.')
+            os.write(self.master, b'\x1b')
+            self.expect('> Phone layout')
+            os.write(self.master, b'\x1b')
+            self.expect('> 2 choice NEEDS INPUT')
+            os.write(self.master, b'\r')
+            self.expect('Ship now?', 'Reply in Orchestrator chat')
+            self.finish()
+            self.assertEqual(state.read_bytes(), original)
+
     def test_plan_navigation_survives_read_errors_and_resize(self):
         self.record('review')
         other = self.track.parent / 'zeta'
@@ -206,7 +236,7 @@ class LiveTerminal(unittest.TestCase):
         for width, height in ((32, 10), (49, 13), (120, 30)):
             if width != 32:
                 self.resize(width, height)
-            data = self.expect('Tasks', 'Ops · Unavailable', '1 Verify phone UI Waiting', '2 Internal: monitor Paused',
+            data = self.expect('Tasks', 'Orchestrator · Unavailable', '1 Verify phone UI Waiting', '2 Internal: monitor Paused',
                                '3 Choose scope Needs input', '4 Review change Review',
                                '5 unsure Check send', 't tracks')
             plain = re.sub(rb'\x1b\[[0-9;?]*[a-zA-Z]', b'', data).replace(b' ', b'')
@@ -224,7 +254,8 @@ class LiveTerminal(unittest.TestCase):
         self.expect('t tracks')
         self.repaint('Internal: monitor')
         os.write(self.master, b'i')
-        self.expect('Published goal')
+        self.expect('scroll')
+        self.repaint('Published goal')
         self.finish()
         self.assertEqual(state.read_bytes(), original)
 
@@ -262,7 +293,7 @@ fi
         bind('second')
         (self.home / 'release').touch()
         self.expect('Previous intent')  # Ops kept its association throughout.
-        frame = self.repaint('Ops · Working', 'Previous intent', '2 Observed Overdue')
+        frame = self.repaint('Orchestrator · Working', 'Previous intent', '2 Observed Overdue')
         self.assertEqual(frame.count(b'Previous'), 1)
         self.expect('Current')
         self.repaint('2 Observed Running', 'Current intent')
@@ -283,7 +314,7 @@ fi
         self.repaint('1 timer Running')
         os.write(self.master, b'1\r')
         self.expect('scroll')
-        self.repaint('Duty: Overdue', 'Worker: Running')
+        self.repaint('Task: Overdue', 'Worker: Running')
         self.finish()
 
     def test_scrolled_details_reset_only_on_a_new_selected_revision(self):
@@ -309,9 +340,9 @@ fi
         self.expect('Deadline:')
         rearm('choice', 'Daniel decision: Should we ship the phone layout now?')
         self.expect('NEEDS')
-        self.repaint('Reply in Ops chat')
+        self.repaint('Reply in Orchestrator chat')
         self.resize(32, 10)
-        self.expect('NEEDS INPUT', 'Reply in Ops chat', 'Should we ship the phone layout now?')
+        self.expect('NEEDS INPUT', 'Reply in Orchestrator chat', 'Should we ship the phone layout now?')
         self.finish()
 
     def test_worker_progress_precedes_timer_but_not_human_or_result(self):
@@ -352,7 +383,7 @@ fi
         self.expect('Herdr pane: pane-followup')
         os.write(self.master, b'\r')
         self.expect('scroll')
-        frame = self.repaint('Herdr pane: pane-followup', 'Worker: Idle', 'Duty: Overdue')
+        frame = self.repaint('Herdr pane: pane-followup', 'Worker: Idle', 'Task: Overdue')
         self.assertNotIn(b'jsonl', frame)
         self.assertNotIn(b'synthetic', frame)
         info['agent_session']['value'] = '/synthetic/changed.jsonl'
@@ -380,19 +411,19 @@ fi
         self.start(32, 10, '--bindings', str(bindings))
         self.expect('1 choice NEEDS INPUT')
         os.write(self.master, b'1')
-        self.expect('Finished', 'Reply in Ops chat')
+        self.expect('Finished', 'Reply in Orchestrator chat')
         os.write(self.master, b'\x1b')
         self.expect('tracks')
         for width, height in ((49, 13), (120, 30), (32, 10)):
             self.resize(width, height)
             self.expect('1 choice NEEDS INPUT')
         os.write(self.master, b'1')
-        self.expect('Reply in Ops chat')
+        self.expect('Reply in Orchestrator chat')
         os.write(self.master, b'\r')
         self.expect('scroll')
         for width, height in ((49, 13), (120, 30), (32, 10)):
             self.resize(width, height)
-            words = [question, 'NEEDS INPUT', 'Reply in Ops chat']
+            words = [question, 'NEEDS INPUT', 'Reply in Orchestrator chat']
             if width == 120:
                 words.append('Follow-up: Deadline')
             self.expect(*words)
@@ -401,8 +432,8 @@ fi
                      '--event', 'ready', '--deadline', '2099-01-01T00:00:00Z')
         self.expect('Waiting')
         self.resize(120, 30)
-        frame = self.expect('Worker: Finished', 'Duty: Waiting', 'Waiting for: ready', 'Open task notices: 0')
-        for old in (b'NEEDS INPUT', b'Ops chat', b'Should the phone'):
+        frame = self.expect('Worker: Finished', 'Task: Waiting', 'Waiting for: ready', 'Open task notices: 0')
+        for old in (b'NEEDS INPUT', b'Orchestrator chat', b'Should the phone'):
             self.assertNotIn(old, frame)
         self.finish()
 
@@ -452,8 +483,8 @@ fi
         bindings.write_text(json.dumps(config))
         self.start(32, 10, '--bindings', str(bindings))
         self.expect('Working')
-        self.repaint('Ops · Working', '> 1 item-1')
-        frame = self.repaint('Ops · Working', 'Reviewing decisions', '> 1 item-1', '6 item-6', 't tracks')
+        self.repaint('Orchestrator · Working', '> 1 item-1')
+        frame = self.repaint('Orchestrator · Working', 'Reviewing decisions', '> 1 item-1', '6 item-6', 't tracks')
         self.assertNotIn(b'item-7', frame)
         self.assertNotIn(b'jsonl', frame)
         os.write(self.master, b'\x1b[B')
@@ -462,7 +493,7 @@ fi
             agent['agent_status'] = status
             result.write_text(json.dumps(dict(result=dict(agent=agent))))
             self.expect(label[:3])
-            frame = self.repaint('Ops · ' + label, '> 2 item-2')
+            frame = self.repaint('Orchestrator · ' + label, '> 2 item-2')
             self.assertNotIn(b'Reviewing', frame)
         agent['agent_status'] = 'working'
         result.write_text(json.dumps(dict(result=dict(agent=agent))))
@@ -470,14 +501,14 @@ fi
         session['value'] = '/synthetic/replaced/run.jsonl'
         result.write_text(json.dumps(dict(result=dict(agent=agent))))
         self.expect('Unavailable')
-        frame = self.repaint('Ops · Unavailable', '> 2 item-2')
+        frame = self.repaint('Orchestrator · Unavailable', '> 2 item-2')
         self.assertNotIn(b'Reviewing', frame)
         os.write(self.master, b'9')
         self.expect('Next:')
-        self.repaint('9 item-9', 'Owner: Ops')
+        self.repaint('9 item-9', 'Owner: Orchestrator')
         os.write(self.master, b'\x1b')
         self.expect('item-8')
-        self.repaint('Ops · Unavailable', '> 9 item-9')
+        self.repaint('Orchestrator · Unavailable', '> 9 item-9')
         self.finish()
 
     def test_intents_scroll_with_their_tasks_and_expire(self):

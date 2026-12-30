@@ -102,3 +102,36 @@ fn terminal_restores_on_error_and_unwind() {
         .unwrap();
     assert!(status.success());
 }
+
+#[test]
+fn finished_selection_tracks_identity_and_never_opens_a_substitute() {
+    let mut m = Model::default();
+    let completed = |ids: &[u32]| {
+        let mut state = snapshot("test", ids.iter().copied()).unwrap();
+        for task in &mut state.duties {
+            if task.id != "test-1" {
+                task.state = State::Complete;
+            }
+        }
+        Some(state)
+    };
+    m.update(completed(&[1, 2, 3]));
+    for key in [Char('f'), Down, Enter, Down] {
+        m.key(key);
+    }
+    m.update(completed(&[3, 1, 2]));
+    assert_eq!(m.page, Page::Result);
+    assert_eq!(m.finished.current().unwrap().id, "test-3");
+    assert_eq!(m.scroll, 1);
+    m.update(completed(&[1, 2]));
+    assert_eq!(m.page, Page::Finished);
+    m.update(completed(&[1]));
+    m.key(Enter);
+    assert_eq!(m.page, Page::Finished);
+    m.key(Esc);
+    assert_eq!(m.task().unwrap().duty.id, "test-1");
+    m.key(Char('f'));
+    m.update(snapshot("other", [2]));
+    assert_eq!(m.page, Page::Overview);
+    assert!(m.finished.current().is_none());
+}

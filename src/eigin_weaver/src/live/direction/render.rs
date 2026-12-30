@@ -50,7 +50,7 @@ fn field(label: &'static str, text: &str) -> Line<'static> {
 impl Direction {
     fn footer(&self) -> (&'static str, &'static str) {
         match self.mode {
-            Mode::Compose => ("Enter send to Ops", "Esc back · draft kept"),
+            Mode::Compose => ("Enter send to Orchestrator", "Esc back · draft kept"),
             Mode::Confirm => ("y Confirm wording only", "↑↓ Read · Esc cancel"),
             Mode::History | Mode::Full => ("↑↓ Scroll", "Esc Goals & Plan"),
             Mode::Home if self.failed || self.source.is_none() => {
@@ -80,7 +80,7 @@ impl Direction {
                 let mut lines = self.exchange();
                 lines.extend([
                     Line::default(),
-                    heading("Your feedback to Ops"),
+                    heading("Your feedback to Orchestrator"),
                     Line::from(format!("{}▏", clean(&self.draft))),
                 ]);
                 lines
@@ -131,7 +131,7 @@ impl Direction {
         {
             return (format!("Agreed locally v{version}"), &p.reason);
         }
-        ("Ops suggestion".into(), suggestion)
+        ("Orchestrator suggestion".into(), suggestion)
     }
 
     fn exchange(&self) -> Lines {
@@ -143,7 +143,7 @@ impl Direction {
             lines.extend([
                 Line::default(),
                 Line::from(
-                    "Discuss the goal or next step with Ops. Changes stay local until Git review.",
+                    "Discuss the goal or next step with Orchestrator. Changes stay local until Git review.",
                 ),
             ]);
             return lines;
@@ -163,7 +163,7 @@ impl Direction {
             )));
         }
         if let Some(text) = self.acknowledgment() {
-            lines.push(field("Ops: ", text));
+            lines.push(field("Orchestrator: ", text));
         }
         lines.extend(proposal(r, comparing));
         lines.push(field("You asked: ", &r.feedback));

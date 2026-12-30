@@ -1,3 +1,4 @@
+mod finished;
 mod tasks;
 
 use super::model::{Model, Page};
@@ -74,6 +75,8 @@ fn heading(frame: &mut Frame, body: Rect, m: &Model) {
         .unwrap_or("Weaver");
     let page = match m.page {
         Page::Goal => "Goal",
+        Page::Finished => "Finished",
+        Page::Result => "Result",
         Page::Plan => "Plan",
         Page::Outcomes => "Outcomes",
         Page::Task | Page::Details => "Task",
@@ -91,10 +94,11 @@ fn content(frame: &mut Frame, body: Rect, m: &mut Model) -> &'static str {
             match m.page {
                 Page::Tracks => "q quit  ↑↓ tracks  Enter open",
                 _ if !m.is_local() => "q quit  m Goals & Plan  t tracks",
-                _ if body.width < 49 => "↑↓  ↵ open  m plan  t tracks  q",
-                _ => "↑↓ select  ↵ open  m Goals & Plan  t tracks  q",
+                _ if body.width < 49 => "↑↓↵ f Finished m plan t tracks q",
+                _ => "↑↓ ↵ open  f Finished  m Goals & Plan  t tracks q",
             }
         }
+        Page::Finished => finished::list(frame, body, m),
         Page::Plan => {
             plan(frame, body, m);
             "q quit  Esc back i goal ↵ open"
@@ -103,7 +107,7 @@ fn content(frame: &mut Frame, body: Rect, m: &mut Model) -> &'static str {
             tasks::open(frame, body, m);
             "q quit  Esc back  Enter details"
         }
-        Page::Details | Page::Outcomes | Page::Goal => {
+        Page::Details | Page::Outcomes | Page::Goal | Page::Result => {
             details(frame, body, m);
             "q quit  Esc back  ↑↓ scroll"
         }
@@ -192,7 +196,12 @@ fn overview(f: &mut Frame, a: Rect, m: &Model) {
             text(m.error.unwrap_or("No local task data here")),
         );
     } else {
-        row(f, a, 1, text(format!("Ops · {}", m.workers.ops_status())));
+        row(
+            f,
+            a,
+            1,
+            text(format!("Orchestrator · {}", m.workers.ops_status())),
+        );
         tasks::list(f, a, m);
     }
 }
@@ -227,6 +236,8 @@ fn plan(f: &mut Frame, a: Rect, m: &Model) {
 fn details(f: &mut Frame, a: Rect, m: &mut Model) {
     let lines = if m.page == Page::Goal {
         vec![goal(m)]
+    } else if m.page == Page::Result {
+        finished::result(m)
     } else if m.page == Page::Details {
         tasks::details(m)
     } else if let Some(item) = m.milestones().get(m.milestone) {
