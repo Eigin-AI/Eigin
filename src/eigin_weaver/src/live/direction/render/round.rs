@@ -6,10 +6,10 @@ use ratatui::prelude::Line;
 pub(super) fn status_label(status: Status) -> &'static str {
     match status {
         Status::Queued => "Queued · awaiting receipt",
-        Status::Received => "Waiting for Ops",
+        Status::Received => "Waiting for Orchestrator",
         Status::Uncertain => "Delivery uncertain · reconcile",
-        Status::Unavailable => "Ops unavailable · check pin",
-        Status::Proposed => "Ops proposal · not agreed",
+        Status::Unavailable => "Orchestrator unavailable · check pin",
+        Status::Proposed => "Proposal · not agreed",
         Status::Accepted => "Agreed locally",
     }
 }

@@ -9,20 +9,21 @@ const HELP: &str = r#"Browse the track
   Esc     Go back               q       Quit outside the editor
 
 Check tasks
+  f       Browse Finished       Enter   Read saved evidence
   1–9     Open a task           Enter   Show its details
 
   Check send    Inspect delivery before resending.
   Review        Check the pending notice.
-  NEEDS INPUT   Read the question. Reply in Ops chat.
+  NEEDS INPUT   Read the question. Reply in Orchestrator chat.
 
   Tasks follow the track selected by `weaver record`.
-  Browsing leaves duties and reminders unchanged.
+  Browsing leaves tasks and reminders unchanged.
   Worker activity can outrank a timer. Details show both.
-  A finished worker does not close the duty.
+  A finished worker does not close the task.
 
 Review Goals & Plan
   m       Open Goals & Plan. Press again for milestones.
-  Enter   Write to Ops. Press again to send.
+  Enter   Write to Orchestrator. Press again to send.
   Esc     Keep the draft until you quit.
   ←/→     Compare versions      h       Show history
   r       Revise                a       Review, then y to confirm

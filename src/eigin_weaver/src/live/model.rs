@@ -1,3 +1,5 @@
+mod finished;
+
 use super::{plan::Track, workers::Workers};
 use crate::local::Repository;
 use chrono::Utc;
@@ -10,6 +12,8 @@ pub(super) enum Page {
     Tracks,
     #[default]
     Overview,
+    Finished,
+    Result,
     Task,
     Details,
     Direction,
@@ -60,6 +64,7 @@ pub(super) struct Model {
     pub error: Option<&'static str>,
     pub browsing: Option<String>,
     pub tasks: Vec<Task>,
+    pub finished: finished::Finished,
     pub selected: Option<usize>,
     pub milestone: usize,
     pub page: Page,
@@ -110,12 +115,16 @@ impl Model {
         self.error = Some("Cannot read local state");
         self.workers = Workers::default();
         self.tasks.clear();
+        self.finished = Default::default();
         self.selected = None;
         if !self.started {
             self.started = true;
             self.browsing = self.tracks.first().map(|t| t.id.clone());
             self.open(Page::Tracks);
-        } else if matches!(self.page, Page::Task | Page::Details) {
+        } else if matches!(
+            self.page,
+            Page::Task | Page::Details | Page::Finished | Page::Result
+        ) {
             self.open(Page::Overview);
         }
     }
@@ -173,6 +182,7 @@ impl Model {
         self.workers = Workers::default();
         self.tasks.clear();
         if changed {
+            self.finished = Default::default();
             self.next_number = 0;
             self.numbers.clear();
         }
@@ -194,10 +204,12 @@ impl Model {
 
     fn replace_tasks(&mut self, snapshot: Option<Snapshot>) {
         self.tasks.clear();
+        let mut completed = Vec::new();
         let now = Utc::now();
         for duty in snapshot.into_iter().flat_map(|s| s.duties) {
             let status = duty.status(now);
             if status == Status::Complete {
+                completed.push(duty);
                 continue;
             }
             let number = *self.numbers.entry(duty.id.clone()).or_insert_with(|| {
@@ -209,6 +221,9 @@ impl Model {
                 duty,
                 status,
             });
+        }
+        if !self.finished.replace(completed) && self.page == Page::Result {
+            self.open(Page::Finished);
         }
         self.tasks.sort_by_key(|t| t.number);
     }
@@ -234,17 +249,13 @@ impl Model {
 
     pub fn key(&mut self, key: KeyCode) {
         match key {
-            KeyCode::Esc => self.open(match self.page {
-                Page::Goal => self.goal_from,
-                Page::Details => Page::Task,
-                Page::Outcomes => Page::Plan,
-                Page::Plan if self.weaver() => Page::Direction,
-                Page::Overview => Page::Tracks,
-                _ => Page::Overview,
-            }),
+            KeyCode::Esc => self.back(),
             KeyCode::Char('i') if matches!(self.page, Page::Overview | Page::Plan) => {
                 self.goal_from = self.page;
                 self.open(Page::Goal);
+            }
+            KeyCode::Char('f') if self.page == Page::Overview && self.is_local() => {
+                self.open(Page::Finished)
             }
             KeyCode::Char('t') => self.open(Page::Tracks),
             KeyCode::Char('m') => self.open_plan(),
@@ -256,6 +267,18 @@ impl Model {
             KeyCode::Up => self.step(-1),
             _ => (),
         }
+    }
+
+    fn back(&mut self) {
+        self.open(match self.page {
+            Page::Goal => self.goal_from,
+            Page::Details => Page::Task,
+            Page::Result => Page::Finished,
+            Page::Outcomes => Page::Plan,
+            Page::Plan if self.weaver() => Page::Direction,
+            Page::Overview => Page::Tracks,
+            _ => Page::Overview,
+        });
     }
 
     fn shortcut(&mut self, n: char) {
@@ -298,6 +321,7 @@ impl Model {
             Page::Overview if self.is_local() && self.task().is_some() => self.open(Page::Task),
             Page::Overview if !self.is_local() => self.open_plan(),
             Page::Task => self.open(Page::Details),
+            Page::Finished if self.finished.current().is_some() => self.open(Page::Result),
             Page::Plan if !self.milestones().is_empty() => self.open(Page::Outcomes),
             _ => (),
         }
@@ -325,7 +349,10 @@ impl Model {
                 self.selected = Some(self.selected.map_or(0, |i| advance(i, self.tasks.len())))
             }
             Page::Plan => self.milestone = advance(self.milestone, self.milestones().len()),
-            Page::Details | Page::Outcomes | Page::Goal => {
+            Page::Finished => {
+                self.finished.selected = advance(self.finished.selected, self.finished.items.len())
+            }
+            Page::Details | Page::Outcomes | Page::Goal | Page::Result => {
                 self.scroll = self.scroll.saturating_add_signed(delta as i16)
             }
             _ => (),
