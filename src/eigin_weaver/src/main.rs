@@ -1,7 +1,9 @@
 mod actions;
 mod discussion;
+mod explain;
 mod live;
 mod local;
+mod ownership;
 mod private;
 use anyhow::Result;
 use chrono::{DateTime, SecondsFormat, Utc};
@@ -28,6 +30,8 @@ enum Action {
     /// Exchange requests and proposals with Ops.
     #[command(name = "discuss", visible_alias = "discussion", after_long_help = ADAPTER_HELP)]
     Discussion(discussion::Command),
+    /// Compare GitLab MR JSON on stdin with this checkout. Never authorizes Git.
+    Explain(explain::Command),
     /// Select a track and add a waiting or held duty.
     Record(Record),
     /// Inspect local duties without changing them.
@@ -181,6 +185,7 @@ fn main() -> Result<()> {
         Action::Discussion(cmd) => cmd.run(&repo),
         Action::Record(record) => record.save(&repo),
         Action::Status => status(&repo),
+        Action::Explain(cmd) => cmd.run(&repo),
         Action::Check(check) => check.run(&repo),
         Action::Hold { target, reason } => {
             target.apply(&repo, eigin_weaver::HoldChange::Hold(reason))
