@@ -4,25 +4,57 @@ use anyhow::Result;
 use std::path::PathBuf;
 
 const HELP: &str = r#"Browse the track
-  t       Choose a track        i       Read the full goal
-  ↑/↓     Select                Enter   Open
+  t       Choose a track        g       Read the full goal
+  ↑/↓     Select or scroll      →/Enter Open a track or item
+  ↑       Goals & Plan above the first task. ← goes back.
   Esc     Go back               q       Quit outside the editor
 
+Private feedback
+  o       Outbox from Tasks     n       Compose or resume
+  Enter   Review                y       Queue locally
+  Esc     Edit or keep the draft until you quit
+  Manual pickup with weaver outbox pending, read and ack.
+  No wake, approval or task change.
+
 Check tasks
+  i       Open Inbox on Tasks   Enter   Read a question
+  i       Open the matching question from task details
+  o       Open task             r       Reply to a question
+  Enter   Save locally          Esc     Keep draft until quit
+  d       Read drafts from Inbox. Use ←/→ to switch drafts.
+  Read saved answers with `weaver reply pending`.
+  Only `reply ack` records a local receipt. No permission.
   f       Browse Finished       Enter   Read saved evidence
-  1–9     Open a task           Enter   Show its details
+  ↑/↓     Select a task         →/Enter Open details
+  1–9     Open by number        ←/Esc   Back from details
 
   Check send    Inspect delivery before resending.
   Review        Check the pending notice.
-  NEEDS INPUT   Read the question. Reply in Orchestrator chat.
+  NEEDS INPUT   Open Inbox to reply or find the Orchestrator.
 
+  --heartbeat FILE shows wake owner and health on Tasks.
+  Native recordings never send. Older samples lack an owner.
+  Missing or stale observations never count as idle.
   Tasks follow the track selected by `weaver record`.
   Browsing leaves tasks and reminders unchanged.
   Worker activity can outrank a timer. Details show both.
   A finished worker does not close the task.
 
 Review Goals & Plan
-  m       Open Goals & Plan. Press again for milestones.
+  →       Read Goal, Constraints, Strategy and Milestones.
+  f       Give feedback on the open section via Outbox.
+          Esc keeps its draft until quit. Return with f.
+  m       Open discussion. Press again for milestones.
+  With --progress FILE, compare a local overlay with
+  .weaver/tracks/weaver/progress.json at local HEAD.
+  Without an overlay, use that committed plan if available.
+  s previews the proposed strategy. c shows the checkpoint
+  on Milestones. Comparison excludes local duty state.
+  m opens proposed milestones. Enter opens linked tasks,
+  then their evidence. p opens Markdown in discussion.
+  On Milestones, r refreshes the checkpoint and any overlay.
+  Failed refreshes keep the last valid plan.
+  Only local duties supply status.
   Enter   Write to Orchestrator. Press again to send.
   Esc     Keep the draft until you quit.
   ←/→     Compare versions      h       Show history
@@ -63,11 +95,22 @@ pub(crate) struct Live {
     /// Private JSON file with task titles and optional Herdr pins.
     #[arg(long, value_name = "FILE")]
     bindings: Option<PathBuf>,
+    /// Read private, short-lived Weaver track activity from the supervised watcher.
+    #[arg(long, value_name = "FILE")]
+    heartbeat: Option<PathBuf>,
+    /// Preview proposed Weaver milestones and task links from local JSON (64 KiB).
+    #[arg(long, value_name = "FILE")]
+    progress: Option<PathBuf>,
 }
 
 impl Live {
     /// Open the selected track or browse the checkout’s plans.
     pub(crate) fn run(self, repo: &Repository) -> Result<()> {
-        terminal::run(repo, self.bindings.as_deref())
+        terminal::run(
+            repo,
+            self.bindings.as_deref(),
+            self.heartbeat.as_deref(),
+            self.progress.as_deref(),
+        )
     }
 }

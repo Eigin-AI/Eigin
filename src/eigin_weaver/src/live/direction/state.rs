@@ -16,7 +16,11 @@ pub(super) enum Mode {
 
 #[derive(Default)]
 pub(in crate::live) struct Direction {
+    pub(in crate::live) fallback: Option<&'static str>,
+    pub(in crate::live) progress: Option<super::progress::Browser>,
     pub(super) mode: Mode,
+    pub(in crate::live) feedback: Option<&'static str>,
+    pub(super) guide: Option<crate::live::model::Entry>,
     pub(super) source: Option<Source>,
     pub(super) thread: Discussion,
     pub(super) failed: bool,
@@ -29,8 +33,18 @@ pub(in crate::live) struct Direction {
 }
 
 impl Direction {
+    /// Keep linked duties fresh without changing the open proposal.
+    pub fn observe(&mut self, snapshot: Option<&eigin_weaver::Snapshot>) {
+        if let Some(browser) = &mut self.progress {
+            browser.plan.refresh(snapshot);
+        }
+    }
+
     /// Reload the discussion and invalidate a changed confirmation.
     pub fn refresh(&mut self, repo: &Repository) {
+        if self.guide.is_some() {
+            return;
+        }
         let source = Source::read(&repo.root).ok();
         let thread = Discussion::load(repo);
         self.failed = thread.is_err();

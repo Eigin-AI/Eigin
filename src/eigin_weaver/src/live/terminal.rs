@@ -40,18 +40,25 @@ impl Drop for Restore {
     }
 }
 
-pub(super) fn run(repo: &Repository, bindings: Option<&Path>) -> Result<()> {
+pub(super) fn run(
+    repo: &Repository,
+    bindings: Option<&Path>,
+    heartbeat: Option<&Path>,
+    progress: Option<&Path>,
+) -> Result<()> {
     ensure!(
         io::stdin().is_terminal() && io::stdout().is_terminal(),
         "weaver live requires an interactive terminal"
     );
+    let mut model = model::Model::default();
+    model.direction.open_progress(repo, progress)?;
     let stop = Arc::new(AtomicBool::new(false));
     for &signal in signal_hook::consts::TERM_SIGNALS {
         signal_hook::flag::register(signal, stop.clone())?;
     }
     let _restore = Restore::enter()?;
     let mut screen = ratatui::Terminal::new(ratatui::backend::CrosstermBackend::new(io::stdout()))?;
-    let mut model = model::Model::default();
+    model.heartbeat.path = heartbeat.map(Path::to_path_buf);
     let mut refresh = Instant::now();
     let mut dirty = true;
     let mut drawn = None;
@@ -81,6 +88,7 @@ fn draw(frame: &mut ratatui::Frame, model: &mut model::Model, drawn: &mut Option
     let size = (area.width, area.height);
     if *drawn != Some(size) {
         model.direction.resized();
+        model.outbox.resized();
         *drawn = Some(size);
     }
     view::draw(frame, model);
@@ -95,12 +103,13 @@ fn read_input(
     let size = terminal::size()?;
     if matches!(event, Event::Resize(..)) || drawn != Some(size) {
         model.direction.resized();
+        model.outbox.resized();
         return Ok(true);
     }
     Ok(input::handle(
         event,
         model,
         repo,
-        view::too_small(size.0, size.1),
+        view::too_small(size.0, size.1, model),
     ))
 }

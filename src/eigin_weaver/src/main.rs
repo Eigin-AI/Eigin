@@ -1,10 +1,16 @@
 mod actions;
+mod activity_gap;
 mod discussion;
 mod explain;
+mod heartbeat;
 mod live;
 mod local;
+mod outbox;
 mod ownership;
 mod private;
+mod progress;
+mod reply;
+mod watch;
 use anyhow::Result;
 use chrono::{DateTime, SecondsFormat, Utc};
 use clap::{Parser, Subcommand};
@@ -27,6 +33,20 @@ Reconcile uncertain delivery before retrying. Only the viewer confirms wording."
 enum Action {
     /// Open Tasks and Goals & Plan.
     Live(live::Live),
+    /// Print the structured proposal and matching local duties as JSON.
+    Progress {
+        /// Read a proposal file instead of the structured plan at local HEAD.
+        #[arg(long)]
+        file: Option<std::path::PathBuf>,
+    },
+    /// Observe Weaver and record wake attempts locally. Never sends prompts.
+    Watch(watch::Command),
+    /// Inspect Weaver track status or manage an explicit track blocker.
+    Heartbeat(heartbeat::Command),
+    /// Read or acknowledge locally saved Inbox replies.
+    Reply(reply::Command),
+    /// Pick up private feedback manually. A receipt is not approval.
+    Outbox(outbox::Command),
     /// Exchange requests and proposals with Ops.
     #[command(name = "discuss", visible_alias = "discussion", after_long_help = ADAPTER_HELP)]
     Discussion(discussion::Command),
@@ -179,11 +199,21 @@ fn status(repo: &Repository) -> Result<()> {
 
 fn main() -> Result<()> {
     let cli = Cli::parse();
-    let repo = Repository::discover()?;
+    let repo = match &cli.command {
+        Action::Watch(cmd) if cmd.strict_root() => {
+            Repository::watch_root().map_err(|_| anyhow::anyhow!("Unverified repository"))?
+        }
+        _ => Repository::discover()?,
+    };
     match cli.command {
+        Action::Reply(cmd) => cmd.run(&repo),
+        Action::Outbox(cmd) => cmd.run(&repo),
+        Action::Heartbeat(cmd) => cmd.run(&repo),
+        Action::Watch(cmd) => cmd.run(&repo),
         Action::Live(view) => view.run(&repo),
         Action::Discussion(cmd) => cmd.run(&repo),
         Action::Record(record) => record.save(&repo),
+        Action::Progress { file } => progress::print(&repo, file.as_deref()),
         Action::Status => status(&repo),
         Action::Explain(cmd) => cmd.run(&repo),
         Action::Check(check) => check.run(&repo),

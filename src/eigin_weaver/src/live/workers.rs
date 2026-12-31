@@ -288,18 +288,26 @@ impl Drop for Watch {
 pub(super) struct Workers {
     watches: HashMap<Pin, Watch>,
     invalid: bool,
+    ops_gap: crate::activity_gap::ActivityGap,
+    ops_pending: bool,
     bindings: DisplayBindings,
 }
 
 impl Workers {
     pub fn refresh(&mut self, loaded: Result<Option<DisplayBindings>>, ids: &HashSet<&str>) {
         self.invalid = loaded.is_err();
-        self.bindings = loaded.ok().flatten().unwrap_or_default();
+        let bindings = loaded.ok().flatten().unwrap_or_default();
+        if self.bindings.ops != bindings.ops {
+            self.ops_gap = Default::default();
+        }
+        self.bindings = bindings;
         self.bindings.pins.retain(|id, _| ids.contains(id.as_str()));
         self.sync_watches();
         for (pin, watch) in &mut self.watches {
             watch.poll(pin, &self.bindings);
         }
+        let missing = self.bindings.ops.is_some() && self.ops_status() == "Unavailable";
+        self.ops_pending = self.ops_gap.pending(missing, Instant::now());
     }
 
     // One observation per distinct identity, even when Ops also owns a pinned duty.
@@ -341,6 +349,32 @@ impl Workers {
             .filter(|watch| watch.sampled.ops)?
             .current
             .as_ref()
+    }
+
+    /// Expose only a compact pane identifier from a matching Orchestrator sample.
+    pub fn ops_pane(&self) -> Option<&str> {
+        if self.ops_status() == "Unavailable" {
+            return None;
+        }
+        let pane = self.bindings.ops.as_ref()?.pane.as_str();
+        (pane.len() <= 16
+            && pane
+                .bytes()
+                .all(|c| c.is_ascii_alphanumeric() || b":_-".contains(&c)))
+        .then_some(pane)
+    }
+
+    /// Distinguish missing setup from an unavailable configured observation.
+    pub fn track_activity(&self) -> Option<String> {
+        if self.invalid {
+            return Some("Cannot read activity settings".into());
+        }
+        self.bindings.ops.as_ref()?;
+        Some(match self.ops_status() {
+            "Unavailable" if self.ops_pending => "Orchestrator · Pending".into(),
+            "Unavailable" => "Cannot check Orchestrator".into(),
+            status => format!("Orchestrator · {status}"),
+        })
     }
 
     pub fn ops_status(&self) -> &'static str {

@@ -11,6 +11,18 @@ use round::{before, confirmation, proposal, status_label};
 
 /// Draw Goals & Plan with the current review controls.
 pub(in crate::live) fn draw(f: &mut Frame, d: &mut Direction) {
+    if let Some(browser) = &mut d.progress
+        && browser.draw(f, d.guide.is_some(), d.feedback)
+    {
+        return;
+    }
+    if let Some(entry) = d.guide {
+        let missing = d.fallback.unwrap_or("No structured checkpoint");
+        let keys = d.feedback.unwrap_or("f Feedback  ← Esc Goals & Plan");
+        let text = format!("{}\n{missing}\n\n{keys}", entry.label());
+        f.render_widget(Paragraph::new(text).wrap(Wrap { trim: true }), f.area());
+        return;
+    }
     let area = f.area();
     let [title, body, actions, keys] = Layout::vertical([
         Constraint::Length(1),
@@ -19,7 +31,12 @@ pub(in crate::live) fn draw(f: &mut Frame, d: &mut Direction) {
         Constraint::Length(1),
     ])
     .areas(area);
-    f.render_widget(Line::from("Weaver / Goals & Plan").bold(), title);
+    let label = if d.progress.is_some() && d.mode == Mode::Home {
+        "Goals & Plan · s Proposed"
+    } else {
+        "Weaver / Goals & Plan"
+    };
+    f.render_widget(Line::from(label).bold(), title);
     let (main, shortcuts) = d.footer();
     let message = if d.notice.is_empty() { main } else { &d.notice };
     f.render_widget(Line::from(clean(message)).bold(), actions);

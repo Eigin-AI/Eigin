@@ -29,12 +29,23 @@ impl Direction {
 
     /// Handle one key and return any requested page change.
     pub fn key(&mut self, repo: &Repository, key: KeyCode) -> Option<Page> {
+        if self.guide.is_some() {
+            return self.guide_key(repo, key);
+        }
+        if self.browsing(repo, key) {
+            return None;
+        }
+        self.discussion_key(repo, key)
+    }
+
+    fn discussion_key(&mut self, repo: &Repository, key: KeyCode) -> Option<Page> {
         if self.composing() {
             self.edit(repo, key);
             return None;
         }
         match key {
             KeyCode::Esc if self.mode == Mode::Home => return Some(Page::Overview),
+            KeyCode::Left if matches!(self.mode, Mode::Full | Mode::History) => self.reset(),
             KeyCode::Esc => self.reset(),
             KeyCode::Up => self.scroll = self.scroll.saturating_sub(1),
             KeyCode::Down => self.scroll = self.scroll.saturating_add(1),
@@ -48,6 +59,9 @@ impl Direction {
     fn home_key(&mut self, key: KeyCode) -> Option<Page> {
         match key {
             KeyCode::Char('m') => return Some(Page::Plan),
+            KeyCode::Char('p') if self.progress.is_some() => {
+                return Some(Page::Plan);
+            }
             KeyCode::Char('i') => self.mode = Mode::Full,
             KeyCode::Char('h') => self.mode = Mode::History,
             KeyCode::Left if self.can_accept() => self.before = true,

@@ -22,24 +22,27 @@ fn snapshot(track: &str, ids: impl IntoIterator<Item = u32>) -> Option<Snapshot>
 #[test]
 fn navigation_survives_reordering_but_never_transfers_selection() {
     let mut m = Model::default();
-    m.update(snapshot("test", 1..=10));
+    m.update(snapshot("test", 1..=10), Ok(None));
     m.key(Char('9'));
     m.key(Esc);
     m.key(Down);
     m.key(Down);
     m.key(Enter);
     assert_eq!(m.task().unwrap().duty.id, "test-10");
-    m.update(snapshot("test", [10, 2, 11]));
+    m.update(snapshot("test", [10, 2, 11]), Ok(None));
     assert_eq!(m.task().unwrap().number, 10);
     assert_eq!(m.page, Page::Task);
-    m.key(Enter);
-    m.update(snapshot("test", [11, 2]));
+    m.key(Left);
+    assert_eq!(m.page, Page::Overview);
+    m.key(Right);
+    assert_eq!(m.page, Page::Task);
+    m.update(snapshot("test", [11, 2]), Ok(None));
     assert_eq!(m.page, Page::Overview);
     m.key(Enter);
     assert!(m.task().is_none());
     m.key(Char('2'));
     assert_eq!(m.task().unwrap().duty.id, "test-2");
-    m.update(None);
+    m.update(None, Ok(None));
     assert!(m.tasks.is_empty());
     assert_eq!(m.page, Page::Tracks);
 }
@@ -55,7 +58,7 @@ fn browsing_a_plan_never_opens_another_tracks_task() {
             milestones: vec![],
         })
         .into();
-    m.update(snapshot("a", [1]));
+    m.update(snapshot("a", [1]), Ok(None));
     for key in [Char('t'), Down, Enter, Char('1'), Enter] {
         m.key(key);
     }
@@ -68,11 +71,11 @@ fn browsing_a_plan_never_opens_another_tracks_task() {
 #[test]
 fn full_goal_returns_to_the_same_task_or_plan() {
     let mut m = Model::default();
-    m.update(snapshot("test", [1, 2]));
+    m.update(snapshot("test", [1, 2]), Ok(None));
     m.key(Down);
     for page in [Page::Overview, Page::Plan] {
         m.page = page;
-        m.key(Char('i'));
+        m.key(Char(if page == Page::Overview { 'g' } else { 'i' }));
         assert_eq!(m.page, Page::Goal);
         m.key(Esc);
         assert_eq!(m.page, page);
@@ -115,23 +118,23 @@ fn finished_selection_tracks_identity_and_never_opens_a_substitute() {
         }
         Some(state)
     };
-    m.update(completed(&[1, 2, 3]));
+    m.update(completed(&[1, 2, 3]), Ok(None));
     for key in [Char('f'), Down, Enter, Down] {
         m.key(key);
     }
-    m.update(completed(&[3, 1, 2]));
+    m.update(completed(&[3, 1, 2]), Ok(None));
     assert_eq!(m.page, Page::Result);
     assert_eq!(m.finished.current().unwrap().id, "test-3");
     assert_eq!(m.scroll, 1);
-    m.update(completed(&[1, 2]));
+    m.update(completed(&[1, 2]), Ok(None));
     assert_eq!(m.page, Page::Finished);
-    m.update(completed(&[1]));
+    m.update(completed(&[1]), Ok(None));
     m.key(Enter);
     assert_eq!(m.page, Page::Finished);
     m.key(Esc);
     assert_eq!(m.task().unwrap().duty.id, "test-1");
     m.key(Char('f'));
-    m.update(snapshot("other", [2]));
+    m.update(snapshot("other", [2]), Ok(None));
     assert_eq!(m.page, Page::Overview);
     assert!(m.finished.current().is_none());
 }

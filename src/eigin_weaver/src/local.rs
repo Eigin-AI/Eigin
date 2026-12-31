@@ -87,12 +87,23 @@ struct Header {
 impl Repository {
     pub fn discover() -> Result<Self> {
         let common = git_path("--git-common-dir")?;
+        Ok(Self::at(git_path("--show-toplevel")?, common))
+    }
+
+    /// Build the expected main layout for the observer's independent Git check.
+    pub(crate) fn watch_root() -> Result<Self> {
+        let root = env::current_dir()?.canonicalize()?;
+        let common = root.join(".git");
+        Ok(Self::at(root, common))
+    }
+
+    fn at(root: PathBuf, common: PathBuf) -> Self {
         let key = Sha256::digest(common.as_os_str().as_bytes());
-        Ok(Self {
+        Self {
+            root,
             common,
-            root: git_path("--show-toplevel")?,
             key: format!("{key:x}"),
-        })
+        }
     }
 
     pub fn check_track(&self, id: &str) -> Result<()> {
@@ -167,10 +178,77 @@ impl Repository {
         document(dir, Path::new("findings.md"))
     }
 
+    /// Keep the Inbox prototype separate from duty snapshots and other reply formats.
+    pub(crate) fn reply_dir(&self, create: bool) -> Result<Option<File>> {
+        private::directory(
+            &data_root()?,
+            &format!("{}-inbox-replies-v1", self.key),
+            create,
+        )
+    }
+
+    /// Repository-local receipts, independent of both watcher and reply snapshots.
+    pub(crate) fn ack_dir(&self, create: bool) -> Result<Option<File>> {
+        private::directory(
+            &data_root()?,
+            &format!("{}-inbox-acks-v1", self.key),
+            create,
+        )
+    }
+
+    /// Keep feedback outside the checkout and its Git metadata.
+    fn feedback_root(&self) -> Result<PathBuf> {
+        let root = data_root()?;
+        let existing = root
+            .ancestors()
+            .find(|p| p.exists())
+            .context("Missing data root")?
+            .canonicalize()?;
+        ensure!(
+            !existing.starts_with(&self.root) && !existing.starts_with(&self.common),
+            "Unsafe Outbox root"
+        );
+        Ok(root)
+    }
+
+    /// Serialize creation and replacement independently of all duty and Inbox locks.
+    pub(crate) fn outbox_lock(&self, create: bool) -> Result<File> {
+        let dir = private::directory(
+            &self.feedback_root()?,
+            &format!("{}-feedback-lock-v1", self.key),
+            create,
+        )?
+        .context("Missing Outbox lock")?;
+        private::lock(&dir)
+    }
+
+    /// Keep each track's private feedback in a separate journal.
+    pub(crate) fn outbox_dir(&self, track: &str, create: bool) -> Result<Option<File>> {
+        let key = Sha256::digest(track.as_bytes());
+        private::directory(
+            &self.feedback_root()?,
+            &format!("{}-outbox-v1-{key:x}", self.key),
+            create,
+        )
+    }
+
     pub(crate) fn discussion_dir(&self, create: bool) -> Result<Option<File>> {
         private::directory(
             &data_root()?,
             &format!("{}-discussion-weaver", self.key),
+            create,
+        )
+    }
+
+    /// Stable local repository identity shared by linked worktrees.
+    pub(crate) fn scope(&self) -> &str {
+        &self.key
+    }
+
+    pub(crate) fn block_dir(&self, create: bool) -> Result<Option<File>> {
+        private::directory(
+            &data_root()?,
+            &format!("{}-weaver-block-v1", self.key),
             create,
         )
     }

@@ -1,6 +1,12 @@
 mod finished;
+mod guide;
+mod inbox;
+pub(super) use guide::Entry;
 
-use super::{plan::Track, workers::Workers};
+use super::{
+    plan::Track,
+    workers::{DisplayBindings, Workers},
+};
 use crate::local::Repository;
 use chrono::Utc;
 use crossterm::event::KeyCode;
@@ -12,10 +18,13 @@ pub(super) enum Page {
     Tracks,
     #[default]
     Overview,
+    Guide,
+    Inbox,
+    Question,
+    InboxTask,
     Finished,
     Result,
     Task,
-    Details,
     Direction,
     Plan,
     Outcomes,
@@ -26,6 +35,8 @@ pub(super) struct Task {
     pub number: usize,
     pub duty: Duty,
     pub status: Status,
+    pub question: Option<crate::reply::Question>,
+    pub reply: Option<super::replies::Receipt>,
 }
 
 impl Task {
@@ -45,7 +56,13 @@ impl Task {
     }
 
     pub fn label(&self) -> &'static str {
+        if let Some(reply) = self.reply {
+            return reply.label(self.status == Status::Held);
+        }
         match self.status {
+            Status::Held if matches!(self.duty.delivery, eigin_weaver::Delivery::Unknown) => {
+                "Held · Check send"
+            }
             Status::Held if self.input().is_some() => "Needs input",
             Status::Held => "Paused",
             Status::Waiting => "Waiting",
@@ -58,18 +75,25 @@ impl Task {
 
 #[derive(Default)]
 pub(super) struct Model {
+    pub heartbeat: crate::heartbeat::Display,
     pub direction: super::direction::Direction,
     pub tracks: Vec<Track>,
     pub local: Option<String>,
     pub error: Option<&'static str>,
     pub browsing: Option<String>,
     pub tasks: Vec<Task>,
+    pub inbox: inbox::Inbox,
+    pub outbox: super::outbox::Outbox,
+    pub replies: super::replies::Replies,
     pub finished: finished::Finished,
     pub selected: Option<usize>,
     pub milestone: usize,
     pub page: Page,
     pub scroll: u16,
     goal_from: Page,
+    pub entry: usize,
+    guide_focus: bool,
+    guide_open: bool,
     pub workers: Workers,
     next_number: usize,
     numbers: HashMap<String, usize>,
@@ -79,6 +103,7 @@ pub(super) struct Model {
 
 impl Model {
     pub fn refresh(&mut self, repo: &Repository, path: Option<&Path>) {
+        self.outbox.refresh(repo);
         if self.page == Page::Direction {
             self.direction.refresh(repo);
         }
@@ -95,26 +120,31 @@ impl Model {
             .collect();
         self.restore_milestone(milestone);
         let Ok(snapshot) = repo.load() else {
+            self.direction.observe(None);
             self.unavailable();
             return;
         };
+        self.direction.observe(snapshot.as_ref());
         self.unavailable = false;
-        self.update(snapshot);
+        self.replies.book = crate::reply::Book::load(repo).ok();
+        self.heartbeat
+            .refresh(repo, snapshot.as_ref(), self.replies.book.as_ref());
         let pins = path
-            .zip(self.local.as_deref())
+            .zip(snapshot.as_ref().map(|s| s.track.as_str()))
             .map(|(path, track)| {
                 super::workers::pins(&repo.operator_file(path)?, &repo.common, track)
             })
             .transpose();
-        let ids = self.tasks.iter().map(|t| t.duty.id.as_str()).collect();
-        self.workers.refresh(pins, &ids);
+        self.update(snapshot, pins);
     }
 
     fn unavailable(&mut self) {
         self.unavailable = true;
         self.error = Some("Cannot read local state");
+        self.heartbeat.clear();
         self.workers = Workers::default();
         self.tasks.clear();
+        self.inbox = Default::default();
         self.finished = Default::default();
         self.selected = None;
         if !self.started {
@@ -123,7 +153,12 @@ impl Model {
             self.open(Page::Tracks);
         } else if matches!(
             self.page,
-            Page::Task | Page::Details | Page::Finished | Page::Result
+            Page::Inbox
+                | Page::InboxTask
+                | Page::Question
+                | Page::Task
+                | Page::Finished
+                | Page::Result
         ) {
             self.open(Page::Overview);
         }
@@ -140,17 +175,31 @@ impl Model {
         self.milestone = index.unwrap_or(0);
     }
 
-    pub(super) fn update(&mut self, snapshot: Option<Snapshot>) {
+    pub(super) fn update(
+        &mut self,
+        snapshot: Option<Snapshot>,
+        pins: anyhow::Result<Option<DisplayBindings>>,
+    ) {
         let local = snapshot.as_ref().map(|s| s.track.clone());
         let changed = local != self.local;
         self.sync_track(local, changed);
+        // Keep polling hidden timers: a matching worker may need attention.
+        let ids = snapshot
+            .iter()
+            .flat_map(|s| &s.duties)
+            .filter(|d| !matches!(d.state, State::Complete))
+            .map(|d| d.id.as_str())
+            .collect();
+        self.workers.refresh(pins, &ids);
         if self.browsing.is_none() {
             self.browsing = self.tracks.first().map(|t| t.id.clone());
         }
         let revision = self.task().map(|t| t.duty.revision());
         let old = self.task().map(|t| t.duty.id.clone());
-        self.replace_tasks(snapshot);
-        self.selected = if changed {
+        let empty_weaver = self.tasks.is_empty() && self.local.as_deref() == Some("weaver");
+        self.replace_tasks(snapshot, old.as_deref());
+        self.refresh_inbox();
+        self.selected = if changed || empty_weaver {
             self.first_task()
         } else {
             old.and_then(|id| self.tasks.iter().position(|t| t.duty.id == id))
@@ -163,8 +212,8 @@ impl Model {
 
     fn restore_task_page(&mut self, revision: Option<u64>) {
         match (self.page, self.selected) {
-            (Page::Task | Page::Details, None) => self.open(Page::Overview),
-            (Page::Details, Some(_)) if self.task().map(|t| t.duty.revision()) != revision => {
+            (Page::Task, None) => self.open(Page::Overview),
+            (Page::Task, Some(_)) if self.task().map(|t| t.duty.revision()) != revision => {
                 self.scroll = 0;
             }
             _ => (),
@@ -174,7 +223,7 @@ impl Model {
     fn sync_track(&mut self, local: Option<String>, changed: bool) {
         let reading_plan = matches!(
             self.page,
-            Page::Direction | Page::Plan | Page::Outcomes | Page::Goal
+            Page::Direction | Page::Guide | Page::Plan | Page::Outcomes | Page::Goal
         );
         if self.started && !changed {
             return;
@@ -182,12 +231,15 @@ impl Model {
         self.workers = Workers::default();
         self.tasks.clear();
         if changed {
+            self.inbox = Default::default();
             self.finished = Default::default();
             self.next_number = 0;
             self.numbers.clear();
         }
         self.local = local;
         if !reading_plan {
+            self.entry = 0;
+            self.guide_focus = false;
             self.milestone = 0;
             self.browsing = self
                 .local
@@ -202,9 +254,28 @@ impl Model {
         self.started = true;
     }
 
-    fn replace_tasks(&mut self, snapshot: Option<Snapshot>) {
+    fn routine_check(&self, duty: &Duty) -> bool {
+        use eigin_weaver::{Cause, Delivery};
+        let State::Waiting(wait) = &duty.state else {
+            return false;
+        };
+        let notice = duty.progress.as_ref().and_then(|p| p.pending.as_ref());
+        self.local.as_deref() == Some("weaver")
+            && duty.id == "self-host-585"
+            && duty.owner == "Ops"
+            && wait.event == "Weaver Ops: next check"
+            && matches!(duty.delivery, Delivery::NoAttempt)
+            && !matches!(notice.map(|n| &n.cause), Some(Cause::Event))
+            && !matches!(
+                self.workers.activity(&duty.id).map(|a| a.status),
+                Some("Blocked" | "Done")
+            )
+    }
+
+    fn replace_tasks(&mut self, snapshot: Option<Snapshot>, selected: Option<&str>) {
         self.tasks.clear();
         let mut completed = Vec::new();
+        let mut selection_hidden = false;
         let now = Utc::now();
         for duty in snapshot.into_iter().flat_map(|s| s.duties) {
             let status = duty.status(now);
@@ -212,11 +283,20 @@ impl Model {
                 completed.push(duty);
                 continue;
             }
+            if self.routine_check(&duty) {
+                selection_hidden = selected == Some(duty.id.as_str());
+                continue;
+            }
             let number = *self.numbers.entry(duty.id.clone()).or_insert_with(|| {
                 self.next_number += 1;
                 self.next_number
             });
+            let question =
+                crate::reply::Question::from_duty(self.local.as_deref().unwrap_or_default(), &duty);
+            let reply = question.as_ref().and_then(|q| self.replies.status(q));
             self.tasks.push(Task {
+                question,
+                reply,
                 number,
                 duty,
                 status,
@@ -226,6 +306,8 @@ impl Model {
             self.open(Page::Finished);
         }
         self.tasks.sort_by_key(|t| t.number);
+        // Never transfer an open decision to the task that moved into its row.
+        self.guide_focus |= selection_hidden && !self.tasks.is_empty();
     }
 
     pub fn track(&self) -> Option<&Track> {
@@ -243,50 +325,77 @@ impl Model {
         self.tasks.get(self.selected?)
     }
     pub(super) fn open(&mut self, page: Page) {
+        self.inbox.origin = None;
+        match page {
+            Page::Guide => self.guide_open = true,
+            Page::Overview | Page::Tracks => self.guide_open = false,
+            _ => (),
+        }
         self.page = page;
         self.scroll = 0;
+    }
+
+    fn on_tasks(&self) -> bool {
+        self.page == Page::Overview && self.is_local()
     }
 
     pub fn key(&mut self, key: KeyCode) {
         match key {
             KeyCode::Esc => self.back(),
-            KeyCode::Char('i') if matches!(self.page, Page::Overview | Page::Plan) => {
+            KeyCode::Left if self.page != Page::Tracks => self.back(),
+            KeyCode::Right if self.arrow_opens() => self.enter(),
+            KeyCode::Char(c @ ('i' | 'f' | '1'..='9')) if self.on_tasks() => self.task_shortcut(c),
+            KeyCode::Char('g' | 'i') if matches!(self.page, Page::Overview | Page::Plan) => {
                 self.goal_from = self.page;
                 self.open(Page::Goal);
             }
-            KeyCode::Char('f') if self.page == Page::Overview && self.is_local() => {
-                self.open(Page::Finished)
-            }
             KeyCode::Char('t') => self.open(Page::Tracks),
             KeyCode::Char('m') => self.open_plan(),
+            KeyCode::Enter if self.page == Page::Overview => self.enter_overview(),
             KeyCode::Enter => self.enter(),
-            KeyCode::Char(n @ '1'..='9') if self.page == Page::Overview && self.is_local() => {
-                self.shortcut(n);
-            }
             KeyCode::Down => self.step(1),
             KeyCode::Up => self.step(-1),
             _ => (),
         }
     }
 
+    fn arrow_opens(&self) -> bool {
+        matches!(
+            self.page,
+            Page::Tracks | Page::Overview | Page::Guide | Page::Plan | Page::Finished | Page::Inbox
+        )
+    }
+
     fn back(&mut self) {
+        if self.page == Page::InboxTask {
+            self.open(Page::Question);
+            self.scroll = self.inbox.question_scroll;
+            return;
+        }
         self.open(match self.page {
             Page::Goal => self.goal_from,
-            Page::Details => Page::Task,
+            Page::Question => return self.leave_question(true),
             Page::Result => Page::Finished,
             Page::Outcomes => Page::Plan,
+            Page::Plan if self.guide_open => Page::Guide,
             Page::Plan if self.weaver() => Page::Direction,
             Page::Overview => Page::Tracks,
             _ => Page::Overview,
         });
     }
 
-    fn shortcut(&mut self, n: char) {
+    fn task_shortcut(&mut self, n: char) {
+        match n {
+            'i' => return self.open(Page::Inbox),
+            'f' => return self.open(Page::Finished),
+            _ => (),
+        }
         if let Some(i) = self
             .tasks
             .iter()
             .position(|t| t.number == n as usize - '0' as usize)
         {
+            self.guide_focus = false;
             self.selected = Some(i);
             self.open(Page::Task);
         }
@@ -297,6 +406,7 @@ impl Model {
     }
 
     fn open_plan(&mut self) {
+        self.guide_open = false;
         if self.weaver() {
             self.open(Page::Direction);
         } else if self.track().is_some() {
@@ -318,9 +428,9 @@ impl Model {
     fn enter(&mut self) {
         match self.page {
             Page::Tracks => self.enter_track(),
-            Page::Overview if self.is_local() && self.task().is_some() => self.open(Page::Task),
-            Page::Overview if !self.is_local() => self.open_plan(),
-            Page::Task => self.open(Page::Details),
+            Page::Guide => self.read_entry(),
+            Page::Overview => self.open_selection(),
+            Page::Inbox if self.inbox.current().is_some() => self.open(Page::Question),
             Page::Finished if self.finished.current().is_some() => self.open(Page::Result),
             Page::Plan if !self.milestones().is_empty() => self.open(Page::Outcomes),
             _ => (),
@@ -340,21 +450,28 @@ impl Model {
                 if let Some(track) = self.tracks.get(next)
                     && self.browsing.as_ref() != Some(&track.id)
                 {
+                    self.entry = 0;
+                    self.guide_focus = false;
                     self.browsing = Some(track.id.clone());
                     self.milestone = 0;
                     self.selected = None;
                 }
             }
-            Page::Overview if self.is_local() && !self.tasks.is_empty() => {
-                self.selected = Some(self.selected.map_or(0, |i| advance(i, self.tasks.len())))
+            Page::Overview if self.is_local() => self.browse_tasks(delta),
+            Page::Guide => self.entry = advance(self.entry, self.entries().len()),
+            Page::Inbox => {
+                self.inbox.selected = advance(self.inbox.selected, self.inbox.items.len())
             }
             Page::Plan => self.milestone = advance(self.milestone, self.milestones().len()),
             Page::Finished => {
                 self.finished.selected = advance(self.finished.selected, self.finished.items.len())
             }
-            Page::Details | Page::Outcomes | Page::Goal | Page::Result => {
-                self.scroll = self.scroll.saturating_add_signed(delta as i16)
-            }
+            Page::InboxTask
+            | Page::Question
+            | Page::Task
+            | Page::Outcomes
+            | Page::Goal
+            | Page::Result => self.scroll = self.scroll.saturating_add_signed(delta as i16),
             _ => (),
         }
     }

@@ -3,5 +3,5 @@ mod details;
 mod labels;
 mod overview;
 
-pub(super) use details::{details, open};
+pub(super) use details::details;
 pub(super) use overview::list;

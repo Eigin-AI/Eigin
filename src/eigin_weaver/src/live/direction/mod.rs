@@ -1,5 +1,6 @@
 //! Keep the text being reviewed pinned while the underlying discussion refreshes.
 mod input;
+mod progress;
 mod render;
 mod state;
 

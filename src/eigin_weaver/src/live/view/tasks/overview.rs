@@ -14,18 +14,54 @@ fn intent_line(width: u16, indent: usize, hint: &str) -> Line<'static> {
     text(format!("{}{}", " ".repeat(indent), clipped(hint, room))).dim()
 }
 
-fn header(f: &mut Frame, a: Rect, m: &Model) -> u16 {
-    let mut start = 2;
+fn selected_action(m: &Model) -> Option<String> {
+    if m.guide_selected() {
+        return None;
+    }
+    Some(super::details::summary(m.task()?))
+}
+
+fn activity(f: &mut Frame, a: Rect, m: &Model) -> u16 {
+    let mut start = 1;
+    if let Some(line) = m.workers.track_activity().or_else(|| selected_action(m)) {
+        row(f, a, start, text(clipped(&line, usize::from(a.width))));
+        start += 1;
+    }
+    if let Some(owner) = m.heartbeat.owner {
+        row(f, a, start, text(owner));
+        start += 1;
+    }
+    if let Some(line) = &m.heartbeat.line {
+        row(f, a, start, text(line.clone()).bold());
+        start += 1;
+    }
     if a.height >= 5
         && let Some(hint) = m.workers.ops_activity().and_then(|ops| ops.hint.as_deref())
     {
         row(f, a, start, intent_line(a.width, 2, hint));
         start += 1;
     }
+    start
+}
+
+fn header(f: &mut Frame, a: Rect, m: &Model) -> u16 {
+    let mut start = activity(f, a, m);
+    if m.guide_selected() || show_guide(m, a.height.saturating_sub(start)) {
+        row(f, a, start, choice("Goals & Plan", m.guide_selected()));
+        start += 1;
+    }
     if m.tasks.is_empty() {
         row(f, a, start, text("No open tasks"));
     }
     start
+}
+
+// Keep activity rows and task numbers visible on small screens.
+fn show_guide(m: &Model, height: u16) -> bool {
+    let rows = (0..m.tasks.len())
+        .map(|i| usize::from(cost(m, i, 1)))
+        .sum::<usize>();
+    rows < usize::from(height)
 }
 
 fn cost(m: &Model, index: usize, gap: u16) -> u16 {
@@ -73,9 +109,14 @@ pub(in crate::live::view) fn list(f: &mut Frame, a: Rect, m: &Model) {
     let (items, gap) = layout(m, height);
     for i in items {
         let item = &m.tasks[i];
-        let label = task_label(item, &m.workers, a.width.saturating_sub(2).min(68));
-        let selected = m.selected == Some(i) && m.page == Page::Overview;
-        row(f, a, y, choice(label, selected));
+        let selected = !m.guide_selected() && m.selected == Some(i) && m.page == Page::Overview;
+        let label = task_label(
+            item,
+            &m.workers,
+            a.width.saturating_sub(2).min(68),
+            selected,
+        );
+        row(f, a, y, label);
         y += 1;
         if let Some(hint) = intent(m, i) {
             let indent = 3 + item.number.to_string().len();
