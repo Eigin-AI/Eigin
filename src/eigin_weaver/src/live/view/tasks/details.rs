@@ -1,106 +1,101 @@
-//! Show the selected task and its scrollable details.
-use super::labels::{decision, task_label};
-use crate::live::model::{Model, Task};
-use crate::live::view::{choice, row, text};
-use eigin_weaver::State;
-use ratatui::prelude::*;
+//! Keep the current decision and the next safe action ahead of activity details.
+use crate::live::model::{Model, Page, Task};
+use eigin_weaver::{Cause, Delivery, State};
 
-fn owner(value: &str) -> &str {
-    match value {
-        "Ops" => "Orchestrator",
-        _ => value,
-    }
-}
-
-fn navigation(m: &Model, id: &str, width: usize) -> String {
-    let Some(pane) = m.workers.verified_pane(id) else {
-        return "No verified worker".into();
-    };
-    let hint = format!("Herdr pane: {pane}");
-    if Line::from(hint.as_str()).width() <= width {
-        hint
+pub(in crate::live::view) fn details(m: &Model) -> Vec<String> {
+    let task = if m.page == Page::InboxTask {
+        m.inbox_task()
     } else {
-        "Herdr pane in details".into()
-    }
-}
-
-pub(in crate::live::view) fn open(f: &mut Frame, a: Rect, m: &Model) {
-    let Some(task) = m.task() else { return };
-    row(f, a, 1, text(task_label(task, &m.workers, a.width.min(68))));
-    duty(f, a, m, task);
-    row(f, a, 8, choice("View details", true));
-}
-
-fn duty(f: &mut Frame, a: Rect, m: &Model, t: &Task) {
-    let d = &t.duty;
-    let action = match &d.state {
-        State::Held { reason, .. } => t.input().unwrap_or(reason).into(),
-        _ => decision(t).map_or_else(|| format!("Next: {}", d.next), str::to_owned),
+        m.task()
     };
-    row(f, a, 3, text(action));
-    row(f, a, 4, text(format!("Owner: {}", owner(&d.owner))));
-    row(f, a, 5, text(format!("Worker: {}", m.workers.label(&d.id))));
-    if let Some(hint) = m.workers.activity(&d.id).and_then(|w| w.hint.as_ref()) {
-        row(f, a, 2, text(format!("Now: {hint}")));
-    }
-    row(f, a, 6, text(navigation(m, &d.id, usize::from(a.width))));
-    if decision(t).is_some() {
-        row(f, a, 7, text("Reply in Orchestrator chat"));
-    }
-}
-
-fn task_header(t: &Task, m: &Model) -> Vec<String> {
-    let d = &t.duty;
-    let mut lines = vec![
-        format!("{} · Task: {}", d.id, t.label()),
-        format!("Worker: {}", m.workers.label(&d.id)),
-        navigation(m, &d.id, usize::MAX),
-        format!("Owner: {}", owner(&d.owner)),
-    ];
-    let title = m.workers.title(&d.id);
-    if title != d.id {
-        lines.insert(0, title.to_string());
-    }
-    if let Some(question) = decision(t) {
-        lines.insert(
-            0,
-            format!("NEEDS INPUT · Reply in Orchestrator chat: {question}"),
-        );
-    }
-    if matches!(d.delivery, eigin_weaver::Delivery::Unknown) {
-        lines.insert(0, "Delivery uncertain: check before resending".into());
-    }
-    lines
+    task.map(|t| task_text(t, m)).unwrap_or_default()
 }
 
 fn task_text(t: &Task, m: &Model) -> Vec<String> {
-    let d = &t.duty;
-    let mut lines = task_header(t, m);
-    if let State::Held { reason, .. } = &d.state {
-        lines.push(format!("Reason: {reason}"));
+    let id = &t.duty.id;
+    let title = m.workers.title(id);
+    let mut lines = vec![format!("{title} · {}", t.label())];
+    if hidden(t) {
+        lines.push("Private text hidden".into());
+        return lines;
     }
-    if let Some(n) = t.notice() {
-        lines.push(format!("Follow-up: {:?} at {}", n.cause, n.observed));
+    if let Some(action) = priority(t) {
+        lines.insert(0, action);
     }
-    lines.push(format!("Next: {}", d.next));
-    if let State::Waiting(wait) | State::Held { wait, .. } = &d.state {
-        if decision(t).is_none() {
-            lines.push(format!("Waiting for: {}", wait.event));
-        }
-        lines.push(format!("Deadline: {}", wait.deadline));
+    if m.prior_ack(&t.duty).is_some() {
+        lines.push("Earlier reply acknowledged locally".into());
     }
-    if let Some(hint) = m.workers.activity(&d.id).and_then(|a| a.hint.as_ref()) {
-        lines.push(format!("Activity: {hint}"));
+    if t.reply.is_none() && !matches!(t.duty.delivery, Delivery::Unknown) {
+        context(t, &mut lines);
     }
-    let count = m
-        .tasks
-        .iter()
-        .filter(|task| task.notice().is_some())
-        .count();
-    lines.push(format!("Open task notices: {count}"));
+    activity(m, id, &mut lines);
     lines
 }
 
-pub(in crate::live::view) fn details(m: &Model) -> Vec<String> {
-    m.task().map(|t| task_text(t, m)).unwrap_or_default()
+fn hidden(t: &Task) -> bool {
+    t.question.as_ref().is_some_and(|q| !q.editable())
+}
+
+fn event_seen(t: &Task) -> bool {
+    matches!(t.notice().map(|n| &n.cause), Some(Cause::Event))
+}
+
+fn priority(t: &Task) -> Option<String> {
+    match (&t.duty.delivery, t.reply, &t.question) {
+        (Delivery::Unknown, _, _) => Some("Delivery is unclear. Check before resending.".into()),
+        (_, Some(receipt), _) => Some(receipt.detail().into()),
+        (_, _, Some(q)) => Some(format!("NEEDS INPUT: {}", q.preview())),
+        _ => hold_or_update(t),
+    }
+}
+
+fn hold_or_update(t: &Task) -> Option<String> {
+    match &t.duty.state {
+        State::Held { reason, .. } => Some(format!("Paused: {reason}")),
+        _ if event_seen(t) => Some("Review the update".into()),
+        _ => None,
+    }
+}
+
+fn context(t: &Task, lines: &mut Vec<String>) {
+    lines.push(format!("Next: {}", t.duty.next));
+    if t.question.is_some() || event_seen(t) {
+        return;
+    }
+    if let State::Waiting(wait) = &t.duty.state
+        && !crate::reply::private_text(&wait.event)
+    {
+        lines.push(format!("Waiting for: {}", wait.event));
+    }
+}
+
+fn activity(m: &Model, id: &str, lines: &mut Vec<String>) {
+    let status = match m.workers.label(id) {
+        "Unbound" => return,
+        "Invalid bindings" => "Cannot read worker settings".into(),
+        "Unavailable" => "Cannot check worker activity".into(),
+        "Finished" => "Worker reports done. Task open.".into(),
+        other => format!("Worker: {other}"),
+    };
+    lines.push(status);
+    if let Some(hint) = m.workers.activity(id).and_then(|a| a.hint.as_ref()) {
+        lines.push(format!("Activity: {hint}"));
+    }
+    if let Some(pane) = m.workers.verified_pane(id) {
+        lines.push(format!("Herdr pane: {pane}"));
+    }
+}
+
+pub(super) fn summary(t: &Task) -> String {
+    let line = match (&t.duty.delivery, t.reply, &t.question) {
+        (Delivery::Unknown, _, _) => "Check before resending".into(),
+        (_, Some(receipt), _) => receipt.detail().into(),
+        (_, _, Some(q)) if q.editable() => "Open Inbox to reply".into(),
+        (_, _, Some(_)) => "Private text hidden".into(),
+        _ => hold_or_update(t).unwrap_or_else(|| format!("Next: {}", t.duty.next)),
+    };
+    if crate::reply::private_text(&line) {
+        return "Open task for details".into();
+    }
+    line
 }

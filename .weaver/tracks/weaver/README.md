@@ -44,3 +44,11 @@ When throughput competes with the engineer’s ability to follow or steer the wo
 ## Evidence and scope
 
 The [design brief](../../../docs/plans/weaver.html#brief) records the interviews. [Prototype findings](findings.md) record local observations separately from outcomes available on `main`. The later milestones are proposals for discussion. Review them before treating this draft as the shared plan.
+
+## Continue after idle · Plan 15
+
+The Orchestrator checks current direction, work, evidence and authority after a verified minute of full-track idle. Reconcile current replies privately. Finish work in progress first. Otherwise choose and **start** the next useful authorized interaction toward the milestone. Keep one assigned worker, one implementation checkout and one interaction at a time. Record the current assignment in the supervised roster before starting work. Remove it only after checking the outcome. Never infer activity from an old pin.
+
+An ordinary question, a receipt, a finished job or an empty list leaves the track active. A status message or a new timer does not advance the work. Stay quiet on routine checks. Respect holds, pauses, archived tracks, drafts, delivery uncertainty and Daniel’s control. A wake or reply grants no new permission.
+
+If no authorized work can continue, put the exact decision in one `Daniel decision:` wait on the Weaver Ops task `self-host-585`. Mark that existing question with `heartbeat block --revision N --question TEXT --why REASON --recommend CHOICE --resume ACTION`. Explain why the entire track depends on it. Do not duplicate the question. A saved answer ends this block; verify the exact reply, record local acknowledgment and reassess. If the dependency disappears first, use `heartbeat release --id ID` with the current blocker ID from `heartbeat inspect`. Neither operation closes the task.

@@ -5,7 +5,6 @@ import json
 import os
 from pathlib import Path
 import pty
-import re
 import select
 import signal
 import struct
@@ -15,6 +14,16 @@ import tempfile
 import termios
 import time
 import unittest
+
+sys.dont_write_bytecode = True
+sys.path.insert(0, str(Path(__file__).parent))
+from pty_frames import Frames
+from live_progress import ProgressCases
+from live_milestone_emphasis import MilestoneEmphasis
+from live_checkpoint import CheckpointCases
+from live_outcome import OutcomeCases
+from live_track_arrows import TrackArrows
+from live_direction_feedback import DirectionFeedback
 
 WEAVER = sys.argv.pop()
 DOC = '''---
@@ -31,7 +40,9 @@ milestones: [first]
 '''
 
 
-class Exchange(unittest.TestCase):
+class Exchange(MilestoneEmphasis, DirectionFeedback, TrackArrows, OutcomeCases, CheckpointCases, ProgressCases, unittest.TestCase):
+    binary = WEAVER
+
     def setUp(self):
         temp = tempfile.TemporaryDirectory()
         self.addCleanup(temp.cleanup)
@@ -63,17 +74,26 @@ class Exchange(unittest.TestCase):
                     '--owner', 'Ops', '--next', 'Review wording', '--event', 'report',
                     '--deadline', '2099-01-01T00:00:00Z'],
                    cwd=self.repo, env=self.env, check=True, capture_output=True, timeout=4)
+        self.viewer((width, height), 'Weaver / Tasks' if with_task else 'Tracks')
+
+    def start_viewer(self, size, initial, *options, frame_type=Frames):
+        width, height = size
         self.master, slave = pty.openpty()
         self.addCleanup(os.close, self.master)
         self.addCleanup(os.close, slave)
         self.size = width, height
         self.resize(width, height)
-        self.process = sp.Popen([WEAVER, 'live'], cwd=self.repo, env=self.env,
+        self.process = sp.Popen([WEAVER, 'live', *options], cwd=self.repo, env=self.env,
                                 stdin=slave, stdout=slave, stderr=slave)
         self.addCleanup(self.stop, self.process)
-        self.expect('Weaver / Tasks' if with_task else 'Tracks')
+        # Resizing while m is queued can make the resize guard discard it.
+        self.frames = frame_type(self.master, size)
+        self.expect_title(initial)
+
+    def viewer(self, size, initial, *options):
+        self.start_viewer(size, initial, *options)
         self.keys('m')
-        self.expect('Goals & Plan')
+        self.expect_title('Goals & Plan')
 
     def stop(self, process):
         if process.poll() is None:
@@ -84,42 +104,33 @@ class Exchange(unittest.TestCase):
         fcntl.ioctl(self.master, termios.TIOCSWINSZ, struct.pack('HHHH', height, width, 0, 0))
 
     def resize_live(self, width, height):
+        self.frames.before_input()
+        if self.size != (width, height):
+            self.frames.reset((width, height))
         self.size = width, height
         self.resize(width, height)
         self.process.send_signal(signal.SIGWINCH)
 
     def keys(self, keys):
+        self.frames.before_input()
         os.write(self.master, keys.encode())
 
-    def expect(self, word, full=False):
-        end = time.monotonic() + 4
-        data = b''
-        redraw_at = time.monotonic() + 0.3
-        while time.monotonic() < end:
-            if time.monotonic() >= redraw_at:
-                self.redraw()
-                redraw_at = time.monotonic() + 0.5
-            if not select.select([self.master], [], [], 0.1)[0]:
-                continue
-            data += os.read(self.master, 65536)
-            if full and b'\x1b[2J' not in data:
-                continue
-            frame = data.rsplit(b'\x1b[2J', 1)[-1]
-            text = re.sub(rb'\x1b\[[0-9;?]*[a-zA-Z]', b'', frame).decode(errors='replace')
-            if word.replace(' ', '') in text.replace(' ', ''):
-                return text
-        self.fail(f'Missing {word}: {data[-500:]!r}')
+    def expect(self, *words):
+        return self.frames.wait(words)
 
-    def redraw(self, word=None):
-        # Let queued keystrokes reach the previous frame before changing its size.
-        time.sleep(.06)
-        # Force full terminal output instead of matching a fragment of a cell diff.
-        width, height = self.size
-        self.size = width, height + 1 if height % 2 else height - 1
-        self.resize(*self.size)
-        self.process.send_signal(signal.SIGWINCH)
-        if word:
-            return self.expect(word, full=True)
+    def expect_title(self, title):
+        return self.frames.wait([title], title=True)
+
+    def assert_size(self, size):
+        geometry = fcntl.ioctl(self.master, termios.TIOCGWINSZ, bytes(8))
+        height, width, _, _ = struct.unpack('HHHH', geometry)
+        self.assertEqual((width, height), size)
+        self.assertEqual(self.size, size)
+
+    def redraw(self, word):
+        # Wait for the next complete draw, including when a poll leaves its text unchanged.
+        self.frames.current = None
+        return self.expect(word)
 
     def close(self, master=None, process=None):
         master = master or self.master
@@ -136,9 +147,8 @@ class Exchange(unittest.TestCase):
             record = self.cli('read')['current']
             if record and record['status'] == status:
                 return record
-            if select.select([self.master], [], [], 0.04)[0]:
-                self.tail=os.read(self.master,65536)
-        self.fail(f'Expected {status}, got {record}, {getattr(self, "tail", b"")[-450:]!r}')
+            self.frames.read(.04)
+        self.fail(f'Expected {status}, got {record}, {self.frames.current!r}')
 
     def send(self, feedback):
         self.keys('\r' + feedback + '\r')
@@ -170,6 +180,36 @@ class Exchange(unittest.TestCase):
         self.expect('Discuss')
         self.close()
 
+    def test_task_arrows_never_send_or_confirm_direction(self):
+        arrows = '\x1b[C\x1b[D\x1b[B\x1b[A'
+        self.open(32, 10)
+        for size in [(32, 10), (49, 13)]:
+            self.resize_live(*size)
+            self.expect_title('Goals & Plan')
+            self.keys('rKeep' + arrows + ' draft')
+            self.expect('Keep draft')
+            self.assertIsNone(self.cli('pending')['pending'])
+            self.keys('\x1b')
+            self.expect_title('Goals & Plan')
+            self.keys('r')
+            self.expect('Keep draft')
+            self.keys('\r')
+            sent = self.wait_status('queued')
+            self.assertEqual(sent['feedback'], 'Keep draft')
+            self.ack(sent['request'])
+            self.propose(sent['request'], f'Review at {size[0]}.')
+            self.expect('not agreed')
+            self.keys('a')
+            self.expect('wording only')
+            before = self.cli('read')
+            self.keys(arrows)
+            self.expect('wording only')
+            self.assertEqual(before, self.cli('read'))
+            self.keys('y')
+            self.wait_status('accepted')
+            self.expect('Agreed')
+        self.close()
+
     def test_resize_blocks_hidden_input_and_cancels_confirmation(self):
         self.open()
         self.keys('\rVisible')
@@ -198,6 +238,24 @@ class Exchange(unittest.TestCase):
         self.keys('y')
         self.redraw('not agreed')
         self.assertEqual(self.cli('read')['current']['status'], 'proposed')
+        self.close()
+
+    def test_inbox_preserves_unsent_goal_draft(self):
+        self.open(32, 10, with_task=True)
+        self.keys('\rKeep this draft')
+        self.expect('Your feedback')
+        self.keys('\x1b')
+        self.expect('History')
+        self.keys('\x1b')
+        self.assert_tasks()
+        self.keys('i')
+        self.expect('No questions waiting')
+        self.keys('\x1b')
+        self.assert_tasks()
+        self.keys('m\r')
+        self.expect('Your feedback', 'Keep this draft')
+        self.keys('\x1b')
+        self.expect('History')
         self.close()
 
     def test_invisible_paste_keeps_draft(self):
@@ -254,10 +312,6 @@ class Exchange(unittest.TestCase):
         self.close()
 
     def fresh_frame(self, footer):
-        # Discard earlier resize output so counts cover only the requested repaint.
-        time.sleep(.06)
-        while select.select([self.master], [], [], 0)[0]:
-            os.read(self.master, 65536)
         return self.redraw(footer).replace(' ', '')
 
     def assert_tasks(self):
@@ -469,7 +523,7 @@ class Exchange(unittest.TestCase):
         self.redraw('Keep work moving.')
         self.keys('\x1b')
         self.assert_tasks()
-        self.keys('i')
+        self.keys('g')
         self.expect('/ Goal')
         self.redraw('Published goal: Keep well-defined')
         self.keys('\x1b')

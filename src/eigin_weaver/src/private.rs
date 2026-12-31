@@ -147,6 +147,26 @@ pub(crate) fn replace(
     dir: &File,
     write: impl FnOnce(&mut File) -> std::io::Result<()>,
 ) -> Result<()> {
+    replace_named(dir, SNAPSHOT, write)
+}
+
+/// Publish one of the fixed snapshots inside an already verified private directory.
+pub(crate) fn replace_named(
+    dir: &File,
+    target: &str,
+    write: impl FnOnce(&mut File) -> std::io::Result<()>,
+) -> Result<()> {
+    ensure!(
+        matches!(
+            target,
+            SNAPSHOT
+                | "follow-state.json"
+                | "follow-health.json"
+                | "inbox-603.json"
+                | "delivery.json"
+        ),
+        "Invalid snapshot"
+    );
     let name = format!(
         ".state.{}.{}",
         std::process::id(),
@@ -162,7 +182,7 @@ pub(crate) fn replace(
         verify(&tmp, Entry::Writable).context("unsafe private temporary snapshot")?;
         write(&mut tmp)?;
         tmp.sync_all()?;
-        renameat(dir, name.as_str(), dir, SNAPSHOT)?;
+        renameat(dir, name.as_str(), dir, target)?;
         Ok(())
     };
     if let Err(e) = commit() {

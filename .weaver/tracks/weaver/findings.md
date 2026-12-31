@@ -31,7 +31,7 @@ The goal stayed the same when the immediate priority changed. A fresh reader had
 
 ## Delivery scope and worktree lifetime · #585
 
-**Track finding:** Daniel lost the overview of what was running, what could merge and which worktrees could close. At the delivery review, four MRs were open and five of eight Weaver worktrees held 169 modified or untracked files. The running dashboard had advanced beyond its local commit. The older reply MR overlapped the current Inbox, so deciding what to merge required comparing behavior across branches.
+**Observation:** Daniel lost the overview of what was running, what could merge and which worktrees could close. At the delivery review, four MRs were open and five of eight Weaver worktrees held 169 modified or untracked files. The running dashboard had advanced beyond its local commit. The older reply MR overlapped the current Inbox, so deciding what to merge required comparing behavior across branches.
 
 **For later review:** Try grouping changes by independently usable outcome. At each live rollout, record the tested commit or unpublished delta, related MRs, any work it replaces and what still requires the worktree. Compare time to review and close worktrees, repeated verification and conflicts. This case does not establish that one large MR is faster.
 

@@ -27,11 +27,11 @@ pub(super) fn result(model: &Model) -> Vec<String> {
         return Vec::new();
     };
     let evidence = task.progress.as_ref().and_then(|p| p.last.as_ref());
-    vec![
-        model.workers.title(&task.id).to_owned(),
-        evidence.map_or_else(
-            || "No saved evidence".into(),
-            |e| format!("Evidence: {}", e.reason),
-        ),
-    ]
+    let mut lines = vec![model.workers.title(&task.id).to_owned()];
+    lines.extend(model.prior_ack(task));
+    lines.push(evidence.map_or_else(
+        || "No saved evidence".into(),
+        |e| format!("Evidence: {}", e.reason),
+    ));
+    lines
 }
