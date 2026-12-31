@@ -11,6 +11,12 @@ The goal stayed the same when the immediate priority changed. A fresh reader had
 - **Harness candidate:** A wake conveys status. It grants no authority and cancels no existing duty. A blanket stop stalled work for over 20 minutes. [Observation](https://code.eigin.ai/dev/eigin/-/issues/585#note_9960)
 - **Harness candidate:** Check what a person can finish and see. Recovery trials still required manual relay. Verify that Daniel can ask for a revision and see what Ops understood inside the viewer. [Relay](https://code.eigin.ai/dev/eigin/-/issues/585#note_9965) · [Restart](https://code.eigin.ai/dev/eigin/-/issues/585#note_9969)
 
+## Review guardrail decisions · #585 / !448
+
+**Observation:** Daniel had to repeat decisions and run commands during delivery. I described a one-time merge permission as available before checking whether it existed. I also presented some requests for confirmation as requirements without identifying the governing rule. The runtime denied `git merge`; that denial alone did not establish which other actions required approval.
+
+**For later review:** Compare each refusal and repeat request with the policy, runtime result and authority already in effect at that moment. Cover conflict edits, ordinary commits and pushes, cloud CI and marking an MR ready. Distinguish an enforced denial, a written restriction, missing evidence and a precaution I chose. Record unnecessary handoffs and any genuinely missing controls separately. Test whether the agent can explain the specific restriction and complete the permitted work without asking twice.
+
 ## Mobile navigation
 
 - [x] Observe two confirmed Eigin Pi sessions. The engineer used the mobile Herdr terminal and verified `g` reaches the selected conversation. Clamping selection at both ends stopped rapid cycling while scrolling.
