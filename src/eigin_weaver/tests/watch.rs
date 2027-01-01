@@ -8,6 +8,24 @@ use std::{fs, thread, time::Duration};
 const TIMER: &str = "Weaver Ops: next check";
 
 #[test]
+fn foreign_footer_cannot_record_a_due_wake() {
+    let mut f = Fixture::new();
+    f.timer(TIMER);
+    let original = f.sample["editor"].take();
+    f.sample["editor"] = json!(
+        original
+            .as_str()
+            .unwrap()
+            .replace(f.root.to_str().unwrap(), "~/Repositories/eigin")
+    );
+    f.start();
+    f.expect("editor", 4);
+    assert_eq!(f.journal()["attempts"], json!([]));
+    f.sample["editor"] = original;
+    f.expect("recorded", 6);
+}
+
+#[test]
 fn one_lock_and_no_stale_lock_handover() {
     let mut f = Fixture::new();
     f.start();

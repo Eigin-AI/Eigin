@@ -83,7 +83,7 @@ impl Fixture {
         .unwrap();
         let edge = "─".repeat(32);
         let sample = json!({"ops":{"pane":"ops","terminal":"T","agent":"pi","session_agent":"pi","kind":"id","session":"private-fixture","cwd":root,"focused":true,"status":"idle"},
-            "editor":format!("{edge}\n{}\n{edge}\n~/Repositories/eigin (main)\nmodel (sub)\nOps > Ops", " ".repeat(32)),"permission_pending":false,"last_external_ms":0,"external_uncertain":false});
+            "editor":format!("{edge}\n{}\n{edge}\n{} (main)\nmodel (sub)\nOps > Ops", " ".repeat(32), root.display()),"permission_pending":false,"last_external_ms":0,"external_uncertain":false});
         let this = Self {
             _dir: tmp,
             root,
@@ -93,7 +93,7 @@ impl Fixture {
         };
         assert!(
             this.command("git")
-                .args(["init", "-q"])
+                .args(["init", "-q", "-b", "main"])
                 .status()
                 .unwrap()
                 .success()

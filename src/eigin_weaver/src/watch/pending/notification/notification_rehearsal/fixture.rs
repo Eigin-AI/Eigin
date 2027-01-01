@@ -67,6 +67,7 @@ impl Fixture {
         let root = base.join("repository");
         let repo = Repository::isolated(root.clone(), base.join("data"));
         mkdir(&repo.common);
+        fs::write(repo.common.join("HEAD"), "ref: refs/heads/main\n").unwrap();
         let track = root.join(".weaver/tracks/weaver");
         mkdir(&track);
         fs::write(
@@ -126,8 +127,9 @@ impl Fixture {
             delayed: Default::default(),
             clock: Some(clock),
             editor: format!(
-                "{line}\n{}\n{line}\n~/Repositories/eigin (main)\n(sub)\nOps > Ops",
-                " ".repeat(24)
+                "{line}\n{}\n{line}\n{} (main)\n(sub)\nOps > Ops",
+                " ".repeat(24),
+                root.display()
             ),
             probe: Cell::new(0),
             draft_at: None,

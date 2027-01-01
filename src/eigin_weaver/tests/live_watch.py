@@ -43,7 +43,7 @@ class WatchCases:
         agent=dict(pane='ops',terminal='term',agent='pi',session_agent='pi',kind='id',session='original',
                    cwd=str(self.repo),focused=True,status='idle')
         edge='─'*32
-        footer='\n'.join([edge,' '*32,edge,'~/Repositories/eigin (main)','model (sub)','Ops > Ops'])
+        footer='\n'.join([edge,' '*32,edge,f'{self.repo} (main)','model (sub)','Ops > Ops'])
         sample=dict(ops=agent,editor=footer,permission_pending=False,external_uncertain=False,last_external_ms=0)
         self.feed(sample)
         child=subprocess.Popen(self.watch_args,cwd=self.repo,env=self.env,stdin=subprocess.DEVNULL,

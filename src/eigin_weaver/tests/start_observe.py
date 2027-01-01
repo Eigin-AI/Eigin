@@ -1,8 +1,9 @@
 """Owner and attached views, with a disposable home and a read-only Herdr double."""
 import fcntl
 import json
-import socket
 import os
+import secrets
+import socket
 from pathlib import Path
 import subprocess as sp
 import sys
@@ -30,8 +31,10 @@ case "$*" in
     echo "$PPID list" >> "$HOME/calls"
     if [ -p "$HOME/block" ]; then read -r line < "$HOME/block"; fi
     cat "$HOME/agents";;
-  'pane read ops --source visible --lines 6 --raw')
-    echo "$PPID editor" >> "$HOME/calls"; cat "$HOME/editor";;
+  "pane read ${OPS_PANE:-ops} --source visible --lines 6 --raw")
+    echo "$PPID editor" >> "$HOME/calls"
+    if [ -f "$HOME/switch" ]; then mv "$HOME/switch" "$HOME/agents"; fi
+    cat "$HOME/editor";;
   'agent get '*) exit 1;;
   *) echo unexpected >> "$HOME/calls"; exit 1;;
 esac
@@ -62,8 +65,9 @@ esac
             rows.append(row(self.second, second, self.second['session']))
         (self.root / 'agents').write_text(json.dumps(dict(result=dict(agents=rows))))
 
-    def editor(self, text):
-        lines = ['─' * 32, text, '─' * 32, '~/Repositories/eigin (main)', '(sub)', 'Ops > Ops']
+    def editor(self, text, path=None, model='(sub)', stage='Ops > Ops'):
+        width = len(text) if text.isspace() else 32
+        lines = ['─' * width, text, '─' * width, path or f'{self.repo} (main)', model, stage]
         (self.root / 'editor').write_text('\n'.join(lines))
 
     def workspace_files(self):
@@ -86,6 +90,38 @@ esac
 
 
 class Observation(ObservationFixture):
+    def test_editor_evidence(self):
+        blank = ' ' * 32
+        for path in ('~/Repositories/eigin (main)', f'{self.repo}-copy (main)',
+                     f'{self.repo} (main) (other)', f'{self.link} (main)',
+                     f'{self.repo} (other) • Check project status',
+                     '~/main/../main (main)', '~//main (main)', '~/main/ (main)'):
+            with self.subTest(path=path):
+                self.editor(blank, path)
+                owner = self.launch(self.repo, options=['--observe'])
+                self.assertNotIn(b'idle under', self.expect(owner, b'blocked'))
+                view = self.launch(self.link, options=['--observe'])
+                self.assertNotIn(b'idle under', self.expect(view, b'blocked'))
+                self.reap(view)
+                self.reap(owner)
+        self.editor(blank)
+        agents = json.loads((self.root / 'agents').read_text())
+        ops = agents['result']['agents'][0]
+        ops['agent_session']['value'] = 'replacement'
+        (self.root / 'switch').write_text(json.dumps(agents))
+        owner = self.launch(self.repo, options=['--observe'])
+        self.assertNotIn(b'idle under', self.expect(owner, b'unavailable: check Herdr and pins'))
+        self.assertFalse((self.root / 'switch').exists())
+        calls = (self.root / 'calls').read_text().splitlines()
+        probes = [line.split()[1] for line in calls if line.startswith(f'{owner.pid} ')]
+        self.assertEqual(probes[:3], ['list', 'editor', 'list'])
+        ops['agent_session']['value'] = self.ops['session']
+        ops['permission_pending'] = True
+        (self.root / 'agents').write_text(json.dumps(agents))
+        self.assertNotIn(b'idle under', self.expect(owner, b'blocked'))
+        self.agents()
+        self.expect(owner, b'idle under 60s')
+
     def test_legacy_view(self):
         owner = self.launch(self.repo, True, ['--observe'])
         self.expect(owner, b'idle under 60s')
@@ -325,6 +361,34 @@ class Observation(ObservationFixture):
         os.write(owner.fd, b'q')
         self.exited(owner)
 
+
+class PortableOwner(ObservationFixture):
+    checkout = 'project ' + secrets.token_hex(4)
+    task = 'task-' + secrets.token_hex(4)
+    abbreviated = False
+
+    def setUp(self):
+        super().setUp()
+        self.git('-C', self.repo, 'symbolic-ref', 'HEAD', 'refs/heads/topic/editor')
+        for pin in (self.ops, self.worker):
+            for field in ('pane', 'terminal', 'session'):
+                pin[field] = field + secrets.token_hex(6)
+        self.env['OPS_PANE'] = self.ops['pane']
+        self.worker['task'] = self.task
+        self.save(self.config)
+        self.agents(session=self.worker['session'])
+        path = f'~/{self.repo.name}' if self.abbreviated else self.repo
+        title = 'Review open tasks' if self.abbreviated else 'Check project status'
+        usage = ('↑9k ↓201 R15k CH81% $1.034 5%/128k (auto)      (local) alt-model • high'
+                 if self.abbreviated else
+                 '↑42k ↓7k R101k CH96.4% $0.082 (sub) 18.6%/272k (auto)                  '
+                 '(openai) gpt-6.3-astra • medium')
+        progress = '3/8' if self.abbreviated else '2/4'
+        self.editor(' ' * 154, f'{path} (topic/editor) • {title}', usage,
+                    f'⚙️ Ops > Ops ✅ {progress}')
+        self.assertFalse((self.repo / '.pi').exists())
+        self.assertFalse((self.link / '.pi').exists())
+
     def test_elapsed_minute(self):
         before = self.workspace_files()
         start = time.monotonic()
@@ -347,9 +411,15 @@ class Observation(ObservationFixture):
         self.exited(view)
         restarted = self.launch(self.link, True, ['--observe'])
         terminal.Frames(restarted.fd, (100, 24)).wait(['Owner', 'idle under 60s'])
-        os.write(restarted.fd, b'q')
+        restarted.terminate()
         self.exited(restarted)
         self.assertEqual(self.workspace_files(), before)
+
+
+class HomeOwner(PortableOwner):
+    checkout = 'other ' + secrets.token_hex(4)
+    task = 'job-' + secrets.token_hex(4)
+    abbreviated = True
 
 
 class Assignments(PendingTests, AssignmentTests, ObservationFixture):

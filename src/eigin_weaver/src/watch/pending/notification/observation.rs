@@ -33,12 +33,9 @@ impl Sample {
         self.last.at_or_after(self.first) && self.editor.is_none_or(|at| self.last.at_or_after(at))
     }
 
-    fn editor(source: &impl Source, roster: &Roster) -> Result<Time> {
+    fn editor(repo: &Repository, source: &impl Source, roster: &Roster) -> Result<Time> {
         let (at, editor) = source.ops_editor(roster.ops_pane())?;
-        ensure!(
-            editor.len() <= 16384 && watch::blank(&watch::footer(&editor)?),
-            "editor unavailable"
-        );
+        ensure!(watch::blank(&editor, &repo.root), "editor unavailable");
         Ok(at)
     }
 
@@ -60,7 +57,7 @@ impl Sample {
             ensure!(first.at_or_after(started), "unverified uptake");
         }
         let editor = if matches!(activity, Activity::Idle(_)) {
-            Some(Self::editor(source, roster)?)
+            Some(Self::editor(repo, source, roster)?)
         } else {
             None
         };

@@ -60,7 +60,7 @@ class LiveTerminal(RoutineCases, ActivityCases, TaskEmphasis, OutboxCases, Plain
         (milestones / 'second.md').write_text('# Retain work\n## Outcomes\n- [x] Restart')
         self.env = dict(HOME=str(self.home), XDG_DATA_HOME=str(self.home / 'data'),
                         PATH='/usr/bin:/bin', TERM='xterm-256color', GIT_CONFIG_NOSYSTEM='1')
-        self.command('git', 'init', '-q')
+        self.command('git', 'init', '-q', '-b', 'main')
         self.master, self.slave = pty.openpty()
         self.addCleanup(os.close, self.master)
         self.addCleanup(os.close, self.slave)

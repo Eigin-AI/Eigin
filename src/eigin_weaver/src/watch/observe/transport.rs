@@ -80,24 +80,13 @@ fn agent(row: &Value, pin: &Pin) -> Result<Agent> {
     Ok(result)
 }
 
-pub(crate) fn footer(raw: &[u8]) -> Result<String> {
-    let mut bytes = raw.iter().copied();
-    let mut clean = Vec::new();
-    while let Some(b) = bytes.next() {
-        if b != 27 {
-            clean.push(b);
-            continue;
-        }
-        ensure!(bytes.next() == Some(b'['), "Unknown escape");
-        let end = bytes.find(|b| !matches!(b, b'0'..=b'9' | b';'));
-        ensure!(end == Some(b'm'), "Unsafe terminal control");
-    }
-    Ok(String::from_utf8(clean)?)
-}
-
 fn reader(a: &Approval) -> Result<Command> {
     fingerprint(&a.sender, &a.sender_hash, true)?;
     Ok(Command::new(&a.sender))
+}
+
+fn pending(row: &Value) -> bool {
+    row.get("permission_pending").is_some_and(|p| p != false)
 }
 
 fn participants(a: &Approval, assignment: &Assignment) -> Result<Observation> {
@@ -108,10 +97,15 @@ fn participants(a: &Approval, assignment: &Assignment) -> Result<Observation> {
         .context("Expected agents")?;
     let row = find(rows, pin)?;
     let ops = agent(row, pin)?;
+    let mut permission_pending = pending(row);
     let worker = assignment
         .worker
         .as_ref()
-        .map(|w| agent(find(rows, &w.pin)?, &w.pin))
+        .map(|w| {
+            let row = find(rows, &w.pin)?;
+            permission_pending |= pending(row);
+            agent(row, &w.pin)
+        })
         .transpose()?;
     Ok(Observation {
         ops,
@@ -120,7 +114,7 @@ fn participants(a: &Approval, assignment: &Assignment) -> Result<Observation> {
         editor: String::new(),
         last_external_ms: 0,
         external_uncertain: false,
-        permission_pending: row.get("permission_pending").is_some_and(|p| p != false),
+        permission_pending,
     })
 }
 
@@ -142,19 +136,6 @@ pub(super) fn sample(a: &Approval, assignment: &Assignment) -> Result<Activity> 
         participants(a, assignment)? == observation,
         "Participants changed"
     );
-    observation.editor = footer(&raw).unwrap_or_default();
+    observation.editor = String::from_utf8(raw).unwrap_or_default();
     observation.classify(assignment)
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn only_color_sequences_can_be_removed_from_editor() {
-        assert_eq!(footer(b"\x1b[32m   \x1b[0m").unwrap(), "   ");
-        assert!(footer(b"\x1b[2K").is_err());
-        assert!(footer(b"\x1b]title").is_err());
-        assert!(footer(b"\x1b[").is_err());
-    }
 }
