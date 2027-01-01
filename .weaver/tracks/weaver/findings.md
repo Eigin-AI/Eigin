@@ -52,3 +52,11 @@ The goal stayed the same when the immediate priority changed. A fresh reader had
 - [x] A long-running question exposed a retention bug: 32 later questions finished first, then the original answer lost its receipt immediately. Keeping the last 32 **settlements** instead of the last 32 opened questions fixed the retry. All 17 tests passed.
 
 **Before live use:** Establish who can issue and revoke delegation and how credentials stay out of worker reach. The fixture used mutually authenticated TLS with temporary test identities. It did not demonstrate isolation between processes running as the same user. Keep remote answers off until that boundary is verified. Test the original dialog alongside a real client, including disconnects, disposal and worker resumption. A receipt alone cannot prove the worker continued. The production transport remains open.
+
+## Guardrail waits and apparent progress · #585 / #613
+
+**Observation:** A tool call took more than four hours while the watcher saw Ops as busy. Daniel identified a guardrail wait. The worker had finished and was waiting for review. A busy session can be waiting for a decision. Track the reason and duration separately from progress. Preserve the guardrail and never treat an unresolved permission prompt as a blank editor.
+
+## Orchestrator checks and final review · #585 / #607
+
+**Observation:** The orchestrator spotted a risk of losing an unsent draft when the owner stopped. Daniel suggested focusing orchestrator checks on direction and user-visible requirements. Try the product directly when possible and practical. For #607, attach a dashboard, start a draft, stop the owner and check whether the text survives. At the end, a separate reviewer starts with clean context and examines the diff in detail for low-level defects.
