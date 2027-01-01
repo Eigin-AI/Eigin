@@ -1,12 +1,22 @@
 //! Foreground session shared by linked worktrees.
+mod coverage;
 mod endpoint;
+pub(crate) use coverage::{Coverage, Request};
+pub(crate) use endpoint::Port;
+mod events;
 
-use crate::{live, local::Repository};
-use anyhow::{Result, bail, ensure};
+use crate::watch::pending::Summary;
+use events::{Feed, Peers};
+
+use crate::{
+    live,
+    local::Repository,
+    watch::{Observer, Status},
+};
+use anyhow::{Result, ensure};
 use endpoint::{Connection, Endpoint};
 use std::{
-    io::{self, ErrorKind, IsTerminal, Read, Write},
-    os::unix::net::UnixStream,
+    io::{self, IsTerminal, Write},
     sync::{
         Arc,
         atomic::{AtomicBool, Ordering},
@@ -17,26 +27,39 @@ use std::{
 
 /// Run or join a foreground Weaver session.
 #[derive(clap::Args)]
+#[command(after_long_help = live::HELP)]
 pub(crate) struct Start {
+    /// Create and print the private workspace without starting a session.
+    #[arg(long, exclusive = true)]
+    print_dir: bool,
+    #[command(flatten)]
+    inputs: live::Inputs,
     /// Print session events instead of opening the dashboard.
-    #[arg(long)]
+    #[arg(long, conflicts_with = "Inputs")]
     headless: bool,
+    /// Owner only: check default bindings and read the pinned Orchestrator editor. Never sends.
+    #[arg(long)]
+    observe: bool,
 }
 
 impl Start {
     /// The invoking process owns either the session or just its view.
     pub(crate) fn run(self, repo: &Repository) -> Result<()> {
+        if self.print_dir {
+            println!("{}", repo.dashboard_dir()?.display());
+            return Ok(());
+        }
         ensure!(
             self.headless || (io::stdin().is_terminal() && io::stdout().is_terminal()),
-            "weaver start requires a terminal or --headless"
+            "weaver start requires an interactive terminal or --headless"
         );
         let stop = Arc::new(AtomicBool::new(false));
         for &signal in signal_hook::consts::TERM_SIGNALS {
             signal_hook::flag::register(signal, stop.clone())?;
         }
-        let mut session = Session::open(repo, self.headless)?;
+        let mut session = Session::open(repo, self.headless, self.observe)?;
         if !self.headless {
-            return live::dashboard(repo, &mut session, stop);
+            return live::dashboard(repo, &mut session, stop, self.inputs.resolve(repo)?);
         }
         while !stop.load(Ordering::Relaxed) && session.poll()? {
             thread::sleep(Duration::from_millis(50));
@@ -47,144 +70,130 @@ impl Start {
 
 enum Role {
     Owner {
-        peers: Vec<UnixStream>,
-        endpoint: Endpoint,
+        peers: Peers,
+        observer: Option<Observer>,
+        endpoint: Box<Endpoint>,
     },
-    View(UnixStream),
-}
-
-/// A single-byte event keeps writes atomic with respect to the polling loop.
-fn send(peer: &mut UnixStream, event: u8) -> bool {
-    matches!(peer.write(&[event]), Ok(1))
-}
-
-fn broadcast(peers: &mut Vec<UnixStream>, event: u8, logs: bool) -> Result<()> {
-    let mut pending = 1;
-    let mut next = event;
-    while pending > 0 {
-        let before = peers.len();
-        peers.retain_mut(|peer| send(peer, next));
-        if logs {
-            log(next)?;
-        }
-        if next == b'!' {
-            break;
-        }
-        pending = pending - 1 + (before - peers.len());
-        next = b'-';
-    }
-    Ok(())
-}
-
-fn log(event: u8) -> Result<()> {
-    let line = match event {
-        b'+' => "View attached",
-        b'-' => "View detached",
-        b'!' => "Weaver owner stopped",
-        _ => bail!("Unexpected Weaver event"),
-    };
-    writeln!(io::stdout(), "{line}")?;
-    Ok(())
+    View(Feed),
 }
 
 /// Poll the same owner stream from the dashboard or the log view.
 pub(crate) struct Session {
+    status: Status,
+    summary: Option<Summary>,
     role: Role,
     logs: bool,
 }
 
 impl Session {
-    fn open(repo: &Repository, logs: bool) -> Result<Self> {
-        let role = match Endpoint::open(repo)? {
+    fn open(repo: &Repository, logs: bool, observe: bool) -> Result<Self> {
+        let role = match Endpoint::open(repo, observe)? {
             Connection::Owner(endpoint) => {
                 if logs {
                     writeln!(io::stdout(), "Weaver started · owner · Ctrl-C stops Weaver")?;
                 }
                 Role::Owner {
-                    peers: Vec::new(),
+                    observer: observe
+                        .then(|| Observer::start(repo.clone(), endpoint.control_port()?))
+                        .transpose()?,
+                    peers: Peers::default(),
                     endpoint,
                 }
             }
-            Connection::Attached(mut stream) => {
-                stream.set_read_timeout(Some(Duration::from_secs(3)))?;
-                let mut hello = [0; 2];
-                stream.read_exact(&mut hello)?;
-                ensure!(&hello == b"W1", "Unknown Weaver owner");
-                stream.set_nonblocking(true)?;
+            Connection::Attached(stream) => {
+                let feed = Feed::open(stream)?;
                 if logs {
                     writeln!(
                         io::stdout(),
                         "Weaver is already running · Ctrl-C detaches this view"
                     )?;
                 }
-                Role::View(stream)
+                Role::View(feed)
             }
         };
-        Ok(Self { role, logs })
+        Ok(Self {
+            role,
+            logs,
+            status: Status::Off,
+            summary: None,
+        })
     }
 
-    /// Describe the effect of exiting this terminal.
-    pub(crate) fn label(&self) -> &'static str {
-        match self.role {
-            Role::Owner { .. } => "Owner · Ctrl-C stops Weaver",
-            Role::View(_) => "Attached · Ctrl-C detaches · Weaver is already running",
+    /// Only active observation needs a separate status row on narrow screens.
+    pub(crate) fn observing(&self) -> bool {
+        self.status != Status::Off
+    }
+
+    fn off_label(&self, width: u16) -> String {
+        let role = match self.role {
+            Role::Owner { .. } => "Owner Ctrl-C stops",
+            Role::View(_) => "Attached Ctrl-C detaches",
+        };
+        let full = format!("{role} · Native read-only · off");
+        if full.chars().count() <= usize::from(width) {
+            full
+        } else {
+            format!("{role} Obs off")
         }
+    }
+
+    /// Keep the exit action and read-only result visible together.
+    pub(crate) fn footer(&self, width: u16, rows: u16) -> Vec<String> {
+        if !self.observing() && width < 88 {
+            return vec![self.off_label(width)];
+        }
+        let role = match self.role {
+            Role::Owner { .. } => "Owner · Ctrl-C stops Weaver",
+            Role::View(_) => "Attached · Ctrl-C detaches",
+        };
+        let status = self.status.label();
+        let mut line = if rows == 1 {
+            format!("{role} · Native read-only · {status}")
+        } else {
+            role.into()
+        };
+        if let Some(summary) = &self.summary {
+            line = summary.append_to(line, width);
+        }
+        if rows == 1 {
+            return vec![line];
+        }
+        vec![line, self.observation_line(width)]
+    }
+
+    fn observation_line(&self, width: u16) -> String {
+        if width < 32 {
+            return "Resize to 32 cols".into();
+        }
+        let status = self.status.label();
+        let mut result = format!("Native read-only · {status}");
+        if result.chars().count() > usize::from(width) {
+            result = format!("Read-only · {status}");
+        }
+        if result.chars().count() > usize::from(width) {
+            result = format!("Read-only · {}", self.status.compact());
+        }
+        result
     }
 
     /// Return false when the owner ends the session.
     pub(crate) fn poll(&mut self) -> Result<bool> {
         match &mut self.role {
-            Role::Owner { peers, endpoint } => {
+            Role::Owner {
+                peers,
+                endpoint,
+                observer,
+            } => {
                 endpoint.verify()?;
-                let count = peers.len();
-                peers.retain_mut(
-                    |peer| matches!(peer.read(&mut [0]),Err(e) if e.kind()==ErrorKind::WouldBlock),
-                );
-                for _ in peers.len()..count {
-                    broadcast(peers, b'-', self.logs)?;
-                }
-                for incoming in endpoint.listener.incoming().take(16) {
-                    let mut peer = match incoming {
-                        Ok(peer) => peer,
-                        Err(e) if e.kind() == ErrorKind::WouldBlock => break,
-                        Err(e) => return Err(e.into()),
-                    };
-                    peer.set_nonblocking(true)?;
-                    if peers.len() < 64 && peer.write_all(b"W1").is_ok() {
-                        peers.push(peer);
-                        broadcast(peers, b'+', self.logs)?;
-                    }
-                }
+                let reading = observer
+                    .as_ref()
+                    .map_or((0, Status::Off, None), Observer::current);
+                self.status = reading.1;
+                self.summary = reading.2.clone();
+                peers.update(endpoint, reading, self.logs)?;
                 Ok(true)
             }
-            Role::View(stream) => follow(stream, self.logs),
-        }
-    }
-}
-
-fn follow(stream: &mut UnixStream, logs: bool) -> Result<bool> {
-    let mut buffer = [0; 256];
-    // A final batch of lifecycle events can precede EOF after an owner crash.
-    loop {
-        let count = match stream.read(&mut buffer) {
-            Ok(0) => {
-                if logs {
-                    writeln!(io::stdout(), "Weaver owner disconnected")?;
-                }
-                return Ok(false);
-            }
-            Ok(n) => n,
-            Err(e) if e.kind() == ErrorKind::WouldBlock => return Ok(true),
-            Err(e) if e.kind() == ErrorKind::ConnectionReset => return Ok(false),
-            Err(e) => return Err(e.into()),
-        };
-        for &event in &buffer[..count] {
-            if logs {
-                log(event)?;
-            }
-            if event == b'!' {
-                return Ok(false);
-            }
+            Role::View(feed) => feed.poll(&mut self.status, &mut self.summary, self.logs),
         }
     }
 }
@@ -192,29 +201,7 @@ fn follow(stream: &mut UnixStream, logs: bool) -> Result<bool> {
 impl Drop for Session {
     fn drop(&mut self) {
         if let Role::Owner { peers, .. } = &mut self.role {
-            let _ = broadcast(peers, b'!', self.logs);
+            peers.stop(self.logs);
         }
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn backpressure_reports_departure_without_stalling_other_views() {
-        let (mut full, _idle) = UnixStream::pair().unwrap();
-        full.set_nonblocking(true).unwrap();
-        while send(&mut full, b'+') {}
-        let (healthy, mut observer) = UnixStream::pair().unwrap();
-        observer
-            .set_read_timeout(Some(Duration::from_secs(1)))
-            .unwrap();
-        let mut peers = vec![full, healthy];
-        broadcast(&mut peers, b'+', false).unwrap();
-        broadcast(&mut peers, b'!', false).unwrap();
-        let mut received = [0; 3];
-        observer.read_exact(&mut received).unwrap();
-        assert_eq!(&received, b"+-!");
     }
 }

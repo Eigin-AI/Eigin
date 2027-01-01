@@ -1,4 +1,6 @@
-//! Operator pins are separate from the durable task store. Never read a terminal.
+//! Shared operator pins. Dashboard activity uses metadata only.
+pub(crate) mod roster;
+
 use anyhow::{Result, ensure};
 use rustix::fs::{Mode, OFlags, open};
 use serde::Deserialize;
@@ -82,7 +84,11 @@ pub(super) fn pins(path: &Path, repo: &Path, track: &str) -> Result<DisplayBindi
     let mut bytes = Vec::new();
     file.take(65537).read_to_end(&mut bytes)?;
     ensure!(bytes.len() <= 65536, "bindings too large");
-    let config: Bindings = serde_json::from_slice(&bytes)?;
+    decode(&bytes, repo, track)
+}
+
+fn decode(bytes: &[u8], repo: &Path, track: &str) -> Result<DisplayBindings> {
+    let config: Bindings = serde_json::from_slice(bytes)?;
     ensure!(
         config.repository == repo && config.track == track,
         "wrong scope"

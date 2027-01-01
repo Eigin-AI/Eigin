@@ -80,7 +80,7 @@ fn agent(row: &Value, pin: &Pin) -> Result<Agent> {
     Ok(result)
 }
 
-fn footer(raw: &[u8]) -> Result<String> {
+pub(crate) fn footer(raw: &[u8]) -> Result<String> {
     let mut bytes = raw.iter().copied();
     let mut clean = Vec::new();
     while let Some(b) = bytes.next() {

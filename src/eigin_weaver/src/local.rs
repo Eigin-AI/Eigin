@@ -13,10 +13,13 @@ use std::{
     process::Command,
 };
 
+#[derive(Clone)]
 pub struct Repository {
     pub common: PathBuf,
     pub(crate) root: PathBuf,
     key: String,
+    #[cfg(test)]
+    pub(crate) fixture: Option<PathBuf>,
 }
 
 fn git_path(flag: &str) -> Result<PathBuf> {
@@ -85,6 +88,21 @@ struct Header {
 }
 
 impl Repository {
+    #[cfg(test)]
+    pub(crate) fn isolated(root: PathBuf, data: PathBuf) -> Self {
+        let mut repo = Self::at(root.clone(), root.join(".git"));
+        repo.fixture = Some(data);
+        repo
+    }
+
+    fn data_root(&self) -> Result<PathBuf> {
+        #[cfg(test)]
+        if let Some(path) = &self.fixture {
+            return Ok(path.clone());
+        }
+        data_root()
+    }
+
     pub fn discover() -> Result<Self> {
         let common = git_path("--git-common-dir")?;
         Ok(Self::at(git_path("--show-toplevel")?, common))
@@ -102,6 +120,8 @@ impl Repository {
         Self {
             root,
             common,
+            #[cfg(test)]
+            fixture: None,
             key: format!("{key:x}"),
         }
     }
@@ -181,7 +201,7 @@ impl Repository {
     /// Keep the Inbox prototype separate from duty snapshots and other reply formats.
     pub(crate) fn reply_dir(&self, create: bool) -> Result<Option<File>> {
         private::directory(
-            &data_root()?,
+            &self.data_root()?,
             &format!("{}-inbox-replies-v1", self.key),
             create,
         )
@@ -190,15 +210,15 @@ impl Repository {
     /// Repository-local receipts, independent of both watcher and reply snapshots.
     pub(crate) fn ack_dir(&self, create: bool) -> Result<Option<File>> {
         private::directory(
-            &data_root()?,
+            &self.data_root()?,
             &format!("{}-inbox-acks-v1", self.key),
             create,
         )
     }
 
-    /// Keep feedback outside the checkout and its Git metadata.
-    fn feedback_root(&self) -> Result<PathBuf> {
-        let root = data_root()?;
+    /// Keep private data outside the checkout and its Git metadata.
+    fn private_root(&self) -> Result<PathBuf> {
+        let root = self.data_root()?;
         let existing = root
             .ancestors()
             .find(|p| p.exists())
@@ -206,7 +226,7 @@ impl Repository {
             .canonicalize()?;
         ensure!(
             !existing.starts_with(&self.root) && !existing.starts_with(&self.common),
-            "Unsafe Outbox root"
+            "Unsafe private data root"
         );
         Ok(root)
     }
@@ -214,7 +234,7 @@ impl Repository {
     /// Serialize creation and replacement independently of all duty and Inbox locks.
     pub(crate) fn outbox_lock(&self, create: bool) -> Result<File> {
         let dir = private::directory(
-            &self.feedback_root()?,
+            &self.private_root()?,
             &format!("{}-feedback-lock-v1", self.key),
             create,
         )?
@@ -226,7 +246,7 @@ impl Repository {
     pub(crate) fn outbox_dir(&self, track: &str, create: bool) -> Result<Option<File>> {
         let key = Sha256::digest(track.as_bytes());
         private::directory(
-            &self.feedback_root()?,
+            &self.private_root()?,
             &format!("{}-outbox-v1-{key:x}", self.key),
             create,
         )
@@ -234,10 +254,22 @@ impl Repository {
 
     pub(crate) fn discussion_dir(&self, create: bool) -> Result<Option<File>> {
         private::directory(
-            &data_root()?,
+            &self.data_root()?,
             &format!("{}-discussion-weaver", self.key),
             create,
         )
+    }
+
+    /// Open the existing private workspace without provisioning it.
+    pub(crate) fn workspace(&self) -> Result<Option<File>> {
+        private::directory(&self.private_root()?, &self.key, false)
+    }
+
+    /// Private dashboard inputs alongside this repository's local tasks.
+    pub(crate) fn dashboard_dir(&self) -> Result<PathBuf> {
+        let root = self.private_root()?;
+        private::directory(&root, &self.key, true)?.context("missing dashboard directory")?;
+        Ok(root.join("Eigin/Weaver").join(&self.key))
     }
 
     /// Stable local repository identity shared by linked worktrees.
@@ -247,14 +279,14 @@ impl Repository {
 
     pub(crate) fn block_dir(&self, create: bool) -> Result<Option<File>> {
         private::directory(
-            &data_root()?,
+            &self.data_root()?,
             &format!("{}-weaver-block-v1", self.key),
             create,
         )
     }
 
     pub fn load(&self) -> Result<Option<Snapshot>> {
-        let Some(dir) = private::directory(&data_root()?, &self.key, false)? else {
+        let Some(dir) = private::directory(&self.data_root()?, &self.key, false)? else {
             return Ok(None);
         };
         private::load(&dir)
@@ -262,8 +294,8 @@ impl Repository {
 
     /// Re-read under lock and publish results only after a successful replacement.
     pub fn update<T>(&self, apply: impl FnOnce(&mut Snapshot) -> Result<(T, bool)>) -> Result<T> {
-        let dir =
-            private::directory(&data_root()?, &self.key, false)?.context("no selected track")?;
+        let dir = private::directory(&self.data_root()?, &self.key, false)?
+            .context("no selected track")?;
         let _lock = private::lock(&dir)?;
         let mut state = private::load(&dir)?.context("no selected track")?;
         self.check_track(&state.track)?;
@@ -277,7 +309,7 @@ impl Repository {
 
     pub fn record(&self, track: String, duty: Duty) -> Result<()> {
         self.check_track(&track)?;
-        let dir = private::directory(&data_root()?, &self.key, true)?
+        let dir = private::directory(&self.data_root()?, &self.key, true)?
             .context("missing private state directory")?;
         let _lock = private::lock(&dir)?;
         let state = Snapshot::record(private::load(&dir)?, track, duty)?;
@@ -296,6 +328,7 @@ mod tests {
         let repo = Repository {
             common: root.path().canonicalize().unwrap(),
             root: root.path().canonicalize().unwrap(),
+            fixture: None,
             key: "fixture".into(),
         };
         let dir = root.path().join(".weaver/tracks/a/milestones");

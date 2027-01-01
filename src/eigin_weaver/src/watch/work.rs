@@ -6,7 +6,7 @@ use crate::{
     reply::Book,
 };
 use anyhow::{Result, ensure};
-use eigin_weaver::{Attempts, Cause, Delivery, Duty, State};
+use eigin_weaver::{Attempts, Cause, Delivery, Duty, Snapshot, State};
 use serde::{Deserialize, Serialize};
 
 #[derive(Serialize, Deserialize, PartialEq, Eq, Clone, Debug)]
@@ -33,16 +33,22 @@ pub(super) struct Work {
 
 impl Work {
     pub fn read(repo: &Repository, after: u64) -> Result<Self> {
+        Self::from_snapshot(repo, repo.load()?.as_ref(), after)
+    }
+
+    /// Evaluate work against the same duties used to check coverage and delivery.
+    pub(super) fn from_snapshot(
+        repo: &Repository,
+        state: Option<&Snapshot>,
+        after: u64,
+    ) -> Result<Self> {
         let mut work = Self::default();
-        let state = repo.load()?;
-        if repo.check_track("weaver").is_err()
-            || state.as_ref().is_some_and(|s| s.track != "weaver")
-        {
+        if repo.check_track("weaver").is_err() || state.is_some_and(|s| s.track != "weaver") {
             work.gate = Some("inactive");
             return Ok(work);
         }
         let book = Book::load(repo)?;
-        if let Some(s) = state.as_ref() {
+        if let Some(s) = state {
             if let Some(d) = s.duties.iter().find(|d| d.id == "self-host-585") {
                 work.follow(d)?;
             }
@@ -51,7 +57,7 @@ impl Work {
             }
         }
         work.goals(repo)?;
-        if let Some((id, revision)) = state.as_ref().and_then(|s| book.reference(s, after)) {
+        if let Some((id, revision)) = state.and_then(|s| book.reference(s, after)) {
             if work.inbox_deferred {
                 work.gate = Some("safety");
             }
@@ -82,9 +88,7 @@ impl Work {
             return;
         };
         self.deadline = Some(wait.deadline.timestamp());
-        self.wait = Some(
-            serde_json::json!({"Revision":d.revision().to_string(),"Event":wait.event,"Next":d.next,"Deadline":wait.deadline.to_rfc3339_opts(chrono::SecondsFormat::AutoSi,true)}),
-        );
+        self.wait = Some(wait_identity(d, wait));
         self.decision = wait.event.starts_with("Daniel decision: ");
         let pending = d.progress.as_ref().and_then(|p| p.pending.as_ref());
         self.pending = pending.is_some();
@@ -131,4 +135,8 @@ impl Work {
         }
         Ok(())
     }
+}
+
+pub(super) fn wait_identity(d: &Duty, wait: &eigin_weaver::Wait) -> serde_json::Value {
+    serde_json::json!({"Revision":d.revision().to_string(),"Event":wait.event,"Next":d.next,"Deadline":wait.deadline.to_rfc3339_opts(chrono::SecondsFormat::AutoSi,true)})
 }

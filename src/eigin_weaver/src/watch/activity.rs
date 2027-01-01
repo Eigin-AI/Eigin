@@ -65,7 +65,7 @@ pub(super) struct Observation {
 }
 
 #[derive(PartialEq, Debug)]
-pub(super) enum Activity {
+pub(crate) enum Activity {
     Working,
     Worker,
     Idle(bool),
@@ -142,7 +142,7 @@ impl Observation {
 }
 
 // Only the recognized six-line plain footer can establish an empty editor.
-fn blank(raw: &str) -> bool {
+pub(crate) fn blank(raw: &str) -> bool {
     let lines: Vec<_> = raw.lines().collect();
     let [top, edit, bottom, path, model, stage] = lines.as_slice() else {
         return false;

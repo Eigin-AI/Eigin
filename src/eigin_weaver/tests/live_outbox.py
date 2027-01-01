@@ -209,7 +209,7 @@ class OutboxCases:
             self.assertEqual(child.returncode, 0, error)
             results.append(json.loads(output)['changed'])
         self.assertEqual(sorted(results), [False, True])
-        for viewer, value in [(self, 'Local one'), (peer, 'Local two')]:
+        for viewer, value in [(peer, 'Local two'), (self, 'Local one')]:
             viewer.screen.wait(('> Queued · ' + value, 'n New'))
             viewer.task_key(RIGHT, value, 'Queued')
             viewer.finish()
@@ -262,10 +262,7 @@ class OutboxCases:
 
     def test_outbox_refuses_checkout_data_root(self):
         self.env.update(HOME=str(self.repo), XDG_DATA_HOME=str(self.repo))
-        self.task_screen((32, 10), '> Weaver')
-        self.task_key(RIGHT, 'o Outbox')
-        self.task_key(b'onNo export\r', 'y Queue')
-        self.task_key(b'y', 'draft kept', 'No export')
-        self.assertFalse(list(self.repo.rglob('*-outbox-v1-*')))
-        self.task_key(b'\x1b', 'n Edit')
-        self.finish()
+        self.start(32, 10)
+        self.expect('Unsafe')
+        self.assertNotEqual(self.process.wait(timeout=3), 0)
+        self.assertFalse(list(self.repo.glob('**/Eigin/Weaver')))

@@ -76,7 +76,7 @@ fn times(record: &Value, w: &Value) -> Result<()> {
     Ok(())
 }
 
-fn delivery(record: &Value, a: &Approval) -> Result<()> {
+fn delivery(record: &Value, seal: &str) -> Result<()> {
     let keys = "seal generation roster phase sent";
     if let Some(w) = record.get("lastWake") {
         exact(record, &format!("{keys} lastWake"))?;
@@ -84,7 +84,7 @@ fn delivery(record: &Value, a: &Approval) -> Result<()> {
     } else {
         exact(record, keys)?;
     }
-    ensure!(record["seal"] == a.seal, "Seal mismatch");
+    ensure!(record["seal"] == seal, "Seal mismatch");
     ensure!(
         matches!(text(record, "phase")?, "armed" | "uncertain" | "submitted"),
         "Unknown phase"
@@ -168,9 +168,18 @@ fn flag(v: &Value, key: &str) -> Result<bool> {
 }
 
 pub(super) fn load(dir: &Path, a: &Approval) -> Result<Snapshot> {
+    read_history(dir, &a.seal, (&a.scope, &a.goals), &a.follow)
+}
+
+pub(super) fn read_history(
+    dir: &Path,
+    seal: &str,
+    (scope, pin): (&str, &str),
+    follow: &Value,
+) -> Result<Snapshot> {
     let hb = dir.join("heartbeat-604");
     let (record, _) = read(&hb, "delivery.json")?;
-    delivery(&record, a)?;
+    delivery(&record, seal)?;
     let roster = roster(&hb, &record)?;
     let (inbox, _) = read(dir, "inbox-603/inbox-603.json")?;
     let (goals, _) = read(dir, "goals-wake.json")?;
@@ -178,13 +187,13 @@ pub(super) fn load(dir: &Path, a: &Approval) -> Result<Snapshot> {
     exact(&inbox, "scope sent seen")?;
     exact(&goals, "pin sent requests")?;
     ensure!(
-        inbox["scope"] == a.scope && goals["pin"] == a.goals,
+        inbox["scope"] == scope && goals["pin"] == pin,
         "Wrong ledger"
     );
     let mut uncertain = requests(&inbox["seen"], true)? | requests(&goals["requests"], false)?;
     uncertain |= record["phase"] == "uncertain";
     let mut latest = timestamp(&inbox["sent"])?.max(timestamp(&goals["sent"])?);
-    for v in [&draft, &a.follow] {
+    for v in [&draft, follow] {
         ensure!(v.is_object(), "Missing state");
         uncertain |= flag(v, "uncertain")?;
         if let Some(sent) = v.get("sent") {

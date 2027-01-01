@@ -1,6 +1,7 @@
 """Offline foreground session checks with disposable homes and real PTYs."""
 import fcntl
 import hashlib
+import json
 import os
 from pathlib import Path
 import pty
@@ -18,15 +19,17 @@ import unittest
 sys.dont_write_bytecode = True
 sys.path.insert(0, str(Path(__file__).parent))
 from pty_frames import Frames
+from live_watch import publish
 
 WEAVER = str(Path(sys.argv.pop()).resolve())
 
 
-class Sessions(unittest.TestCase):
+class Fixture(unittest.TestCase):
     def setUp(self):
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
         self.root = Path(tmp.name).resolve()
+        self.shared_home = None
         self.repo = self.root / "main"
         self.link = self.root / "linked"
         self.env = dict(PATH="/usr/bin:/bin", GIT_CONFIG_NOSYSTEM="1",
@@ -42,27 +45,29 @@ class Sessions(unittest.TestCase):
 
     def cleanup_runtime(self):
         self.endpoint.unlink(missing_ok=True)
+        for name in ("s2", "s3", "s4", "c"):
+            (self.runtime / name).unlink(missing_ok=True)
         if self.runtime.exists():
             self.runtime.rmdir()
 
     def git(self, *args):
         sp.run(["git", *args], cwd=self.root, env=self.env, check=True)
 
-    def launch(self, repo, tui=False):
-        env = dict(self.env, HOME=str(repo.parent / (repo.name + "-home")))
+    def launch(self, repo, tui=False, options=(), size=(100, 24)):
+        env = dict(self.env, HOME=self.shared_home or str(self.root / (repo.name + "-home")))
         Path(env["HOME"]).mkdir(exist_ok=True)
         if tui:
             master, slave = pty.openpty()
             self.addCleanup(os.close, master)
             self.addCleanup(os.close, slave)
-            fcntl.ioctl(slave, termios.TIOCSWINSZ, struct.pack("HHHH", 24, 100, 0, 0))
+            fcntl.ioctl(slave, termios.TIOCSWINSZ, struct.pack("HHHH", size[1], size[0], 0, 0))
             original = termios.tcgetattr(slave)
-            proc = sp.Popen([WEAVER, "start"], cwd=repo, env=env,
+            proc = sp.Popen([WEAVER, "start", *options], cwd=repo, env=env,
                             stdin=slave, stdout=slave, stderr=slave)
             proc.fd = master
             proc.terminal = slave, original
         else:
-            proc = sp.Popen([WEAVER, "start", "--headless"], cwd=repo, env=env,
+            proc = sp.Popen([WEAVER, "start", "--headless", *options], cwd=repo, env=env,
                             stdin=sp.DEVNULL, stdout=sp.PIPE, stderr=sp.STDOUT)
             self.addCleanup(proc.stdout.close)
             proc.fd = proc.stdout.fileno()
@@ -75,8 +80,8 @@ class Sessions(unittest.TestCase):
             proc.kill()
             proc.wait(timeout=3)
 
-    def expect(self, proc, token):
-        deadline = time.monotonic() + 6
+    def expect(self, proc, token, timeout=6):
+        deadline = time.monotonic() + timeout
         while token not in proc.pending:
             left = deadline - time.monotonic()
             if left <= 0 or not select.select([proc.fd], [], [], left)[0]:
@@ -94,6 +99,139 @@ class Sessions(unittest.TestCase):
         if hasattr(proc, "terminal"):
             slave, original = proc.terminal
             self.assertEqual(termios.tcgetattr(slave), original)
+
+    def linked_workspace(self):
+        for repo in (self.repo, self.link):
+            track = repo / '.weaver/tracks/weaver'
+            track.mkdir(parents=True)
+            (track / 'README.md').write_text('---\narchived: false\nmilestones: []\n---\n# Offline\n')
+        self.shared_home = self.env['HOME']
+        directory = Path(sp.check_output([WEAVER, 'start', '--print-dir'], cwd=self.repo,
+                                         env=self.env, text=True).strip())
+        sp.run([WEAVER, 'record', '--track', 'weaver', '--id', 'demo', '--owner', 'Ops',
+                '--next', 'Read', '--event', 'done', '--deadline', '2099-01-02T03:04:05Z'],
+               cwd=self.repo, env=self.env, check=True)
+        return directory
+
+
+class Sessions(Fixture):
+    def test_workspace_and_headless_conflicts(self):
+        for flag in ('--progress', '--bindings', '--heartbeat', '--print-dir'):
+            args = [] if flag == '--print-dir' else ['private-marker']
+            result = sp.run([WEAVER, 'start', '--headless', flag, *args], cwd=self.repo,
+                            env=self.env, capture_output=True, timeout=3)
+            self.assertEqual(result.returncode, 2)
+            self.assertEqual(result.stdout, b'')
+            self.assertNotIn(b'private-marker', result.stderr)
+        dirs = [sp.check_output([WEAVER, 'start', '--print-dir'], cwd=repo,
+                                env=self.env, text=True).strip() for repo in (self.repo, self.link)]
+        self.assertEqual(*dirs)
+        workspace = Path(dirs[0])
+        self.assertFalse(workspace.is_relative_to(self.repo))
+        self.assertEqual(workspace.stat().st_mode & 0o777, 0o700)
+        self.assertEqual(list(workspace.iterdir()), [])
+        self.assertFalse(self.runtime.exists())
+
+    def test_linked_inputs_are_view_local(self):
+        directory = self.linked_workspace()
+        pins = directory / 'bindings.json'
+        override = self.root / 'override.json'
+        for path, title in ((pins, 'Shared title'), (override, 'Private title')):
+            path.write_text(json.dumps(dict(repository=str(self.repo / '.git'), track='weaver',
+                                            tasks=[], titles={'demo': title})))
+            path.chmod(0o600)
+        owner = self.launch(self.repo)
+        self.expect(owner, b'Weaver started')
+        self.expect(owner, b'off')
+        invalid = directory / 'progress.json'
+        invalid.write_text('broken')
+        failed = self.launch(self.link, True)
+        self.assertNotEqual(failed.wait(timeout=5), 0)
+        self.assertEqual(invalid.read_text(), 'broken')
+        invalid.unlink()
+        for options, title in [(('--bindings', override), 'Private title'), ((), 'Shared title')]:
+            view = self.launch(self.link, True, options)
+            Frames(view.fd, (100, 24)).wait(['Attached', title])
+            os.write(view.fd, b'q')
+            self.exited(view)
+        owner.terminate()
+        self.exited(owner)
+        events = owner.pending + owner.stdout.read()
+        self.assertNotIn(os.fsencode(self.root), events)
+        self.assertNotIn(b'title', events)
+        self.assertTrue(all(line in (b'View attached', b'View detached', b'Weaver owner stopped')
+                            for line in events.splitlines()[1:]))
+
+        restarted = self.launch(self.link, True)
+        screen = Frames(restarted.fd, (100, 24))
+        screen.wait(['Owner', 'Shared title'])
+        attached = self.launch(self.repo, True, ('--bindings', override))
+        Frames(attached.fd, (100, 24)).wait(['Attached', 'Private title'])
+        os.write(attached.fd, b'q')
+        self.exited(attached)
+        screen.before_input()
+        screen.wait(['Owner', 'Shared title'])
+        os.write(restarted.fd, b'q')
+        self.exited(restarted)
+
+    def test_narrow_linked_views(self):
+        workspace = self.linked_workspace()
+        herdr = self.root / 'herdr'
+        herdr.write_text('#!/bin/sh\n[ "$*" = "agent get ops" ] || exit 1\ncat "$HOME/result"\n')
+        herdr.chmod(0o700)
+        self.env.update(HERDR_ENV='1', PATH=f'{self.root}:/usr/bin:/bin')
+        ops = dict(pane='ops', terminal='term', session='original')
+        publish(workspace / 'bindings.json', dict(repository=str(self.repo / '.git'),
+                                                   track='weaver', tasks=[], ops=ops))
+        for folder, goal in [(workspace, 'Shared goal'), (self.root, 'Private goal')]:
+            plan = dict(track='weaver', goal=goal, proposed_strategy='Read first', focus='now',
+                        milestones=[dict(id='now', title='Verify', remaining=[], tasks=[])])
+            (folder / 'progress.json').write_text(json.dumps(plan))
+        for size in [(32, 10), (49, 13)]:
+            with self.subTest(size=size):
+                self.check_linked_views(workspace, size)
+
+    def observe_ops(self, session):
+        identity = dict(agent='pi', kind='id', value=session)
+        publish(self.root / 'result', dict(agent='pi', pane_id='ops', terminal_id='term',
+                                         agent_session=identity, agent_status='working',
+                                         tokens=dict(weaver_activity='Reading notes')))
+
+    def check_linked_views(self, workspace, size):
+        self.observe_ops('original')
+        for folder, status in [(workspace, 'active'), (self.root, 'cooldown')]:
+            sample = dict(scope=workspace.name, at=time.time(), status=status, seconds=4)
+            path = folder / 'heartbeat.json'
+            path.write_text(json.dumps(sample))
+            path.chmod(0o600)
+        owner = self.launch(self.repo, True, size=size)
+        screen = Frames(owner.fd, size)
+        screen.wait(['Owner', 'Work in progress'])
+        options = ('--progress', self.root / 'progress.json', '--heartbeat', self.root / 'heartbeat.json')
+        view = self.launch(self.link, True, options, size)
+        frames = Frames(view.fd, size)
+        frames.wait(['Attached', 'Waiting before next check', 'Orchestrator · Working', 'Reading notes'])
+        self.observe_ops('replacement')
+        changed = frames.wait(['Attached', 'Orchestrator · Pending'])
+        self.assertNotIn('Reading notes', changed)
+        self.assertNotIn('Idle', changed)
+        for proc, frame, goal in [(view, frames, 'Private goal'), (owner, screen, 'Shared goal')]:
+            os.write(proc.fd, b'\x1b[A\r\r')
+            frame.wait([goal])
+        os.write(view.fd, b'q')
+        self.exited(view)
+        screen.before_input()
+        screen.wait(['Owner', 'Shared goal'])
+        draft = self.launch(self.link, True, size=size)
+        recovery = Frames(draft.fd, size)
+        recovery.wait(['Attached', 'Work in progress'])
+        os.write(draft.fd, b'onunsent-value')
+        recovery.wait(['unsent-value'])
+        os.write(owner.fd, b'q')
+        self.exited(owner)
+        recovery.wait(['Weaver stopped', 'Local draft', 'unsent-value', 'Ctrl-C'])
+        os.write(draft.fd, b'\x03')
+        self.exited(draft)
 
     def test_dashboard_owner(self):
         owner = self.launch(self.repo, tui=True)

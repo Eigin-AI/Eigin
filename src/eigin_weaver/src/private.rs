@@ -101,12 +101,17 @@ pub fn load(dir: &File) -> Result<Option<Snapshot>> {
 }
 
 pub(crate) fn open_snapshot(dir: &File) -> Result<Option<File>> {
-    let file = match openat(dir, SNAPSHOT, SAFE | OFlags::RDONLY, Mode::empty()) {
+    open_input(dir, SNAPSHOT)
+}
+
+/// Read an existing private file relative to a verified directory.
+pub(crate) fn open_input(dir: &File, name: &str) -> Result<Option<File>> {
+    let file = match openat(dir, name, SAFE | OFlags::RDONLY, Mode::empty()) {
         Ok(fd) => File::from(fd),
         Err(Errno::NOENT) => return Ok(None),
-        Err(e) => return Err(e).context("cannot open private state.json"),
+        Err(e) => return Err(e).with_context(|| format!("cannot open private {name}")),
     };
-    verify(&file, Entry::Snapshot).context("unsafe private state.json")?;
+    verify(&file, Entry::Snapshot).with_context(|| format!("unsafe private {name}"))?;
     Ok(Some(file))
 }
 

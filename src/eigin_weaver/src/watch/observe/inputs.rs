@@ -36,7 +36,7 @@ fn members(v: &Value) -> usize {
 }
 
 // Parse first. Every colon outside a JSON string must survive as a distinct map entry.
-pub(super) fn parse(raw: &[u8]) -> Result<(Value, String)> {
+pub(crate) fn parse(raw: &[u8]) -> Result<(Value, String)> {
     let value: Value = serde_json::from_slice(raw)?;
     let mut quoted = false;
     let mut escaped = false;

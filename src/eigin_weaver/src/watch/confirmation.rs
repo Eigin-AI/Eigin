@@ -37,7 +37,7 @@ impl Confirmation {
         self.timing(current.now, Instant::now())
     }
 
-    fn timing(&self, observed: Time, finished: Instant) -> Result<()> {
+    pub(super) fn timing(&self, observed: Time, finished: Instant) -> Result<()> {
         if !observed.follows(self.previous) {
             return Err(self.reject("continuity"));
         }

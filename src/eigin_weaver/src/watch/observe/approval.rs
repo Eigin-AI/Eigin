@@ -82,17 +82,21 @@ pub(super) fn root(repo: &Repository) -> Result<PathBuf> {
     Ok(dir)
 }
 
-fn identity(dir: &Path, c: &Value, follow: &Value) -> Result<(Pin, String, String)> {
-    let (pins, _) = read(dir, "pins")?;
+pub(in crate::watch) fn identity(
+    pins: &Value,
+    c: &Value,
+    follow: &Value,
+) -> Result<(Pin, String, String)> {
     let kind = text(c, "kind")?;
     ensure!(matches!(kind, "id" | "path"), "Unknown kind");
     let key = text(c, "pin")?;
-    let (pane, id) = pins
+    let mut matches = pins
         .as_object()
         .context("Missing pins")?
         .iter()
-        .find(|(pane, id)| hash(&serde_json::json!([pane, kind, id]).to_string()) == key)
-        .context("No original pin")?;
+        .filter(|(pane, id)| hash(&serde_json::json!([pane, kind, id]).to_string()) == key);
+    let (pane, id) = matches.next().context("No original pin")?;
+    ensure!(matches.next().is_none(), "Ambiguous pin");
     let parts: [String; 3] = serde_json::from_value(id.clone())?;
     ensure!(
         parts.iter().all(|p| !p.is_empty() && p.is_ascii()) && parts[2] == c["root"],
@@ -184,7 +188,19 @@ fn heartbeat(repo: &Repository, dir: &Path, witness: &str) -> Result<String> {
     Ok(seal)
 }
 
-fn inbox_scope(c: &Value, repo: &Repository, pin: &Pin, id: &str) -> Result<String> {
+pub(in crate::watch) fn inbox_scope(
+    c: &Value,
+    repo: &Repository,
+    pin: &Pin,
+    id: &str,
+) -> Result<String> {
+    #[cfg(test)]
+    let env = if repo.fixture.is_some() {
+        "{}".to_owned()
+    } else {
+        environment()?
+    };
+    #[cfg(not(test))]
     let env = environment()?;
     let settings = format!(
         r#"{{"binary":{},"sha256":"{PICKUP}","after":{},"kind":{}}}"#,
@@ -219,7 +235,7 @@ pub(super) fn load(repo: &Repository, dir: &Path) -> Result<Approval> {
         .as_u64()
         .filter(|n| *n >= after)
         .context("Wrong floor")?;
-    let (pin, id, goals) = identity(dir, &c, &follow)?;
+    let (pin, id, goals) = identity(&read(dir, "pins")?.0, &c, &follow)?;
     let scope = inbox_scope(&c, repo, &pin, &id)?;
     let (marker, witness) = read(&inbox, "enrolled.json")?;
     ensure!(

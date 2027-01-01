@@ -1,9 +1,11 @@
-use super::terminal;
 use crate::local::Repository;
 use anyhow::Result;
 use std::path::PathBuf;
 
-const HELP: &str = r#"Browse the track
+pub(crate) const HELP: &str = r#"Use saved progress.json, bindings.json and heartbeat.json from --print-dir.
+File options override this dashboard only.
+
+Browse the track
   t       Choose a track        g       Read the full goal
   ↑/↓     Select or scroll      →/Enter Open a track or item
   ↑       Goals & Plan above the first task. ← goes back.
@@ -90,27 +92,36 @@ Optional: show titles and Herdr activity
 
 /// Options for the interactive track viewer.
 #[derive(clap::Args)]
-#[command(after_long_help = HELP)]
-pub(crate) struct Live {
+pub(crate) struct Inputs {
     /// Private JSON file with task titles and optional Herdr pins.
     #[arg(long, value_name = "FILE")]
-    bindings: Option<PathBuf>,
+    pub(super) bindings: Option<PathBuf>,
     /// Read private, short-lived Weaver track activity from the supervised watcher.
     #[arg(long, value_name = "FILE")]
-    heartbeat: Option<PathBuf>,
+    pub(super) heartbeat: Option<PathBuf>,
     /// Preview proposed Weaver milestones and task links from local JSON (64 KiB).
     #[arg(long, value_name = "FILE")]
-    progress: Option<PathBuf>,
+    pub(super) progress: Option<PathBuf>,
 }
 
-impl Live {
-    /// Open the selected track or browse the checkout’s plans.
-    pub(crate) fn run(self, repo: &Repository) -> Result<()> {
-        terminal::run(
-            repo,
-            self.bindings.as_deref(),
-            self.heartbeat.as_deref(),
-            self.progress.as_deref(),
-        )
+impl Inputs {
+    /// A missing default is optional. Explicit paths always reach their reader.
+    pub(crate) fn resolve(mut self, repo: &Repository) -> Result<Self> {
+        let dir = repo.dashboard_dir()?;
+        for (input, name) in [
+            (&mut self.progress, "progress.json"),
+            (&mut self.bindings, "bindings.json"),
+            (&mut self.heartbeat, "heartbeat.json"),
+        ] {
+            if input.is_none() {
+                let path = dir.join(name);
+                match path.symlink_metadata() {
+                    Ok(_) => *input = Some(path),
+                    Err(e) if e.kind() == std::io::ErrorKind::NotFound => (),
+                    Err(e) => return Err(e.into()),
+                }
+            }
+        }
+        Ok(self)
     }
 }

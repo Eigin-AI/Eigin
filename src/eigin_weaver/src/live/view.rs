@@ -45,9 +45,10 @@ pub(super) fn too_small(width: u16, height: u16, m: &Model) -> bool {
         || (m.replies.editing.is_some() && height < 6)
 }
 
-/// Keep one row outside every dashboard page, including full-screen editors.
-pub(super) fn dashboard_area(width: u16, height: u16) -> Rect {
-    Rect::new(0, 0, width, height.saturating_sub(1))
+/// Reserve the session footer outside every dashboard page, including editors.
+pub(super) fn dashboard_area(width: u16, height: u16, observing: bool) -> Rect {
+    let rows = if observing && width < 88 { 2 } else { 1 };
+    Rect::new(0, 0, width, height.saturating_sub(rows))
 }
 
 pub(super) fn draw(frame: &mut Frame, m: &mut Model) {
