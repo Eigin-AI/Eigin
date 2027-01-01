@@ -172,6 +172,89 @@ pub(crate) fn replace_named(
         ),
         "Invalid snapshot"
     );
+    publish(dir, target, write, || Ok(None)).map(drop)
+}
+
+/// Existing recording snapshots that must stay pinned across publication.
+pub(crate) enum RecordingFile {
+    Witness,
+    Inbox,
+    Goals,
+}
+
+/// Return the descriptor that was synced and renamed, even if its path later changes.
+pub(crate) fn replace_recording(
+    dir: &File,
+    target: RecordingFile,
+    bytes: &[u8],
+    check: impl FnOnce() -> Result<()>,
+) -> Result<File> {
+    let target = match target {
+        RecordingFile::Witness => SNAPSHOT,
+        RecordingFile::Inbox => "inbox-603.json",
+        RecordingFile::Goals => "goals-wake.json",
+    };
+    publish(
+        dir,
+        target,
+        |file| file.write_all(bytes),
+        || {
+            let previous = open_input(dir, target)?.context("Missing recording evidence")?;
+            check()?;
+            Ok(Some(previous))
+        },
+    )
+}
+
+#[cfg(any(target_vendor = "apple", target_os = "linux", target_os = "android"))]
+fn exchange(dir: &File, name: &str, target: &str) -> Result<()> {
+    use rustix::fs::{RenameFlags, renameat_with};
+    renameat_with(dir, name, dir, target, RenameFlags::EXCHANGE)?;
+    Ok(())
+}
+
+#[cfg(not(any(target_vendor = "apple", target_os = "linux", target_os = "android")))]
+fn exchange(_: &File, _: &str, _: &str) -> Result<()> {
+    anyhow::bail!("Atomic recording exchange unavailable")
+}
+
+fn identifies(dir: &File, name: &str, expected: &File) -> Result<bool> {
+    let actual = rustix::fs::statat(dir, name, AtFlags::SYMLINK_NOFOLLOW)?;
+    let held = rustix::fs::fstat(expected)?;
+    Ok((actual.st_dev, actual.st_ino) == (held.st_dev, held.st_ino))
+}
+
+// Exchange keeps the displaced inode available for validation before it can be unlinked.
+fn exchange_recording(
+    dir: &File,
+    name: &str,
+    target: &str,
+    (previous, published): (&File, &File),
+) -> Result<()> {
+    exchange(dir, name, target)?;
+    // Retain the displaced file if another writer also changed the destination.
+    ensure!(
+        identifies(dir, target, published)?,
+        "Concurrent publication; reconcile both files"
+    );
+    if !identifies(dir, name, previous)? {
+        exchange(dir, name, target)?;
+        if identifies(dir, name, published)? {
+            unlinkat(dir, name, AtFlags::empty())?;
+        }
+        dir.sync_all()?;
+        anyhow::bail!("Recording evidence replaced during publication");
+    }
+    unlinkat(dir, name, AtFlags::empty())?;
+    Ok(())
+}
+
+fn publish(
+    dir: &File,
+    target: &str,
+    write: impl FnOnce(&mut File) -> std::io::Result<()>,
+    check: impl FnOnce() -> Result<Option<File>>,
+) -> Result<File> {
     let name = format!(
         ".state.{}.{}",
         std::process::id(),
@@ -183,24 +266,60 @@ pub(crate) fn replace_named(
         SAFE | OFlags::CREATE | OFlags::EXCL | OFlags::WRONLY,
         Mode::RUSR | Mode::WUSR,
     )?);
-    let commit = || -> Result<()> {
+    let prepare = || -> Result<Option<File>> {
         verify(&tmp, Entry::Writable).context("unsafe private temporary snapshot")?;
         write(&mut tmp)?;
         tmp.sync_all()?;
-        renameat(dir, name.as_str(), dir, target)?;
-        Ok(())
+        check()
     };
-    if let Err(e) = commit() {
-        let _ = unlinkat(dir, name.as_str(), AtFlags::empty());
+    let result = prepare().and_then(|previous| match previous {
+        Some(old) => exchange_recording(dir, &name, target, (&old, &tmp)),
+        None => Ok(renameat(dir, name.as_str(), dir, target)?),
+    });
+    if let Err(e) = result {
+        if identifies(dir, &name, &tmp).unwrap_or(false) {
+            let _ = unlinkat(dir, name.as_str(), AtFlags::empty());
+        }
         return Err(e);
     }
     dir.sync_all()
-        .context("commit uncertain; check status before retrying")
+        .context("commit uncertain; check status before retrying")?;
+    Ok(tmp)
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn exchange_refuses_a_replacement_after_the_final_check() -> Result<()> {
+        use std::os::unix::fs::PermissionsExt;
+        let root = tempfile::tempdir()?;
+        let dir = File::open(root.path())?;
+        for (target, name) in [
+            (RecordingFile::Witness, SNAPSHOT),
+            (RecordingFile::Inbox, "inbox-603.json"),
+            (RecordingFile::Goals, "goals-wake.json"),
+        ] {
+            let path = root.path().join(name);
+            let other = root.path().join("replacement");
+            fs::write(&path, b"original")?;
+            fs::set_permissions(&path, fs::Permissions::from_mode(0o600))?;
+            fs::write(&other, b"concurrent")?;
+            let expected = other.metadata()?.ino();
+            let result = replace_recording(&dir, target, b"recording", || {
+                fs::rename(&other, &path)?;
+                Ok(())
+            });
+            assert_eq!(
+                result.unwrap_err().to_string(),
+                "Recording evidence replaced during publication"
+            );
+            assert_eq!(path.metadata()?.ino(), expected);
+            assert_eq!(fs::read(path)?, b"concurrent");
+        }
+        Ok(())
+    }
 
     #[test]
     fn reader_keeps_complete_snapshot_across_atomic_replacement() {

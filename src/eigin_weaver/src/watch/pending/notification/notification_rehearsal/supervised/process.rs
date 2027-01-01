@@ -41,21 +41,21 @@ impl Guard {
             _ => anyhow::bail!("unknown role"),
         }
     }
+}
 
-    fn verify(&self) -> Result<()> {
+impl HeldLock for Guard {
+    fn verify(&self) -> Result<&std::path::Path> {
         match self {
-            Self::Native(lease) => {
-                lease.verify()?;
-            }
+            Self::Native(lease) => lease.verify(),
             Self::Fallback(lock, path) => {
                 let m = lock.metadata()?;
                 ensure!(
                     identity(path, false)? == (m.dev(), m.ino()),
                     "fallback lock changed"
                 );
+                path.parent().context("missing watcher root")
             }
         }
-        Ok(())
     }
 }
 
@@ -103,7 +103,7 @@ fn sender() -> Result<()> {
                 dir: &f.dir(),
                 source: &f,
             },
-            || challenge(&stream, &lease, b'R'),
+            (Some(&lease), || challenge(&stream, &lease, b'R')),
             |signal| {
                 challenge(&stream, &lease, b'S')?;
                 let bytes = serde_json::to_vec(signal)?;
@@ -178,6 +178,25 @@ impl Sender {
 
     pub fn verify_initial(&self, f: &Fixture) -> Result<()> {
         self.initial.verify(&File::open(&f.witness)?)
+    }
+
+    /// Only one new unconfirmed attempt may extend the original witness.
+    pub fn pending(&self, f: &Fixture, at: i64) -> Result<Signal> {
+        let mut current = serde_json::to_value(Witness::load(&f.dir())?)?;
+        let reservation = current["attempts"]
+            .as_array_mut()
+            .and_then(Vec::pop)
+            .context("missing reservation")?;
+        ensure!(
+            current == serde_json::to_value(&self.initial)?,
+            "recording history changed"
+        );
+        let signal: Signal = serde_json::from_value(reservation["signal"].clone())?;
+        ensure!(
+            reservation == json!({"signal":signal,"reserved":at,"submitted":null,"working":null}),
+            "reservation changed"
+        );
+        Ok(signal)
     }
 
     pub fn expect(&self, stage: u8) -> Result<()> {

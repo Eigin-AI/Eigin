@@ -80,7 +80,7 @@ impl Supervisor {
         self.active.as_ref().unwrap()
     }
 
-    fn verify(&self) -> Result<()> {
+    fn verify(&self, pending: Option<&Signal>) -> Result<Option<(bool, Value)>> {
         ensure!(!self.draining, "admission closed");
         let history = self.inputs.history.as_ref().unwrap();
         let work = Work::read(&self.f.repo, history.after)?;
@@ -93,8 +93,22 @@ impl Supervisor {
             ),
             "coverage lost"
         );
+        let mut current = Reading::read(&self.f.repo);
+        let reservation = match pending {
+            Some(signal) => {
+                ensure!(
+                    self.child().pending(&self.f, self.wall(self.offset))? == *signal,
+                    "reservation changed"
+                );
+                Reservation::expected(history, &work, signal)?
+            }
+            None => None,
+        };
+        if let Some(r) = &reservation {
+            r.verify(&mut current)?;
+        }
         ensure!(
-            self.inputs == Reading::read(&self.f.repo).inputs,
+            self.inputs == current.inputs,
             "scope, assignment or history changed"
         );
         ensure!(
@@ -107,19 +121,23 @@ impl Supervisor {
         );
         ensure!(held(&self.f)?, "no sender");
         self.child().fresh()?;
-        Ok(())
+        Ok(reservation.map(|r| r.submitted(self.wall(self.offset))))
     }
 
     fn admit(&mut self, stage: u8) -> Result<()> {
         self.child().expect(stage)?;
-        self.authorize(stage)
+        self.authorize(stage, None)
     }
 
-    fn authorize(&mut self, stage: u8) -> Result<()> {
-        self.verify()?;
+    fn authorize(&mut self, stage: u8, pending: Option<&Signal>) -> Result<()> {
+        ensure!(
+            (stage == b'S') == pending.is_some(),
+            "wrong reservation stage"
+        );
+        self.verify(pending)?;
         self.token += 1;
         self.child().prove(self.token)?;
-        self.verify()?;
+        self.verify(pending)?;
         if stage == b'R' {
             self.child().verify_initial(&self.f)?;
             ensure!(
@@ -151,22 +169,21 @@ impl Supervisor {
     }
 
     fn submit(&mut self) -> Result<Signal> {
-        self.authorize(b'S')?;
-        let signal = self.child().signal()?;
-        self.verify()?;
-        let attempts = self.attempts()?;
-        let (reservation, prior) = attempts.split_last().context("missing reservation")?;
-        ensure!(
-            prior == self.confirmed
-                && reservation["signal"] == json!(signal)
-                && reservation["submitted"].is_null(),
-            "reservation changed"
-        );
+        let signal = self.child().pending(&self.f, self.wall(self.offset))?;
+        self.authorize(b'S', Some(&signal))?;
+        ensure!(self.child().signal()? == signal, "signal changed");
+        let expected = self.verify(Some(&signal))?;
         let at = self.wall(self.offset);
-        ensure!(reservation["reserved"] == at, "wrong reservation time");
         self.f.record(&signal)?;
+        if let Some((inbox, value)) = expected {
+            self.inputs
+                .history
+                .as_mut()
+                .unwrap()
+                .expect_submission(inbox, value)?;
+        }
         self.confirmed
-            .push(json!({"signal":signal, "reserved":at, "submitted":at, "working":null}));
+            .push(json!({"signal":signal,"reserved":at,"submitted":at,"working":null}));
         Ok(signal)
     }
 
@@ -187,7 +204,7 @@ impl Supervisor {
 
     fn drain(&mut self) -> Result<()> {
         self.draining = true;
-        ensure!(self.verify().is_err(), "drain admitted work");
+        ensure!(self.verify(None).is_err(), "drain admitted work");
         self.child().allow()?;
         self.child().expect(b'D')?;
         self.stop()?;

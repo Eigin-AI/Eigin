@@ -45,7 +45,7 @@ pub struct Fixture {
     pub stale: Option<Time>,
     pub stale_editor: Option<Time>,
     pub delay_after_editor: Option<usize>,
-    delayed: Cell<bool>,
+    pub delayed: std::rc::Rc<Cell<bool>>,
     pub editor: String,
     pub probe: Cell<usize>,
     pub draft_at: Option<usize>,
@@ -98,6 +98,10 @@ impl Fixture {
         f
     }
 
+    pub fn retain(mut self) -> PathBuf {
+        self._temp.take().unwrap().keep().canonicalize().unwrap()
+    }
+
     pub fn open(base: PathBuf) -> Self {
         let root = base.join("repository");
         let repo = Repository::isolated(root.clone(), base.join("data"));
@@ -105,6 +109,9 @@ impl Fixture {
         let history = root.join(".pi/mr/live-OfAjf2");
         let witness = base.join("witness");
         let line = "─".repeat(24);
+        // Leave room for simulated cooldowns without publishing future timestamps.
+        let mut clock = Time::now();
+        clock.wall -= 600_000;
         Self {
             _temp: None,
             repo,
@@ -116,8 +123,8 @@ impl Fixture {
             stale: None,
             stale_editor: None,
             delay_after_editor: None,
-            delayed: Cell::new(false),
-            clock: Some(Time::now()),
+            delayed: Default::default(),
+            clock: Some(clock),
             editor: format!(
                 "{line}\n{}\n{line}\n~/Repositories/eigin (main)\n(sub)\nOps > Ops",
                 " ".repeat(24)
@@ -227,6 +234,7 @@ impl Source for Fixture {
 }
 
 fn enroll(repo: &Repository, dir: &Path) -> String {
+    save(&dir.join("follow.lock"), json!({}));
     let inbox = dir.join("inbox-603");
     let hb = dir.join("heartbeat-604");
     let ops = json!(["ops", "ops", repo.root]);

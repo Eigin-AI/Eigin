@@ -24,7 +24,7 @@ fn competing_senders() -> Result<()> {
     Ok(())
 }
 
-fn legacy_bytes(f: &Fixture) -> Result<Vec<Vec<u8>>> {
+fn legacy_bytes(f: &Fixture) -> Result<std::collections::BTreeMap<&'static str, Vec<u8>>> {
     [
         "pins",
         "follow-state.json",
@@ -41,14 +41,14 @@ fn legacy_bytes(f: &Fixture) -> Result<Vec<Vec<u8>>> {
         "follow.lock",
     ]
     .into_iter()
-    .map(|name| Ok(fs::read(f.history.join(name))?))
+    .map(|name| Ok((name, fs::read(f.history.join(name))?)))
     .collect()
 }
 
 #[test]
 fn drain_restart_and_return() -> Result<()> {
     let mut s = Supervisor::new()?;
-    let before = legacy_bytes(&s.f)?;
+    let mut before = legacy_bytes(&s.f)?;
     s.start(Role::Fallback, 0)?;
     s.admit(b'R')?;
     assert!(matches!(s.accept()?, Signal::Check(_)));
@@ -61,8 +61,14 @@ fn drain_restart_and_return() -> Result<()> {
     s.refresh(121000)?;
     s.start(Role::Native, 121000)?;
     s.admit(b'R')?;
+    let mut goals: Value = serde_json::from_slice(&before["goals-wake.json"])?;
+    goals["requests"]["w1"] = json!("uncertain");
     assert!(matches!(s.accept()?, Signal::Goals(_)));
+    assert_eq!(read(&s.f.history.join("goals-wake.json")), goals);
     s.drain()?;
+    goals["requests"]["w1"] = json!("submitted");
+    goals["sent"] = json!(s.wall(121000) as f64 / 1000.);
+    before.insert("goals-wake.json", serde_json::to_vec(&goals)?);
     assert_eq!(legacy_bytes(&s.f)?, before);
     s.refresh(242000)?;
     s.start(Role::Fallback, 242000)?;
@@ -375,7 +381,7 @@ fn replacement_at_reservation_barrier_is_preserved() -> Result<()> {
     save(&replacement, changed.clone());
     fs::rename(replacement, &path)?;
     assert_eq!(
-        s.authorize(b'R').unwrap_err().to_string(),
+        s.authorize(b'R', None).unwrap_err().to_string(),
         "recording witness changed"
     );
     s.stop()?;
@@ -394,4 +400,105 @@ fn known_uncertainty_outweighs_unavailable_bindings() {
     let summary = crate::watch::pending::summary(&f.repo, None, f.now().wall);
     assert!(summary.defer.contains("reconcile uncertain delivery"));
     assert_eq!(summary.delivery, Some(Report::Reconcile));
+}
+
+fn queued_goals() -> Result<Supervisor> {
+    let f = Fixture::new();
+    f.question();
+    f.goals();
+    let mut s = Supervisor::with_fixture(f)?;
+    s.start(Role::Native, 0)?;
+    s.admit(b'R')?;
+    Ok(s)
+}
+
+#[test]
+fn goals_reservation_rejects_unrelated_drift() -> Result<()> {
+    for change in [
+        "extra request",
+        "cooldown",
+        "premature submission",
+        "witness",
+        "other lane",
+    ] {
+        let mut s = queued_goals()?;
+        s.child().expect(b'S')?;
+        let path = match change {
+            "witness" => s.f.witness.join("state.json"),
+            "other lane" => s.f.history.join("draft-state.json"),
+            _ => s.f.history.join("goals-wake.json"),
+        };
+        let mut value = read(&path);
+        match change {
+            "witness" => value["enrollment"] = json!("changed"),
+            "extra request" => value["requests"]["w2"] = json!("submitted"),
+            "premature submission" => value["requests"]["w1"] = json!("submitted"),
+            _ => value["sent"] = json!(1),
+        }
+        save(&path, value.clone());
+        assert!(s.submit().is_err(), "{change}");
+        s.stop()?;
+        assert_eq!(read(&path), value);
+        assert_eq!(s.f.count(), 0);
+        assert!(s.reconcile().is_err());
+        assert!(s.start(Role::Fallback, 121000).is_err());
+    }
+    Ok(())
+}
+
+#[test]
+fn goals_drain_rejects_lost_submission_or_changed_cooldown() -> Result<()> {
+    for lost in [false, true] {
+        let mut s = queued_goals()?;
+        assert!(matches!(s.accept()?, Signal::Goals(_)));
+        s.draining = true;
+        s.child().allow()?;
+        s.child().expect(b'D')?;
+        s.stop()?;
+        let path = s.f.history.join("goals-wake.json");
+        let mut value = read(&path);
+        assert_eq!(value["requests"]["w1"], "submitted");
+        if lost {
+            value["requests"] = json!({});
+        } else {
+            value["sent"] = json!(1);
+        }
+        save(&path, value);
+        assert!(s.reconcile().is_err());
+        assert!(s.start(Role::Fallback, 121000).is_err());
+        assert_eq!(s.f.count(), 1);
+    }
+    Ok(())
+}
+
+#[test]
+fn post_challenge_replacement_blocks_both_reservations() -> Result<()> {
+    for name in ["state.json", "state.lock"] {
+        let f = Fixture::new();
+        f.goals();
+        let path = f.witness.join(name);
+        let before = legacy_bytes(&f)?;
+        let outcome = Transaction::default().checked_cycle(
+            Rehearsal {
+                repo: &f.repo,
+                dir: &f.dir(),
+                source: &f,
+            },
+            (None, || {
+                let other = path.with_extension("replacement");
+                fs::copy(&path, &other)?;
+                fs::rename(other, &path)?;
+                Ok(())
+            }),
+            |signal| f.record(signal),
+        );
+        assert_eq!(
+            outcome.unwrap_err().to_string(),
+            "recording evidence replaced"
+        );
+        assert_eq!(legacy_bytes(&f)?, before);
+        assert_eq!(read(&f.witness.join("state.json"))["attempts"], json!([]));
+        assert_eq!(f.count(), 0);
+    }
+    Ok(())
 }

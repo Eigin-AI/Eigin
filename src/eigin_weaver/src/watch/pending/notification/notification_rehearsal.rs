@@ -1,4 +1,5 @@
 mod fixture;
+mod messages;
 mod restart;
 mod supervised;
 use super::*;
@@ -6,6 +7,10 @@ use Outcome::*;
 use fixture::*;
 use serde_json::json;
 use std::{cell::Cell, fs, path::PathBuf, thread, time::Duration};
+
+thread_local! {
+    pub(super) static AFTER_CHECK: Cell<Option<Box<dyn FnOnce()>>> = const { Cell::new(None) };
+}
 
 #[test]
 #[ignore = "real continuous minute"]
@@ -116,7 +121,8 @@ fn wake_conflict_preserves_individual_recovery_gates() -> Result<()> {
     let (path, mut record) = prior_wake(&f);
     record["lastWake"]["roster"] = json!("a".repeat(64));
     save(&path, record.clone());
-    let gates = || super::super::inventory(&f.repo, None).gates;
+    let read = || Reading::read(&f.repo);
+    let gates = || super::super::stable_inventory(None, read(), read).gates;
     assert_eq!(gates(), ["delivery history unverified"]);
     record["phase"] = json!("uncertain");
     record["sent"] = json!(62);
