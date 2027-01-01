@@ -1,5 +1,31 @@
 # Weaver
 
+## Start a foreground session
+
+From a checkout, run `weaver start`. The dashboard says **Owner**.
+In another terminal in the same or a linked worktree, run
+`weaver start --headless`. It announces the existing owner, then prints
+live attach, detach and stop events. Ctrl-C detaches this log view.
+Press `q` outside an editor or Ctrl-C in the owner to stop the session.
+
+Reverse the order to own the session in a terminal log:
+
+1. Run `weaver start --headless` and leave it running.
+2. Run `weaver start` in another terminal. **Attached** means quitting
+   this dashboard leaves the owner running.
+3. Press Ctrl-C in the owner. Views without unsent text exit.
+
+If the owner stops or crashes while an attached dashboard has unsent
+drafts, it stays open locally. Copy the text before leaving. Use ←/→ to
+switch drafts and ↑/↓ to scroll. Ctrl-C discards the drafts and exits.
+The stopped view is read-only. It never saves, sends or reconnects.
+
+The owner stays in the foreground. If it dies, run either command again
+to start fresh. There's no event replay or automatic takeover. Each dashboard
+browses its own checkout. Separate clones have separate owners. No agent
+is required. `weaver live` remains an independent viewer with its existing options.
+
+
 ## Rehearse a check-in
 
 Run the whole block from the Eigin repository root with Bash, Git and Cargo (Rust 2024 edition). It builds Weaver, then runs every CLI call in a throwaway Git repository with a private home and XDG directories. The temporary directory is removed on exit.

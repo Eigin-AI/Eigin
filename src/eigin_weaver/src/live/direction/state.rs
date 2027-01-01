@@ -33,6 +33,11 @@ pub(in crate::live) struct Direction {
 }
 
 impl Direction {
+    /// Include discussion text kept after leaving the editor.
+    pub fn unsent(&self) -> &str {
+        &self.draft
+    }
+
     /// Keep linked duties fresh without changing the open proposal.
     pub fn observe(&mut self, snapshot: Option<&eigin_weaver::Snapshot>) {
         if let Some(browser) = &mut self.progress {

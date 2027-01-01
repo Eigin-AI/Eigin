@@ -40,6 +40,20 @@ struct Session {
 }
 
 impl Outbox {
+    /// Include saved-aside section feedback as well as the open editor.
+    pub fn unsent(&self) -> impl Iterator<Item = (String, &str)> {
+        self.drafts
+            .iter()
+            .filter(|(_, draft)| !draft.text.is_empty())
+            .map(|((track, section), draft)| {
+                let label = match section {
+                    Some(section) => format!("Feedback · {track} · {section}"),
+                    None => format!("Outbox · {track}"),
+                };
+                (label, draft.text.as_str())
+            })
+    }
+
     pub fn open(&mut self, repo: &Repository, track: &str) {
         let book = Book::load(repo, track).ok();
         let selected = book

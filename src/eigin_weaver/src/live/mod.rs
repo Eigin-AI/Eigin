@@ -6,6 +6,7 @@ mod model;
 mod observe;
 mod outbox;
 mod plan;
+mod recovery;
 mod replies;
 mod terminal;
 mod view;
@@ -15,3 +16,4 @@ mod workers;
 mod tests;
 
 pub(crate) use command::Live;
+pub(crate) use terminal::dashboard;
