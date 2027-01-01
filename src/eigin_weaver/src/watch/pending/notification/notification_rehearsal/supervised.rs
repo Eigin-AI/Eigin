@@ -1,7 +1,8 @@
 //! Supervise disposable recording processes. No runtime entry point or durable grants.
 mod process;
+use super::super::delivery::Submission;
 use super::*;
-use crate::watch::pending::Report;
+use crate::watch::{observe::history::History, pending::Report};
 use process::{Sender, held, identity};
 
 struct Supervisor {
@@ -12,6 +13,7 @@ struct Supervisor {
     active: Option<Sender>,
     confirmed: Vec<Value>,
     offset: u64,
+    admitted: Vec<i64>,
     draining: bool,
     token: u8,
 }
@@ -38,6 +40,7 @@ impl Supervisor {
             active: None,
             confirmed: Vec::new(),
             offset: 0,
+            admitted: Vec::new(),
             draining: false,
             token: 0,
             f,
@@ -80,7 +83,39 @@ impl Supervisor {
         self.active.as_ref().unwrap()
     }
 
-    fn verify(&self, pending: Option<&Signal>) -> Result<Option<(bool, Value)>> {
+    fn pending(&self) -> Result<Signal> {
+        let history = self.inputs.history.as_ref().unwrap();
+        self.child()
+            .pending(&self.f, self.wall(self.offset), history)
+    }
+
+    // Reconstruct the expected episode from this child's admitted fixture probes.
+    fn candidate(&self, signal: &Signal) -> Result<Candidate> {
+        if *signal != Signal::Idle {
+            return Ok(Candidate::Priority(signal.clone()));
+        }
+        let from = *self.admitted.first().context("missing idle start")?;
+        let through = self.wall(self.offset);
+        ensure!(
+            self.admitted.last() == Some(&through)
+                && self
+                    .admitted
+                    .windows(2)
+                    .all(|pair| pair[1] - pair[0] == 5000),
+            "interrupted idle samples"
+        );
+        Ok(Candidate::Idle(Proof {
+            focused: self.f.rows[0]["focused"]
+                .as_bool()
+                .context("missing focus")?,
+            from,
+            through,
+            elapsed_ms: (through - from).try_into()?,
+            samples: self.admitted.len() as u64,
+        }))
+    }
+
+    fn verify(&self, pending: Option<&Signal>) -> Result<Option<Submission>> {
         ensure!(!self.draining, "admission closed");
         let history = self.inputs.history.as_ref().unwrap();
         let work = Work::read(&self.f.repo, history.after)?;
@@ -96,11 +131,13 @@ impl Supervisor {
         let mut current = Reading::read(&self.f.repo);
         let reservation = match pending {
             Some(signal) => {
-                ensure!(
-                    self.child().pending(&self.f, self.wall(self.offset))? == *signal,
-                    "reservation changed"
-                );
-                Reservation::expected(history, &work, signal)?
+                ensure!(self.pending()? == *signal, "reservation changed");
+                Reservation::expected(
+                    history,
+                    &work,
+                    &self.candidate(signal)?,
+                    self.wall(self.offset),
+                )?
             }
             None => None,
         };
@@ -121,7 +158,7 @@ impl Supervisor {
         );
         ensure!(held(&self.f)?, "no sender");
         self.child().fresh()?;
-        Ok(reservation.map(|r| r.submitted(self.wall(self.offset))))
+        Ok(reservation.map(|r| r.submitted(self.wall(self.offset)).snapshot()))
     }
 
     fn admit(&mut self, stage: u8) -> Result<()> {
@@ -145,7 +182,11 @@ impl Supervisor {
                 "recording history changed"
             );
         }
-        self.child().allow()
+        self.child().allow()?;
+        if stage == b'E' {
+            self.admitted.push(self.wall(self.offset));
+        }
+        Ok(())
     }
 
     fn start(&mut self, role: Role, offset: u64) -> Result<()> {
@@ -158,6 +199,7 @@ impl Supervisor {
             "recording history changed"
         );
         ensure!(offset >= self.offset, "clock rollback");
+        self.admitted.clear();
         self.offset = offset;
         self.active = Some(Sender::spawn(&self.f, role, self.wall(offset))?);
         self.admit(b'E')
@@ -169,18 +211,17 @@ impl Supervisor {
     }
 
     fn submit(&mut self) -> Result<Signal> {
-        let signal = self.child().pending(&self.f, self.wall(self.offset))?;
+        let signal = self.pending()?;
         self.authorize(b'S', Some(&signal))?;
         ensure!(self.child().signal()? == signal, "signal changed");
         let expected = self.verify(Some(&signal))?;
         let at = self.wall(self.offset);
         self.f.record(&signal)?;
-        if let Some((inbox, value)) = expected {
-            self.inputs
-                .history
-                .as_mut()
-                .unwrap()
-                .expect_submission(inbox, value)?;
+        let history = self.inputs.history.as_mut().unwrap();
+        match expected {
+            Some(Submission::Message(inbox, value)) => history.expect_submission(inbox, value)?,
+            Some(Submission::Heartbeat(value)) => history.expect_heartbeat(value),
+            None => (),
         }
         self.confirmed
             .push(json!({"signal":signal,"reserved":at,"submitted":at,"working":null}));
@@ -216,11 +257,12 @@ impl Supervisor {
         let history = self.inputs.history.as_ref().unwrap();
         let mut roster = Roster::load(&self.f.repo)?;
         roster.bind(&self.f.repo.load()?.unwrap())?;
-        Witness::read(
+        let book = Witness::read(
             &File::open(&self.f.witness)?,
-            history.enrollment(),
+            history,
             roster.result_binding()?,
         )?;
+        book.check_idle(history)?;
         ensure!(
             self.inputs == Reading::read(&self.f.repo).inputs,
             "history changed"

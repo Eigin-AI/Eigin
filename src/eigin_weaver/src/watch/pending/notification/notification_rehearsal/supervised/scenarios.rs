@@ -287,6 +287,38 @@ fn idle_steps(s: &mut Supervisor, steps: usize) -> Result<()> {
 }
 
 #[test]
+fn idle_admission_rejects_substituted_episode_or_worker_binding() -> Result<()> {
+    for private in [false, true] {
+        let f = Fixture::new();
+        f.question();
+        let mut s = Supervisor::with_fixture(f)?;
+        let initial = read(&s.f.witness.join("state.json"));
+        s.start(Role::Native, 0)?;
+        idle_steps(&mut s, 12)?;
+        s.admit(b'R')?;
+        s.child().expect(b'S')?;
+        let path = if private {
+            s.f.witness.join("state.json")
+        } else {
+            s.f.history.join("heartbeat-604/delivery.json")
+        };
+        let mut value = read(&path);
+        if private {
+            value["workers"] = initial["workers"].clone();
+        } else {
+            value["lastWake"]["samples"] = json!(14);
+        }
+        save(&path, value.clone());
+        assert!(s.submit().is_err());
+        s.stop()?;
+        assert_eq!(read(&path), value);
+        assert_eq!(s.f.count(), 0);
+        assert!(s.reconcile().is_err());
+    }
+    Ok(())
+}
+
+#[test]
 fn idle_credit_and_uptake_across_handoff() -> Result<()> {
     let f = Fixture::new();
     f.question();
@@ -313,7 +345,13 @@ fn idle_credit_and_uptake_across_handoff() -> Result<()> {
     s.start(Role::Native, 122000)?;
     s.child().expect(b'W')?;
     s.stop()?;
-    s.confirmed[0]["working"] = json!(s.wall(122000));
+    let observed = s.wall(122000);
+    s.confirmed[0]["working"] = json!(observed);
+    let history = s.inputs.history.as_mut().unwrap();
+    let mut expected = history.heartbeat().clone();
+    expected["phase"] = json!("armed");
+    expected["lastWake"]["workingAt"] = heartbeat::seconds(observed);
+    history.expect_heartbeat(expected);
     s.reconcile()?;
     s.f.rows[0]["agent_status"] = json!("idle");
     s.refresh(179999)?;

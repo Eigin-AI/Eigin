@@ -23,6 +23,11 @@ impl Time {
         }
     }
 
+    /// Refuse samples captured before this probe, including within one wall millisecond.
+    pub fn at_or_after(self, start: Self) -> bool {
+        self.instant >= start.instant && self.wall >= start.wall
+    }
+
     pub fn gap_ms(self, previous: Self) -> i64 {
         self.instant
             .saturating_duration_since(previous.instant)

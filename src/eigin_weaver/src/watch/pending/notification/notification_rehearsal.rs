@@ -1,4 +1,5 @@
 mod fixture;
+mod idle;
 mod messages;
 mod restart;
 mod supervised;
@@ -29,6 +30,12 @@ fn elapsed_minute() -> Result<()> {
                 start.elapsed()
             );
             assert_eq!(f.restart().unwrap_err().to_string(), "awaiting uptake");
+            let record = read(&f.history.join("heartbeat-604/delivery.json"));
+            let wake = &record["lastWake"];
+            assert_eq!(record["phase"], "submitted");
+            assert!(wake["idleSeconds"].as_f64().unwrap() >= 60.);
+            assert_eq!(record["sent"], wake["submittedAt"]);
+            println!("elapsed original: {}", f.retain().display());
             return Ok(());
         }
         assert!(start.elapsed() < Duration::from_secs(85));
@@ -89,6 +96,11 @@ fn goals_before_inbox_and_no_implicit_receipt() -> Result<()> {
 fn prior_wake(f: &Fixture) -> (PathBuf, Value) {
     let path = f.history.join("heartbeat-604/delivery.json");
     let mut record = read(&path);
+    let file = f.witness.join("state.json");
+    let mut witness = read(&file);
+    witness["attempts"] =
+        json!([{"signal":"Idle","reserved":62000,"submitted":63000,"working":64000}]);
+    save(&file, witness);
     record["sent"] = json!(63);
     record["lastWake"] = json!({
         "generation":1, "roster":record["roster"], "samples":2,
@@ -510,10 +522,12 @@ fn cached_participants_do_not_complete_the_minute() -> Result<()> {
     let mut tx = Transaction::default();
     near_minute(&mut f, &mut tx)?;
     f.stale = f.clock;
+    f.stale_editor = f.clock;
     f.advance(1);
     assert_eq!(f.cycle(&mut tx)?, ObservingIdle);
     assert_eq!(f.count(), 0);
     f.stale = None;
+    f.stale_editor = None;
     assert_eq!(f.cycle(&mut tx)?, Recorded(Signal::Idle));
     assert_eq!(f.count(), 1);
     Ok(())
@@ -527,6 +541,7 @@ fn timely_polls_cannot_hide_a_participant_gap() -> Result<()> {
     for i in 0..=12 {
         // Polls at 55 and 60 seconds see observations from 53 and 60 seconds.
         f.stale = (i == 11).then(|| start.later(53000));
+        f.stale_editor = f.stale;
         assert_eq!(f.cycle(&mut tx)?, ObservingIdle);
         f.advance(5000);
     }

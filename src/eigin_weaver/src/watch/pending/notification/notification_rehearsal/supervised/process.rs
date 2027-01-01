@@ -181,17 +181,18 @@ impl Sender {
     }
 
     /// Only one new unconfirmed attempt may extend the original witness.
-    pub fn pending(&self, f: &Fixture, at: i64) -> Result<Signal> {
+    pub fn pending(&self, f: &Fixture, at: i64, history: &History) -> Result<Signal> {
         let mut current = serde_json::to_value(Witness::load(&f.dir())?)?;
         let reservation = current["attempts"]
             .as_array_mut()
             .and_then(Vec::pop)
             .context("missing reservation")?;
-        ensure!(
-            current == serde_json::to_value(&self.initial)?,
-            "recording history changed"
-        );
         let signal: Signal = serde_json::from_value(reservation["signal"].clone())?;
+        let mut expected = serde_json::to_value(&self.initial)?;
+        if signal == Signal::Idle {
+            expected["workers"] = json!(self.initial.expected_idle_workers(history)?);
+        }
+        ensure!(current == expected, "recording history changed");
         ensure!(
             reservation == json!({"signal":signal,"reserved":at,"submitted":null,"working":null}),
             "reservation changed"

@@ -1,5 +1,5 @@
 //! Keep the fallback fence and the private recording witness under both locks.
-use super::{Evidence, Reading, Rehearsal, Signal, Source, Wake, Work};
+use super::{Candidate, Evidence, Reading, Rehearsal, Signal, Source, Wake, Work, heartbeat};
 use crate::private::RecordingFile;
 use crate::watch::{
     observe::history::History,
@@ -12,6 +12,7 @@ use std::{fs::File, os::unix::fs::MetadataExt, path::Path};
 
 const INBOX: &str = "inbox-603/inbox-603.json";
 const GOALS: &str = "goals-wake.json";
+const HEARTBEAT: &str = "heartbeat-604/delivery.json";
 const FILES: &[&str] = &[
     INBOX,
     GOALS,
@@ -24,7 +25,7 @@ const FILES: &[&str] = &[
     "heartbeat-604/approved.json",
     "heartbeat-604/enrolled.json",
     "heartbeat-604/assignment.json",
-    "heartbeat-604/delivery.json",
+    HEARTBEAT,
 ];
 
 // Keep descriptors open so unlink/recreate cannot recycle the observed inode.
@@ -192,17 +193,24 @@ impl<'a> Locks<'a> {
     }
 
     fn publish(&mut self, inbox: bool, value: &Value) -> Result<()> {
+        let (name, target) = if inbox {
+            (INBOX, RecordingFile::Inbox)
+        } else {
+            (GOALS, RecordingFile::Goals)
+        };
+        self.replace(name, target, value)
+    }
+
+    pub fn heartbeat(&mut self, value: &Value) -> Result<()> {
+        self.replace(HEARTBEAT, RecordingFile::Heartbeat, value)
+    }
+
+    fn replace(&mut self, name: &str, target: RecordingFile, value: &Value) -> Result<()> {
         let root = self.lease.verify()?;
-        let name = if inbox { INBOX } else { GOALS };
         let path = root.join(name);
         let dir = checked(path.parent().context("missing ledger directory")?, true)?;
         let bytes = serde_json::to_vec(value)?;
         ensure!(bytes.len() <= 131072, "message history full");
-        let target = if inbox {
-            RecordingFile::Inbox
-        } else {
-            RecordingFile::Goals
-        };
         let published = private::replace_recording(&dir, target, &bytes, || self.verify())?;
         let (_, pin) = self
             .files
@@ -214,10 +222,15 @@ impl<'a> Locks<'a> {
     }
 }
 
+#[cfg(test)]
+pub(super) enum Submission {
+    Message(bool, Value),
+    Heartbeat(Value),
+}
+
 pub(super) struct Reservation<'a> {
     baseline: &'a History,
-    inbox: bool,
-    key: &'a str,
+    message: Option<(bool, &'a str)>,
     reserved: Value,
 }
 
@@ -225,16 +238,17 @@ impl<'a> Reservation<'a> {
     pub fn reserve(
         locks: &mut Locks,
         evidence: &'a Evidence,
-        signal: &Signal,
+        candidate: &Candidate,
+        before: i64,
     ) -> Result<Option<Self>> {
         let baseline = evidence
             .inputs
             .history
             .as_ref()
             .map_err(|e| anyhow::anyhow!(e.reason()))?;
-        let reservation = Self::expected(baseline, &evidence.work, signal)?;
+        let reservation = Self::expected(baseline, &evidence.work, candidate, before)?;
         if let Some(r) = &reservation {
-            locks.publish(r.inbox, &r.reserved)?;
+            r.publish(locks)?;
         }
         Ok(reservation)
     }
@@ -242,8 +256,18 @@ impl<'a> Reservation<'a> {
     pub fn expected(
         baseline: &'a History,
         work: &'a Work,
-        signal: &Signal,
+        candidate: &Candidate,
+        before: i64,
     ) -> Result<Option<Self>> {
+        if let Candidate::Idle(proof) = candidate {
+            let reserved = heartbeat::reserve(baseline, proof, before)?;
+            return Ok(Some(Self {
+                baseline,
+                message: None,
+                reserved,
+            }));
+        }
+        let signal = candidate.signal();
         let inbox = matches!(signal, Signal::Inbox(_));
         if !inbox && !matches!(signal, Signal::Goals(_)) {
             return Ok(None);
@@ -272,8 +296,7 @@ impl<'a> Reservation<'a> {
         reserved[entries][key] = json!("uncertain");
         Ok(Some(Self {
             baseline,
-            inbox,
-            key,
+            message: Some((inbox, key)),
             reserved,
         }))
     }
@@ -284,19 +307,41 @@ impl<'a> Reservation<'a> {
             .history
             .as_mut()
             .map_err(|e| anyhow::anyhow!(e.reason()))?;
-        history.check_reservation(self.baseline, self.inbox, &self.reserved)
+        match self.message {
+            Some((inbox, _)) => history.check_reservation(self.baseline, inbox, &self.reserved),
+            None => history.check_heartbeat(self.baseline, &self.reserved),
+        }
     }
 
-    pub fn submitted(mut self, recorded: i64) -> (bool, Value) {
-        let entries = if self.inbox { "seen" } else { "requests" };
-        self.reserved[entries][self.key] = json!("submitted");
-        self.reserved["sent"] = json!(recorded as f64 / 1000.);
-        (self.inbox, self.reserved)
+    fn publish(&self, locks: &mut Locks) -> Result<()> {
+        match self.message {
+            Some((inbox, _)) => locks.publish(inbox, &self.reserved),
+            None => locks.heartbeat(&self.reserved),
+        }
+    }
+
+    pub fn submitted(mut self, recorded: i64) -> Self {
+        self.reserved["sent"] = heartbeat::seconds(recorded);
+        if let Some((inbox, key)) = self.message {
+            let entries = if inbox { "seen" } else { "requests" };
+            self.reserved[entries][key] = json!("submitted");
+        } else {
+            self.reserved["phase"] = json!("submitted");
+            self.reserved["lastWake"]["submittedAt"] = heartbeat::seconds(recorded);
+        }
+        self
+    }
+
+    #[cfg(test)]
+    pub fn snapshot(self) -> Submission {
+        match self.message {
+            Some((inbox, _)) => Submission::Message(inbox, self.reserved),
+            None => Submission::Heartbeat(self.reserved),
+        }
     }
 
     pub fn submit(self, locks: &mut Locks, recorded: i64) -> Result<()> {
-        let (inbox, value) = self.submitted(recorded);
-        locks.publish(inbox, &value)
+        self.submitted(recorded).publish(locks)
     }
 }
 
@@ -309,6 +354,7 @@ mod tests {
     fn exchanged_publication_cannot_become_the_new_pin() -> Result<()> {
         for (target, name) in [
             (RecordingFile::Witness, "state.json"),
+            (RecordingFile::Heartbeat, "delivery.json"),
             (RecordingFile::Goals, GOALS),
             (RecordingFile::Inbox, "inbox-603.json"),
         ] {

@@ -1,5 +1,8 @@
 //! Isolated recording evidence. A missing witness never means a new allowance.
-use super::{Locks, Signal};
+use super::{
+    Evidence, Locks, Signal,
+    heartbeat::{self, seconds},
+};
 use crate::{
     private,
     watch::{observe::history::History, storage::digest},
@@ -25,6 +28,14 @@ struct Attempt {
     working: Option<i64>,
 }
 
+// While unresolved, the worker digest also pins the original assignment.
+fn idle_binding(workers: [u8; 32], history: &History) -> Result<[u8; 32]> {
+    use sha2::{Digest, Sha256};
+    let record = history.heartbeat();
+    let bytes = serde_json::to_vec(&(workers, &record["generation"], &record["roster"]))?;
+    Ok(Sha256::digest(bytes).into())
+}
+
 impl Witness {
     pub(super) fn load(dir: &File) -> Result<Self> {
         let file = private::open_snapshot(dir)?.context("missing recording witness")?;
@@ -34,20 +45,36 @@ impl Witness {
         Ok(serde_json::from_slice(&bytes)?)
     }
 
+    #[cfg(test)]
+    pub fn expected_idle_workers(&self, history: &History) -> Result<[u8; 32]> {
+        idle_binding(self.workers, history)
+    }
+
     pub fn verify(&self, dir: &File) -> Result<()> {
         ensure!(*self == Self::load(dir)?, "recording witness changed");
         Ok(())
     }
 
-    pub fn read(dir: &File, enrollment: &str, workers: [u8; 32]) -> Result<Self> {
+    pub fn read(dir: &File, history: &History, workers: [u8; 32]) -> Result<Self> {
         let book = Self::load(dir)?;
         ensure!(
-            book.enrollment == enrollment && book.attempts.len() <= 128,
+            book.enrollment == history.enrollment() && book.attempts.len() <= 128,
             "wrong witness"
         );
-        ensure!(book.workers == workers, "worker assignment changed");
+        let expected = if history.heartbeat()["phase"] == "submitted" {
+            idle_binding(workers, history)?
+        } else {
+            workers
+        };
+        ensure!(book.workers == expected, "worker assignment changed");
         let mut last = 0;
+        let mut unresolved = false;
         for a in &book.attempts {
+            ensure!(
+                !unresolved && (a.signal == Signal::Idle || a.working.is_none()),
+                "overlapping attempt"
+            );
+            unresolved = a.signal == Signal::Idle && a.working.is_none();
             ensure!(a.reserved >= last, "invalid reservation");
             let sent = a.submitted.context("reconcile uncertain delivery")?;
             ensure!(
@@ -57,6 +84,31 @@ impl Witness {
             last = a.working.unwrap_or(sent);
         }
         Ok(book)
+    }
+
+    pub fn check_idle(&self, history: &History) -> Result<()> {
+        let record = history.heartbeat();
+        let Some(a) = self
+            .attempts
+            .iter()
+            .rev()
+            .find(|a| a.signal == Signal::Idle)
+        else {
+            ensure!(
+                record.get("lastWake").is_none() && record["sent"].as_f64() == Some(0.),
+                "missing idle witness"
+            );
+            return Ok(());
+        };
+        heartbeat::validate(history)?;
+        let wake = &record["lastWake"];
+        ensure!(
+            wake["reservedAt"].as_f64() == Some(a.reserved as f64 / 1000.)
+                && wake["submittedAt"].as_f64() == a.submitted.map(|t| t as f64 / 1000.)
+                && wake["workingAt"].as_f64() == a.working.map(|t| t as f64 / 1000.),
+            "idle witness mismatch"
+        );
+        Ok(())
     }
 
     /// A confirmed private attempt cannot repair a lost fallback entry.
@@ -100,7 +152,7 @@ impl Witness {
         self.attempts.iter().any(|a| &a.signal == signal)
     }
 
-    pub fn uptake(&mut self, locks: &mut Locks, observed: i64) -> Result<()> {
+    pub fn uptake(&mut self, locks: &mut Locks, evidence: &Evidence, observed: i64) -> Result<()> {
         let Some(a) = self.attempts.last_mut() else {
             return Ok(());
         };
@@ -111,8 +163,16 @@ impl Witness {
             a.submitted.is_some_and(|t| observed > t),
             "unverified uptake"
         );
+        let history = evidence.inputs.history.as_ref().expect("verified history");
+        let mut record = history.heartbeat().clone();
+        ensure!(record["phase"] == "submitted", "missing submission");
+        record["phase"] = "armed".into();
+        record["lastWake"]["workingAt"] = seconds(observed);
+        // A crash between writes must leave the fallback sender fenced.
         a.working = Some(observed);
-        self.save(locks)
+        self.workers = evidence.workers;
+        self.save(locks)?;
+        locks.heartbeat(&record)
     }
 
     pub fn gate(&self, now: i64) -> Result<()> {
@@ -129,15 +189,22 @@ impl Witness {
         Ok(())
     }
 
-    pub fn reserve(&mut self, locks: &mut Locks, signal: Signal, now: i64) -> Result<()> {
+    pub fn prepare(&mut self, evidence: &Evidence, signal: &Signal, now: i64) -> Result<Vec<u8>> {
         ensure!(self.attempts.len() < 128, "recording full");
+        if *signal == Signal::Idle {
+            let history = evidence.inputs.history.as_ref().expect("verified history");
+            self.workers = idle_binding(evidence.workers, history)?;
+        }
         self.attempts.push(Attempt {
-            signal,
+            signal: signal.clone(),
             reserved: now,
             submitted: None,
             working: None,
         });
-        self.save(locks)
+        let bytes = serde_json::to_vec(self)?;
+        // Both null timestamps may grow to signed millisecond values.
+        ensure!(bytes.len() + 32 <= 65536, "recording full");
+        Ok(bytes)
     }
 
     pub fn confirm(&mut self, locks: &mut Locks, now: i64) -> Result<()> {

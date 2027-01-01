@@ -178,6 +178,7 @@ pub(crate) fn replace_named(
 /// Existing recording snapshots that must stay pinned across publication.
 pub(crate) enum RecordingFile {
     Witness,
+    Heartbeat,
     Inbox,
     Goals,
 }
@@ -191,6 +192,7 @@ pub(crate) fn replace_recording(
 ) -> Result<File> {
     let target = match target {
         RecordingFile::Witness => SNAPSHOT,
+        RecordingFile::Heartbeat => "delivery.json",
         RecordingFile::Inbox => "inbox-603.json",
         RecordingFile::Goals => "goals-wake.json",
     };
@@ -298,6 +300,7 @@ mod tests {
         let dir = File::open(root.path())?;
         for (target, name) in [
             (RecordingFile::Witness, SNAPSHOT),
+            (RecordingFile::Heartbeat, "delivery.json"),
             (RecordingFile::Inbox, "inbox-603.json"),
             (RecordingFile::Goals, "goals-wake.json"),
         ] {

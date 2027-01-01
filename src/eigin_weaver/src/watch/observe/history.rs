@@ -269,6 +269,41 @@ impl History {
         self.bindings == roster.digest()
     }
 
+    pub(in crate::watch) fn check_uptake(&self) -> Result<()> {
+        ensure!(!self.lanes.draft_pending, "draft pending");
+        Ok(())
+    }
+
+    pub(in crate::watch) fn heartbeat(&self) -> &Value {
+        &self.lanes.delivery
+    }
+
+    pub(in crate::watch) fn competing(&self) -> [(&'static str, &Value); 4] {
+        let [inbox, goals, draft] = &self.lanes.lanes;
+        [
+            ("followAt", &self.follow["sent"]),
+            ("draftAt", &draft["sent"]),
+            ("goalsAt", &goals["sent"]),
+            ("inboxAt", &inbox["sent"]),
+        ]
+    }
+
+    /// Normalize only our own uncertain write before comparing the entire inventory.
+    pub(in crate::watch) fn check_heartbeat(
+        &mut self,
+        baseline: &Self,
+        reserved: &Value,
+    ) -> Result<()> {
+        ensure!(
+            !baseline.lanes.uncertain && self.lanes.uncertain && self.heartbeat() == reserved,
+            "heartbeat reservation changed"
+        );
+        self.lanes.delivery = baseline.heartbeat().clone();
+        self.lanes.uncertain = false;
+        ensure!(self == baseline, "history changed during reservation");
+        Ok(())
+    }
+
     /// The validated fallback snapshot for one message lane.
     pub(in crate::watch) fn messages(&self, inbox: bool) -> &Value {
         &self.lanes.lanes[usize::from(!inbox)]
@@ -289,6 +324,11 @@ impl History {
         self.lanes.uncertain = false;
         ensure!(self == baseline, "history changed during reservation");
         Ok(())
+    }
+
+    #[cfg(test)]
+    pub(in crate::watch) fn expect_heartbeat(&mut self, value: Value) {
+        self.lanes.delivery = value;
     }
 
     /// Advance the supervisor's expected snapshot independently of the sender's writes.
