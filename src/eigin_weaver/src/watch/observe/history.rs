@@ -269,6 +269,36 @@ impl History {
         self.bindings == roster.digest()
     }
 
+    /// The validated fallback snapshot for one message lane.
+    pub(in crate::watch) fn messages(&self, inbox: bool) -> &Value {
+        &self.lanes.lanes[usize::from(!inbox)]
+    }
+
+    /// Only the exact transition from a clean baseline can pass late confirmation.
+    pub(in crate::watch) fn check_reservation(
+        &mut self,
+        baseline: &Self,
+        inbox: bool,
+        reserved: &Value,
+    ) -> Result<()> {
+        ensure!(
+            !baseline.lanes.uncertain && self.lanes.uncertain && self.messages(inbox) == reserved,
+            "reservation changed"
+        );
+        self.lanes.lanes[usize::from(!inbox)] = baseline.messages(inbox).clone();
+        self.lanes.uncertain = false;
+        ensure!(self == baseline, "history changed during reservation");
+        Ok(())
+    }
+
+    /// Advance the supervisor's expected snapshot independently of the sender's writes.
+    #[cfg(test)]
+    pub(in crate::watch) fn expect_submission(&mut self, inbox: bool, value: Value) -> Result<()> {
+        self.lanes.latest = self.lanes.latest.max(ledger::timestamp(&value["sent"])?);
+        self.lanes.lanes[usize::from(!inbox)] = value;
+        Ok(())
+    }
+
     pub fn submitted(&self, key: &str, inbox: bool) -> bool {
         self.lanes.submitted(key, inbox)
     }

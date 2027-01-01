@@ -1,12 +1,12 @@
 //! Isolated recording evidence. A missing witness never means a new allowance.
-use super::Signal;
-use crate::private;
+use super::{Locks, Signal};
+use crate::{
+    private,
+    watch::{observe::history::History, storage::digest},
+};
 use anyhow::{Context, Result, ensure};
 use serde::{Deserialize, Serialize};
-use std::{
-    fs::File,
-    io::{Read, Write},
-};
+use std::{fs::File, io::Read};
 
 #[derive(Serialize, Deserialize, PartialEq)]
 #[serde(deny_unknown_fields)]
@@ -59,17 +59,48 @@ impl Witness {
         Ok(book)
     }
 
-    fn save(&self, dir: &File) -> Result<()> {
+    /// A confirmed private attempt cannot repair a lost fallback entry.
+    pub fn check_messages(&self, history: &History) -> Result<()> {
+        let mut goals = None;
+        for attempt in &self.attempts {
+            let known = match &attempt.signal {
+                Signal::Inbox(reference) => {
+                    reference.split_once('@').is_some_and(|(id, revision)| {
+                        revision.parse::<u64>().is_ok_and(|r| r > history.after)
+                            && history.submitted(id, true)
+                    })
+                }
+                Signal::Goals(reference) => {
+                    let requests = history.messages(false)["requests"]
+                        .as_object()
+                        .context("missing requests")?;
+                    let submitted = goals.get_or_insert_with(|| {
+                        requests
+                            .iter()
+                            .filter(|(_, status)| *status == "submitted")
+                            .map(|(key, _)| digest(key.as_bytes()))
+                            .collect::<std::collections::HashSet<_>>()
+                    });
+                    submitted.contains(reference)
+                }
+                _ => continue,
+            };
+            ensure!(known, "missing message submission");
+        }
+        Ok(())
+    }
+
+    fn save(&self, locks: &mut Locks) -> Result<()> {
         let bytes = serde_json::to_vec(self)?;
         ensure!(bytes.len() <= 65536, "recording full");
-        private::replace(dir, |f| f.write_all(&bytes))
+        locks.save_witness(&bytes)
     }
 
     pub fn contains(&self, signal: &Signal) -> bool {
         self.attempts.iter().any(|a| &a.signal == signal)
     }
 
-    pub fn uptake(&mut self, dir: &File, observed: i64) -> Result<()> {
+    pub fn uptake(&mut self, locks: &mut Locks, observed: i64) -> Result<()> {
         let Some(a) = self.attempts.last_mut() else {
             return Ok(());
         };
@@ -81,7 +112,7 @@ impl Witness {
             "unverified uptake"
         );
         a.working = Some(observed);
-        self.save(dir)
+        self.save(locks)
     }
 
     pub fn gate(&self, now: i64) -> Result<()> {
@@ -98,7 +129,7 @@ impl Witness {
         Ok(())
     }
 
-    pub fn reserve(&mut self, dir: &File, signal: Signal, now: i64) -> Result<()> {
+    pub fn reserve(&mut self, locks: &mut Locks, signal: Signal, now: i64) -> Result<()> {
         ensure!(self.attempts.len() < 128, "recording full");
         self.attempts.push(Attempt {
             signal,
@@ -106,13 +137,13 @@ impl Witness {
             submitted: None,
             working: None,
         });
-        self.save(dir)
+        self.save(locks)
     }
 
-    pub fn confirm(&mut self, dir: &File, now: i64) -> Result<()> {
+    pub fn confirm(&mut self, locks: &mut Locks, now: i64) -> Result<()> {
         let a = self.attempts.last_mut().context("missing reservation")?;
         ensure!(now >= a.reserved, "clock changed");
         a.submitted = Some(now);
-        self.save(dir)
+        self.save(locks)
     }
 }

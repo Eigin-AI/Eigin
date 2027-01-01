@@ -4,15 +4,16 @@
 //! delivery on lost coverage. For rollback, stop the owner and reconcile outstanding
 //! reservations and submissions before restoring the previous sender. Recording evidence
 //! grants no ownership or delivery authority.
+mod delivery;
 #[cfg(test)]
 mod notification_rehearsal;
 mod witness;
+use delivery::{HeldLock, Locks, Reservation};
 
 use super::{Inputs, Inventory, Lane, Priority, Reading, Timer, duty_ref};
 use crate::{
     Repository,
     live::roster::Roster,
-    private,
     watch::{
         self, Activity, Status,
         clock::Time,
@@ -191,8 +192,19 @@ impl Evidence {
                 .any(|i| i.lane == Lane::Follow && i.priority == Priority::Deferred)
     }
 
-    fn read(repo: &Repository, source: &impl Source) -> Result<(Self, Sample)> {
-        let reading = Reading::read(repo);
+    fn read(
+        repo: &Repository,
+        source: &impl Source,
+        reservation: Option<&Reservation>,
+    ) -> Result<(Self, Sample)> {
+        let read = || -> Result<Reading> {
+            let mut reading = Reading::read(repo);
+            if let Some(r) = reservation {
+                r.verify(&mut reading)?;
+            }
+            Ok(reading)
+        };
+        let reading = read()?;
         let state = reading.state.as_ref().context("track unavailable")?;
         let history = reading
             .inputs
@@ -205,7 +217,9 @@ impl Evidence {
         let workers = roster.result_binding()?;
         let (activity, sample) = Sample::observe(repo, source, &mut roster, history)?;
         let work = Work::from_snapshot(repo, Some(state), history.after)?;
-        let mut inventory = Inventory::evaluate(&reading, Some(&roster));
+        let wall = chrono::DateTime::from_timestamp_millis(source.now().wall)
+            .context("invalid observation time")?;
+        let mut inventory = Inventory::evaluate_at(&reading, Some(&roster), wall);
         if let Some(reason) = inventory.gates.first().copied().or(work.gate) {
             anyhow::bail!(reason)
         }
@@ -213,10 +227,7 @@ impl Evidence {
             check_timer(state, history, &mut inventory)?;
         }
         let candidates = signals(&inventory, &work);
-        ensure!(
-            reading.inputs == Reading::read(repo).inputs,
-            "changing evidence"
-        );
+        ensure!(reading.inputs == read()?.inputs, "changing evidence");
         let pending = Self::blocks_idle(&roster, &work, &inventory);
         Ok((
             Self {
@@ -230,20 +241,86 @@ impl Evidence {
             sample,
         ))
     }
+}
+
+struct Recording<'a, S> {
+    run: Rehearsal<'a, S>,
+    initial: Evidence,
+    book: Witness,
+    locks: Locks<'a>,
+}
+
+impl<'a, S: Source> Recording<'a, S> {
+    fn observe(
+        run: Rehearsal<'a, S>,
+        held: Option<&'a dyn HeldLock>,
+    ) -> Result<(Self, Sample, Time)> {
+        let Rehearsal { repo, dir, source } = run;
+        let locks = Locks::acquire(&run, held)?;
+        let start = source.now();
+        let (initial, sample) = Evidence::read(repo, source, None)?;
+        let now = source.now();
+        ensure!(
+            now.follows(start) && now.gap_ms(start) < 4000,
+            "stale observation"
+        );
+        let history = initial.inputs.history.as_ref().expect("verified history");
+        let book = Witness::read(dir, history.enrollment(), initial.workers)?;
+        book.check_messages(history)?;
+        locks.verify()?;
+        sample.verify(source.now())?;
+        Ok((
+            Self {
+                run,
+                initial,
+                book,
+                locks,
+            },
+            sample,
+            now,
+        ))
+    }
 
     fn confirm(
         &self,
-        run: &Rehearsal<impl Source>,
-        book: &Witness,
         confirmation: Confirmation,
+        reservation: Option<&Reservation>,
     ) -> Result<Time> {
-        let (current, sample) = Self::read(run.repo, run.source)?;
-        ensure!(*self == current, "evidence changed");
-        book.verify(run.dir)?;
-        let now = run.source.now();
+        let (current, sample) = Evidence::read(self.run.repo, self.run.source, reservation)?;
+        ensure!(self.initial == current, "evidence changed");
+        self.book.verify(self.run.dir)?;
+        self.locks.verify()?;
+        let now = self.run.source.now();
         sample.verify(now)?;
         confirmation.timing(now, Instant::now())?;
         Ok(now)
+    }
+
+    fn submit(
+        mut self,
+        signal: &Signal,
+        before: Time,
+        record: impl FnOnce(&Signal) -> Result<()>,
+    ) -> Result<()> {
+        let reservation = Reservation::reserve(&mut self.locks, &self.initial, signal)?;
+        self.book
+            .reserve(&mut self.locks, signal.clone(), before.wall)?;
+        self.confirm(Confirmation::new(before, true, true), reservation.as_ref())?;
+        record(signal)?;
+        let recorded = self.run.source.now();
+        ensure!(recorded.wall >= before.wall, "clock changed");
+        self.book.verify(self.run.dir)?;
+        self.locks.verify()?;
+        if let Some(r) = reservation {
+            let mut current = Reading::read(self.run.repo);
+            r.verify(&mut current)?;
+            ensure!(
+                self.initial.inputs == current.inputs,
+                "evidence changed after recording"
+            );
+            r.submit(&mut self.locks, recorded.wall)?;
+        }
+        self.book.confirm(&mut self.locks, recorded.wall)
     }
 }
 
@@ -276,61 +353,52 @@ impl Transaction {
         run: Rehearsal<impl Source>,
         record: impl FnOnce(&Signal) -> Result<()>,
     ) -> Result<Outcome> {
-        self.checked_cycle(run, || Ok(()), record)
+        self.checked_cycle(run, (None, || Ok(())), record)
     }
 
     fn checked_cycle(
         &mut self,
         run: Rehearsal<impl Source>,
-        before_reserve: impl FnOnce() -> Result<()>,
+        (held, before_reserve): (Option<&dyn HeldLock>, impl FnOnce() -> Result<()>),
         record: impl FnOnce(&Signal) -> Result<()>,
     ) -> Result<Outcome> {
         // Keep idle credit only after a fully verified, uninterrupted sample.
         let mut prior = std::mem::take(self);
-        let Rehearsal { repo, dir, source } = run;
-        let _lock = private::lock(dir)?;
-        let start = source.now();
-        let (initial, sample) = Evidence::read(repo, source)?;
-        let now = source.now();
-        ensure!(
-            now.follows(start) && now.gap_ms(start) < 4000,
-            "stale observation"
-        );
-        let history = initial.inputs.history.as_ref().expect("verified history");
-        let mut book = Witness::read(dir, history.enrollment(), initial.workers)?;
-        sample.verify(source.now())?;
+        let (mut recording, sample, now) = Recording::observe(run, held)?;
+        let initial = &recording.initial;
         if initial.activity == Activity::Working {
-            book.uptake(dir, sample.first.wall.min(sample.last.wall))?;
+            recording.book.uptake(
+                &mut recording.locks,
+                sample.first.wall.min(sample.last.wall),
+            )?;
             return Ok(Outcome::OpsWorking);
         }
         let Activity::Idle(focus) = initial.activity else {
             anyhow::bail!("participant busy")
         };
-        book.gate(now.wall)?;
-        let winner = initial.candidates.iter().find(|s| !book.contains(s));
+        recording.book.gate(now.wall)?;
+        let winner = initial
+            .candidates
+            .iter()
+            .find(|s| !recording.book.contains(s));
         let signal = if let Some(signal) = winner {
             signal.clone()
         } else {
             ensure!(!initial.pending, "pending review");
             if !prior.idle_ready(&initial.inputs, focus, &sample) {
-                prior.previous = Some(initial.inputs);
+                prior.previous = Some(recording.initial.inputs);
                 *self = prior;
                 return Ok(Outcome::ObservingIdle);
             }
             Signal::Idle
         };
-        let before = initial.confirm(&run, &book, Confirmation::new(now, true, false))?;
+        let before = recording.confirm(Confirmation::new(now, true, false), None)?;
         before_reserve()?;
-        book.verify(dir)?;
-        book.reserve(dir, signal.clone(), before.wall)?;
-        let submit = || -> Result<()> {
-            initial.confirm(&run, &book, Confirmation::new(before, true, true))?;
-            record(&signal)?;
-            book.verify(dir)?;
-            book.confirm(dir, source.now().wall)?;
-            Ok(())
-        };
-        submit().context("reconcile uncertain delivery")?;
+        recording.book.verify(recording.run.dir)?;
+        recording.locks.verify()?;
+        recording
+            .submit(&signal, before, record)
+            .context("reconcile uncertain delivery")?;
         Ok(Outcome::Recorded(signal))
     }
 }

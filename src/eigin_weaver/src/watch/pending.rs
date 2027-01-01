@@ -491,12 +491,16 @@ impl Inventory {
     }
 
     fn evaluate(reading: &Reading, roster: Option<&Roster>) -> Self {
+        Self::evaluate_at(reading, roster, Utc::now())
+    }
+
+    fn evaluate_at(reading: &Reading, roster: Option<&Roster>, now: DateTime<Utc>) -> Self {
         let mut result = Self::default();
         let inputs = &reading.inputs;
         let eval = Evaluation {
             history: inputs.history.as_ref().ok(),
             roster,
-            now: Utc::now(),
+            now,
         };
         result.goals(inputs.discussion.as_ref(), &eval);
         result.gates.extend(reading.gate(eval.now));
