@@ -1,8 +1,8 @@
 use super::{input, model, view};
 use crate::local::Repository;
-use anyhow::{Result, ensure};
+use anyhow::Result;
 use crossterm::{
-    cursor::{Hide, MoveTo, Show},
+    cursor::{MoveTo, Show},
     event::{self, DisableBracketedPaste, EnableBracketedPaste, Event},
     execute,
     style::Print,
@@ -10,8 +10,7 @@ use crossterm::{
 };
 use ratatui::{Terminal, TerminalOptions, Viewport, backend::CrosstermBackend};
 use std::{
-    io::{self, IsTerminal},
-    path::Path,
+    io,
     sync::{
         Arc,
         atomic::{AtomicBool, Ordering},
@@ -47,98 +46,80 @@ pub(crate) fn dashboard(
     repo: &Repository,
     session: &mut crate::start::Session,
     stop: Arc<AtomicBool>,
-) -> Result<()> {
-    run_loop(repo, None, None, None, Some(session), stop)
-}
-
-pub(super) fn run(
-    repo: &Repository,
-    bindings: Option<&Path>,
-    heartbeat: Option<&Path>,
-    progress: Option<&Path>,
-) -> Result<()> {
-    ensure!(
-        io::stdin().is_terminal() && io::stdout().is_terminal(),
-        "weaver live requires an interactive terminal"
-    );
-    let stop = Arc::new(AtomicBool::new(false));
-    for &signal in signal_hook::consts::TERM_SIGNALS {
-        signal_hook::flag::register(signal, stop.clone())?;
-    }
-    run_loop(repo, bindings, heartbeat, progress, None, stop)
-}
-
-fn run_loop(
-    repo: &Repository,
-    bindings: Option<&Path>,
-    heartbeat: Option<&Path>,
-    progress: Option<&Path>,
-    mut session: Option<&mut crate::start::Session>,
-    stop: Arc<AtomicBool>,
+    inputs: super::Inputs,
 ) -> Result<()> {
     let mut model = model::Model::default();
-    model.direction.open_progress(repo, progress)?;
-    let label = session.as_ref().map(|s| s.label());
+    model
+        .direction
+        .open_progress(repo, inputs.progress.as_deref())?;
     let _restore = Restore::enter()?;
     let backend = CrosstermBackend::new(io::stdout());
-    let mut screen = if label.is_some() {
+    let mut screen = {
         let (w, h) = terminal::size()?;
         Terminal::with_options(
             backend,
             TerminalOptions {
-                viewport: Viewport::Fixed(view::dashboard_area(w, h)),
+                viewport: Viewport::Fixed(view::dashboard_area(w, h, session.observing())),
             },
         )?
-    } else {
-        Terminal::new(backend)?
     };
-    model.heartbeat.path = heartbeat.map(Path::to_path_buf);
+    model.heartbeat.path = inputs.heartbeat;
     let mut refresh = Instant::now();
     let mut dirty = true;
     let mut drawn = None;
     let mut pending = None;
     while !stop.load(Ordering::Relaxed) {
-        if let Some(s) = session.as_mut()
-            && !s.poll()?
-        {
+        if !session.poll()? {
             let mut recovery = Terminal::new(CrosstermBackend::new(io::stdout()))?;
             return super::recovery::show(&model, &mut recovery, &stop);
         }
         if let Some(event) = pending.take() {
-            if !read_input(event, &mut model, repo, drawn, label.is_some())? {
+            if !read_input(event, &mut model, repo, drawn, session.observing())? {
                 break;
             }
             dirty = true;
         }
         if Instant::now() >= refresh {
-            model.refresh(repo, bindings);
+            model.refresh(repo, inputs.bindings.as_deref());
             refresh = Instant::now() + Duration::from_secs(1);
             dirty = true;
         }
         if dirty {
-            if let Some(label) = label {
-                let (w, h) = terminal::size()?;
-                let area = view::dashboard_area(w, h);
-                if drawn != Some((area.width, area.height)) {
-                    screen.resize(area)?;
-                }
-                screen.draw(|frame| draw(frame, &mut model, &mut drawn))?;
-                let hint: String = label.chars().take(w.into()).collect();
-                execute!(
-                    io::stdout(),
-                    MoveTo(0, area.height),
-                    Print(format!("{hint:<width$}", width = usize::from(w))),
-                    Hide
-                )?;
-            } else {
-                screen.draw(|frame| draw(frame, &mut model, &mut drawn))?;
-            }
+            redraw(&mut screen, session, &mut model, &mut drawn)?;
             dirty = false;
         }
         if event::poll(Duration::from_millis(100))? {
             // Poll the owner again before dispatching a key that may save or discard text.
             pending = Some(event::read()?);
         }
+    }
+    Ok(())
+}
+
+fn redraw(
+    screen: &mut Terminal<CrosstermBackend<io::Stdout>>,
+    session: &crate::start::Session,
+    model: &mut model::Model,
+    drawn: &mut Option<(u16, u16)>,
+) -> Result<()> {
+    let (w, h) = terminal::size()?;
+    let area = view::dashboard_area(w, h, session.observing());
+    if *drawn != Some((area.width, area.height)) {
+        screen.resize(area)?;
+    }
+    draw_footer(session, w, h, area.height)?;
+    screen.draw(|frame| draw(frame, model, drawn))?;
+    Ok(())
+}
+
+fn draw_footer(session: &crate::start::Session, w: u16, h: u16, top: u16) -> Result<()> {
+    for (offset, line) in session.footer(w, h - top).iter().enumerate() {
+        let hint: String = line.chars().take(w.into()).collect();
+        execute!(
+            io::stdout(),
+            MoveTo(0, top + offset as u16),
+            Print(format!("{hint:<width$}", width = usize::from(w))),
+        )?;
     }
     Ok(())
 }
@@ -159,10 +140,11 @@ fn read_input(
     model: &mut model::Model,
     repo: &Repository,
     drawn: Option<(u16, u16)>,
-    dashboard: bool,
+    observing: bool,
 ) -> Result<bool> {
     let (width, height) = terminal::size()?;
-    let size = (width, height.saturating_sub(u16::from(dashboard)));
+    let area = view::dashboard_area(width, height, observing);
+    let size = (area.width, area.height);
     if matches!(event, Event::Resize(..)) || drawn != Some(size) {
         model.direction.resized();
         model.outbox.resized();

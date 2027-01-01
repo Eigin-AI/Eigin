@@ -77,7 +77,7 @@ class TaskEmphasis(StyleChecks):
         for size in [(32, 10), (49, 13)]:
             self.start(*size, '--bindings', str(bindings))
             self.screen = StyledFrames(self.master, size)
-            self.screen.wait(('Checking the layout', 'Sync changes Running', '5 send Check send'))
+            self.screen.wait(('Checking the layout', 'Sync changes Running', '4 choose NEEDS INPUT'))
             self.check_emphasis(size)
             self.task_key(b'\x1b[B', '> 2 Sync changes')
             self.assert_style('Build the', {1})
@@ -97,7 +97,6 @@ class TaskEmphasis(StyleChecks):
         sync, _ = self.assert_style('Sync changes', {1})
         self.assert_style('Waiting', {2})
         self.assert_style('NEEDS INPUT', {1})
-        self.assert_style('Check send', {1})
         self.check_running(row, size[0])
         self.check_running(sync, size[0])
         self.assertEqual(self.assert_style('Checking the layout', {2}), (row + 1, column))

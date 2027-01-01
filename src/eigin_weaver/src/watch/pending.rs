@@ -1,0 +1,608 @@
+//! Restart inventory. Nothing here consumes a notice, claims activity or authorizes delivery.
+// No runtime entry point until ownership and supervision are settled.
+#[allow(dead_code)]
+pub(super) mod notification;
+
+use super::{
+    observe::history::{self, History, Timer},
+    storage::digest,
+};
+use crate::{
+    Repository,
+    discussion::{Discussion, Status},
+    heartbeat::Block,
+    live::roster::Roster,
+    reply::{Book, Question},
+};
+use chrono::{DateTime, Utc};
+use eigin_weaver::{Attempts, Cause, Delivery, Duty, Snapshot, State};
+use serde::{Deserialize, Serialize};
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
+pub(crate) enum Lane {
+    Follow,
+    Goals,
+    Inbox,
+    Decision,
+    Question,
+}
+
+#[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub(crate) struct Summary {
+    pub lane: Option<Lane>,
+    pub reference: String,
+    pub action: String,
+    pub defer: String,
+    pub remaining: usize,
+}
+
+fn valid_reason(reason: &str) -> bool {
+    matches!(
+        reason,
+        "hold"
+            | "unknown delivery"
+            | "human blocker"
+            | "Inbox or blocker unavailable"
+            | "Goals unavailable"
+            | "reconcile Goals"
+            | "Goals identity unverified"
+            | "track unavailable"
+            | "changing evidence"
+            | "participant binding changed"
+            | "assignment binding unverified"
+            | "budget exhausted"
+            | "unknown budget"
+            | "await timer deadline"
+    ) || history::valid_reason(reason)
+}
+
+impl Summary {
+    pub fn valid(&self) -> bool {
+        self.remaining < usize::MAX
+            && self.valid_reference()
+            && matches!(
+                self.action.as_str(),
+                "review worker result"
+                    | "review saved notice"
+                    | "review overdue wait"
+                    | "held"
+                    | "reconcile delivery"
+                    | "review queued response"
+                    | "reconcile request"
+                    | "review saved answer"
+                    | "human blocker"
+                    | "await human decision"
+                    | "await answer"
+                    | "manual review only"
+                    | "before enrollment cutoff"
+                    | "submitted awaiting receipt"
+                    | "unknown budget"
+                    | "budget exhausted"
+                    | "local inventory checked"
+                    | "already notified"
+                    | "review request"
+            )
+            && (self.defer.is_empty() || self.defer.split("; ").all(valid_reason))
+    }
+
+    fn valid_reference(&self) -> bool {
+        let Some(lane) = self.lane else {
+            return self.reference.is_empty() && self.remaining == 0;
+        };
+        let hash = if lane == Lane::Goals {
+            self.reference.as_str()
+        } else {
+            let Some((hash, rev)) = self.reference.split_once('@') else {
+                return false;
+            };
+            if !rev.parse::<u64>().is_ok_and(|r| r > 0) {
+                return false;
+            }
+            hash
+        };
+        hash.len() == 64 && hash.bytes().all(|b| b.is_ascii_hexdigit())
+    }
+
+    pub fn append_to(&self, line: String, width: u16) -> String {
+        let compact = line.replace("Native read-only", "Read-only");
+        for extra in self.footer_options() {
+            for base in [&line, &compact] {
+                if base.chars().count() + extra.chars().count() + 3 <= usize::from(width) {
+                    return format!("{base} · {extra}");
+                }
+            }
+        }
+        line
+    }
+
+    fn compact_action(&self, lane: Lane) -> String {
+        match self.action.as_str() {
+            "review queued response" => "Review Goals".into(),
+            "review saved answer" => "Review Inbox".into(),
+            "review saved notice" => "Review notice".into(),
+            "review overdue wait" | "review worker result" => {
+                self.action.replacen("review", "Review", 1)
+            }
+            other => format!("{lane:?}: {other}"),
+        }
+    }
+
+    /// Prefer the reason for waiting over an opaque ID on a constrained footer.
+    fn footer_options(&self) -> Vec<String> {
+        let Some(lane) = self.lane else {
+            return if self.defer.is_empty() {
+                vec![]
+            } else {
+                vec![self.defer.clone()]
+            };
+        };
+        let action = self.compact_action(lane);
+        let mut options = vec![self.line()];
+        if !self.defer.is_empty() {
+            options.push(format!("{action} · {}", self.defer));
+            options.push(format!("{lane:?}: {}", self.defer));
+        }
+        options.push(action);
+        options.push(format!("+{}", self.remaining + 1));
+        options
+    }
+
+    pub fn line(&self) -> String {
+        let mut line = match self.lane {
+            Some(l) => format!("{l:?} {} {}", self.reference, self.action),
+            None => self.action.clone(),
+        };
+        if self.remaining > 0 {
+            line.push_str(&format!(" +{}", self.remaining));
+        }
+        if !self.defer.is_empty() {
+            line.push_str(&format!("; defer: {}", self.defer));
+        }
+        line
+    }
+}
+
+#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+enum Priority {
+    Reconcile,
+    Result,
+    Review,
+    Deferred,
+    Handled,
+}
+
+struct Item {
+    lane: Lane,
+    reference: String,
+    action: &'static str,
+    detail: String,
+    priority: Priority,
+    defer: Option<&'static str>,
+}
+
+impl Item {
+    fn new(lane: Lane, reference: String, (action, priority): (&'static str, Priority)) -> Self {
+        Self {
+            lane,
+            reference,
+            action,
+            priority,
+            defer: None,
+            detail: String::new(),
+        }
+    }
+}
+
+#[derive(Default)]
+struct Inventory {
+    items: Vec<Item>,
+    gates: Vec<&'static str>,
+}
+
+/// Compare the evidence, including inputs which do not change the displayed decision.
+#[derive(PartialEq)]
+struct Inputs {
+    state: Option<Vec<u8>>,
+    replies: Option<Vec<u8>>,
+    blocker: Option<Option<Block>>,
+    discussion: Option<Discussion>,
+    history: Result<History, &'static str>,
+    bindings: Option<[u8; 32]>,
+}
+
+struct Reading {
+    inputs: Inputs,
+    state: Option<Snapshot>,
+    book: Option<Book>,
+}
+
+impl Reading {
+    fn gate(&self, now: DateTime<Utc>) -> Option<&'static str> {
+        let revision = self
+            .state
+            .as_ref()
+            .and_then(|s| {
+                s.duties
+                    .iter()
+                    .find(|d| d.id == "self-host-585" && d.owner == "Ops")
+            })
+            .map(Duty::revision);
+        match &self.inputs.history {
+            Err(reason) => Some(*reason),
+            Ok(h) => h.gate(revision, now.timestamp_millis() as f64 / 1000.),
+        }
+    }
+
+    fn read(repo: &Repository) -> Self {
+        let state = repo
+            .load()
+            .ok()
+            .flatten()
+            .filter(|s| s.track == "weaver" && repo.check_track("weaver").is_ok());
+        let book = Book::load(repo).ok();
+        let blocker = state
+            .as_ref()
+            .zip(book.as_ref())
+            .and_then(|(s, b)| Block::current(repo, s, b).ok());
+        let mut history = history::load(repo);
+        let mut roster = Roster::load(repo).ok();
+        if let (Ok(h), Some(state)) = (&history, &state) {
+            let aligned = roster
+                .as_mut()
+                .is_some_and(|r| h.matches(r) && r.bind(state).is_ok());
+            if !aligned {
+                history = Err("assignment binding unverified");
+            }
+        }
+        let inputs = Inputs {
+            state: state.as_ref().and_then(|s| serde_json::to_vec(s).ok()),
+            replies: book.as_ref().and_then(|b| b.snapshot_bytes().ok()),
+            blocker,
+            discussion: Discussion::load(repo).ok(),
+            history,
+            bindings: roster.map(|r| r.digest()),
+        };
+        Self {
+            inputs,
+            state,
+            book,
+        }
+    }
+}
+
+pub(super) fn track_hold(d: &Duty) -> bool {
+    matches!(d.state, State::Held { .. })
+        && (d.id == "self-host-585" || Question::from_duty("weaver", d).is_none())
+}
+
+fn budget(d: &Duty) -> Option<&'static str> {
+    match d.attempts {
+        Attempts::Unknown => Some("unknown budget"),
+        Attempts::Remaining(0) => Some("budget exhausted"),
+        _ => None,
+    }
+}
+
+fn duty_ref(d: &Duty) -> String {
+    format!("{}@{}", digest(d.id.as_bytes()), d.revision())
+}
+
+fn details(d: &Duty) -> String {
+    let mut parts = vec![];
+    if let Attempts::Remaining(n) = d.attempts {
+        parts.push(format!("remaining {n}"));
+    }
+    parts.extend(budget(d).map(String::from));
+    if let Some(last) = d.progress.as_ref().and_then(|p| p.last.as_ref()) {
+        parts.push(format!("disposed revision {}", last.revision));
+    }
+    if let Some(n) = d.progress.as_ref().and_then(|p| p.pending.as_ref()) {
+        parts.push(
+            match n.cause {
+                Cause::Event => "event",
+                Cause::Deadline => "deadline",
+            }
+            .into(),
+        );
+        if n.reminded.is_some() {
+            parts.push("locally reminded".into());
+        }
+    }
+    parts.join(" ")
+}
+
+struct Evaluation<'a> {
+    history: Option<&'a History>,
+    roster: Option<&'a Roster>,
+    now: DateTime<Utc>,
+}
+
+impl Evaluation<'_> {
+    fn reply(&self, d: &Duty, q: &Question, id: &str) -> (&'static str, Priority) {
+        if !q.decision() {
+            return ("manual review only", Priority::Deferred);
+        }
+        match self.history {
+            Some(h) if q.revision <= h.after => ("before enrollment cutoff", Priority::Handled),
+            Some(h) if h.submitted(id, true) => ("submitted awaiting receipt", Priority::Handled),
+            _ => match budget(d) {
+                Some(reason) => (reason, Priority::Deferred),
+                None => ("review saved answer", Priority::Review),
+            },
+        }
+    }
+
+    fn question(&self, d: &Duty, book: &Book, block: Option<&Block>) -> Option<Item> {
+        let q = Question::from_duty("weaver", d)?;
+        if let Some(id) = book.answer_id(&q) {
+            return (!book.acknowledged(&q)).then(|| {
+                Item::new(
+                    Lane::Inbox,
+                    format!("{id}@{}", q.revision),
+                    self.reply(d, &q, id),
+                )
+            });
+        }
+        let (lane, what) = if block.is_some_and(|b| b.target == q) {
+            (Lane::Decision, ("human blocker", Priority::Reconcile))
+        } else if q.question.starts_with("Daniel decision:") {
+            (Lane::Decision, ("await human decision", Priority::Deferred))
+        } else {
+            (Lane::Question, ("await answer", Priority::Deferred))
+        };
+        Some(Item::new(lane, duty_ref(d), what))
+    }
+
+    fn follow(&self, d: &Duty) -> Option<Item> {
+        let outcome = match &d.state {
+            _ if matches!(d.delivery, Delivery::Unknown) => {
+                ("reconcile delivery", Priority::Reconcile)
+            }
+            State::Held { .. } => ("held", Priority::Deferred),
+            State::Waiting(_) if self.roster.is_some_and(|r| r.finished(d)) => {
+                ("review worker result", Priority::Result)
+            }
+            State::Waiting(w) => return self.reminder(d, w),
+            _ => return None,
+        };
+        Some(Item::new(Lane::Follow, duty_ref(d), outcome))
+    }
+
+    fn reminder(&self, d: &Duty, wait: &eigin_weaver::Wait) -> Option<Item> {
+        let action = if d.progress.as_ref().is_some_and(|p| p.pending.is_some()) {
+            "review saved notice"
+        } else if self.now >= wait.deadline {
+            "review overdue wait"
+        } else {
+            return None;
+        };
+        let mut item = Item::new(Lane::Follow, duty_ref(d), (action, Priority::Deferred));
+        item.defer = budget(d);
+        let ops = (d.id.as_str(), d.owner.as_str()) == ("self-host-585", "Ops");
+        if ops && wait.event == "Weaver Ops: next check" {
+            self.check_timer(d, wait, &mut item);
+        }
+        Some(item)
+    }
+
+    fn check_timer(&self, d: &Duty, wait: &eigin_weaver::Wait, item: &mut Item) {
+        let Some(h) = self.history else { return };
+        match h.timer(d, wait) {
+            Timer::Due if self.now < wait.deadline => item.defer = Some("await timer deadline"),
+            Timer::Due if item.defer.is_none() => item.priority = Priority::Review,
+            Timer::Due => (),
+            Timer::Notified => {
+                item.action = "already notified";
+                item.priority = Priority::Handled;
+            }
+            Timer::Unverified(reason) => item.defer = Some(reason),
+        }
+    }
+}
+
+impl Inventory {
+    fn changed() -> Self {
+        Self {
+            items: vec![],
+            gates: vec!["changing evidence"],
+        }
+    }
+
+    fn sorted(&mut self) {
+        self.gates.sort_unstable();
+        self.gates.dedup();
+        self.items.sort_by(|a, b| {
+            (a.priority, a.lane, &a.reference).cmp(&(b.priority, b.lane, &b.reference))
+        });
+    }
+
+    fn goals(&mut self, thread: Option<&Discussion>, evaluation: &Evaluation) {
+        let Some(thread) = thread else {
+            self.gates.push("Goals unavailable");
+            return;
+        };
+        let Some(r) = thread.latest() else { return };
+        let reference = digest(r.request.as_bytes());
+        let supported = r.request.len() <= 96 && eigin_weaver::validate_id(&r.request).is_ok();
+        if r.status == Status::Queued && !supported {
+            let mut item = Item::new(
+                Lane::Goals,
+                reference,
+                ("review request", Priority::Deferred),
+            );
+            item.defer = Some("Goals identity unverified");
+            self.items.push(item);
+            return;
+        }
+        let outcome = match r.status {
+            Status::Queued
+                if evaluation
+                    .history
+                    .is_some_and(|h| h.submitted(&r.request, false)) =>
+            {
+                ("submitted awaiting receipt", Priority::Handled)
+            }
+            Status::Queued => ("review queued response", Priority::Review),
+            Status::Uncertain | Status::Unavailable => {
+                self.gates.push("reconcile Goals");
+                ("reconcile request", Priority::Reconcile)
+            }
+            _ => return,
+        };
+        self.items.push(Item::new(Lane::Goals, reference, outcome));
+    }
+
+    fn duty(&mut self, d: &Duty, eval: &Evaluation, reading: &Reading) {
+        if matches!(d.state, State::Complete) {
+            return;
+        }
+        if matches!(d.delivery, Delivery::Unknown) {
+            self.gates.push("unknown delivery");
+        }
+        if track_hold(d) {
+            self.gates.push("hold");
+        }
+        let block = reading.inputs.blocker.as_ref().and_then(Option::as_ref);
+        let question = reading
+            .book
+            .as_ref()
+            .and_then(|b| eval.question(d, b, block));
+        let follow = eval.follow(d);
+        if let Some(mut item) = question {
+            if item.lane != Lane::Inbox {
+                if let Some(wait) = follow {
+                    item.detail = format!("{} {}", wait.action, details(d));
+                    item.defer = wait.defer;
+                }
+                self.items.push(item);
+                return;
+            }
+            self.items.push(item);
+        }
+        if let Some(mut item) = follow {
+            item.detail = details(d);
+            self.items.push(item);
+        }
+    }
+
+    fn evaluate(reading: &Reading, roster: Option<&Roster>) -> Self {
+        let mut result = Self::default();
+        let inputs = &reading.inputs;
+        let eval = Evaluation {
+            history: inputs.history.as_ref().ok(),
+            roster,
+            now: Utc::now(),
+        };
+        result.goals(inputs.discussion.as_ref(), &eval);
+        result.gates.extend(reading.gate(eval.now));
+        if let Some(state) = &reading.state {
+            match &inputs.blocker {
+                None => result.gates.push("Inbox or blocker unavailable"),
+                Some(Some(_)) => result.gates.push("human blocker"),
+                _ => (),
+            }
+            for d in &state.duties {
+                result.duty(d, &eval, reading);
+            }
+        } else {
+            result.gates.push("track unavailable");
+        }
+        result.sorted();
+        result
+    }
+
+    fn summary(&self) -> Summary {
+        let first = self.items.first();
+        Summary {
+            lane: first.map(|i| i.lane),
+            reference: first.map(|i| i.reference.clone()).unwrap_or_default(),
+            action: first.map_or("local inventory checked", |i| i.action).into(),
+            defer: self
+                .gates
+                .iter()
+                .copied()
+                .chain(first.and_then(|i| i.defer))
+                .collect::<Vec<_>>()
+                .join("; "),
+            remaining: self.items.len().saturating_sub(1),
+        }
+    }
+}
+
+fn inventory(repo: &Repository, owner: Option<&Roster>) -> Inventory {
+    stable_inventory(owner, || Reading::read(repo))
+}
+
+fn stable_inventory(owner: Option<&Roster>, mut read: impl FnMut() -> Reading) -> Inventory {
+    let first = read();
+    let valid = owner.filter(|r| Some(r.digest()) == first.inputs.bindings);
+    let mut result = Inventory::evaluate(&first, valid);
+    if first.inputs != read().inputs {
+        return Inventory::changed();
+    }
+    if owner.is_some() && valid.is_none() {
+        result.gates.push("participant binding changed");
+    }
+    result
+}
+
+pub(super) fn summary(repo: &Repository, owner: Option<&Roster>) -> Summary {
+    inventory(repo, owner).summary()
+}
+
+pub(crate) fn print(repo: &Repository) -> anyhow::Result<()> {
+    let result = inventory(repo, None);
+    println!("Read-only · no sends · live activity unverified");
+    if !result.gates.is_empty() {
+        println!("Defer: {}", result.gates.join("; "));
+    }
+    if result.items.is_empty() && !result.gates.is_empty() {
+        println!("No verified local references; history unresolved");
+        return Ok(());
+    }
+    println!("Local inventory: {}", result.items.len());
+    for (index, i) in result.items.into_iter().enumerate() {
+        let marker = if !result.gates.is_empty() || i.priority >= Priority::Deferred {
+            "Local"
+        } else if index == 0 {
+            "First"
+        } else {
+            "Also"
+        };
+        println!(
+            "{marker}: {:?} {} {} {}{}",
+            i.lane,
+            i.reference,
+            i.action,
+            i.detail,
+            i.defer.map_or(String::new(), |r| format!("; defer: {r}"))
+        );
+    }
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn changing_bindings_invalidate_otherwise_identical_inventory() {
+        let mut generation = 0u8;
+        let result = stable_inventory(None, || {
+            generation += 1;
+            Reading {
+                inputs: Inputs {
+                    state: None,
+                    replies: None,
+                    blocker: None,
+                    discussion: None,
+                    history: Err("enrollment missing"),
+                    bindings: Some([generation; 32]),
+                },
+                state: None,
+                book: None,
+            }
+        });
+        assert_eq!(result.summary().defer, "changing evidence");
+    }
+}

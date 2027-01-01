@@ -111,13 +111,7 @@ impl Model {
             .milestones()
             .get(self.milestone)
             .map(|item| item.id.clone());
-        let catalog = repo.track_ids();
-        self.error = catalog.is_err().then_some("Track directory unavailable");
-        self.tracks = catalog
-            .unwrap_or_default()
-            .into_iter()
-            .filter_map(|id| Track::read(repo, id))
-            .collect();
+        self.refresh_tracks(repo);
         self.restore_milestone(milestone);
         let Ok(snapshot) = repo.load() else {
             self.direction.observe(None);
@@ -136,6 +130,28 @@ impl Model {
             })
             .transpose();
         self.update(snapshot, pins);
+    }
+
+    fn refresh_tracks(&mut self, repo: &Repository) {
+        let catalog = repo.track_ids();
+        self.error = catalog.is_err().then_some("Track directory unavailable");
+        self.tracks = catalog
+            .unwrap_or_default()
+            .into_iter()
+            .filter_map(|id| Track::read(repo, id))
+            .collect();
+        // A linked checkout can lack the Markdown track for a loaded structured plan.
+        if self.direction.progress.is_some() && !self.tracks.iter().any(|t| t.id == "weaver") {
+            self.tracks.insert(
+                0,
+                Track {
+                    id: "weaver".into(),
+                    name: "Weaver".into(),
+                    goal: "Unavailable".into(),
+                    milestones: Vec::new(),
+                },
+            );
+        }
     }
 
     fn unavailable(&mut self) {

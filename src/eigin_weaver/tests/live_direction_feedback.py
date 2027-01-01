@@ -27,14 +27,14 @@ class DirectionFeedback:
         if section == 'Constraints':
             self.arrow(DOWN, 'Limit 1')
             self.assertIn('Limit 1', self.frames.current[1])
-        before = self.frames.current[:-1]
+        before = self.frames.current[:-2]
         previous = self.pending_feedback()
         self.arrow('f', 'Outbox · weaver', section, 'Enter review')
         self.arrow('Consider this\r', 'Review', f'[{section}] Consider this', 'y Queue')
         self.arrow(RIGHT + DOWN + '\r', 'y Queue')
         self.assertEqual(previous, self.pending_feedback())
         self.arrow('y', 'Queued', 'f Feedback')
-        self.assertEqual(before, self.frames.current[:-1])
+        self.assertEqual(before, self.frames.current[:-2])
         ids = self.pending_feedback()
         self.assertEqual(ids[:-1], previous)
         key = ids[-1]

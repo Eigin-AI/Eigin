@@ -83,7 +83,7 @@ class Exchange(MilestoneEmphasis, DirectionFeedback, TrackArrows, OutcomeCases, 
         self.addCleanup(os.close, slave)
         self.size = width, height
         self.resize(width, height)
-        self.process = sp.Popen([WEAVER, 'live', *options], cwd=self.repo, env=self.env,
+        self.process = sp.Popen([WEAVER, 'start', *options], cwd=self.repo, env=self.env,
                                 stdin=slave, stdout=slave, stderr=slave)
         self.addCleanup(self.stop, self.process)
         # Resizing while m is queued can make the resize guard discard it.
@@ -97,8 +97,12 @@ class Exchange(MilestoneEmphasis, DirectionFeedback, TrackArrows, OutcomeCases, 
 
     def stop(self, process):
         if process.poll() is None:
-            process.kill()
-            process.wait()
+            process.terminate()
+            try:
+                process.wait(timeout=3)
+            except sp.TimeoutExpired:
+                process.kill()
+                process.wait()
 
     def resize(self, width, height):
         fcntl.ioctl(self.master, termios.TIOCSWINSZ, struct.pack('HHHH', height, width, 0, 0))
@@ -190,7 +194,7 @@ class Exchange(MilestoneEmphasis, DirectionFeedback, TrackArrows, OutcomeCases, 
             self.expect('Keep draft')
             self.assertIsNone(self.cli('pending')['pending'])
             self.keys('\x1b')
-            self.expect_title('Goals & Plan')
+            self.expect('h History')
             self.keys('r')
             self.expect('Keep draft')
             self.keys('\r')
@@ -512,13 +516,16 @@ class Exchange(MilestoneEmphasis, DirectionFeedback, TrackArrows, OutcomeCases, 
         # Two simultaneous views must not both confirm or replace the same draft.
         first_terminal = self.master
         first_process = self.process
+        first_frames = self.frames
         self.open(120, 30, with_task=True)
         self.keys('a')
         self.expect('wording only')
         self.keys('y')
         agreed = self.wait_status('accepted')
-        os.write(first_terminal, b'y')
-        self.close(first_terminal, first_process)
+        first_frames.before_input()
+        # Only the key after confirmation can open history; refresh alone cannot.
+        os.write(first_terminal, b'yh')
+        first_frames.wait(['Discussion history'])
         self.assertEqual(self.cli('read')['current'], agreed)
         self.redraw('Keep work moving.')
         self.keys('\x1b')
@@ -535,6 +542,7 @@ class Exchange(MilestoneEmphasis, DirectionFeedback, TrackArrows, OutcomeCases, 
         self.assertEqual(revision['base_version'], 1)
         self.assertEqual(revision['base']['next'], 'Confirm the wording together.')
         self.close()
+        self.close(first_terminal, first_process)
 
     def test_pin_failure_and_stale_draft(self):
         self.open()

@@ -34,8 +34,8 @@ Reconcile uncertain delivery before retrying. Only the viewer confirms wording."
 enum Action {
     /// Start or attach to Weaver. Exiting stops the owner or detaches a view.
     Start(start::Start),
-    /// Open Tasks and Goals & Plan.
-    Live(live::Live),
+    /// Confirm observation coverage for this running owner only.
+    Coverage(start::Coverage),
     /// Print the structured proposal and matching local duties as JSON.
     Progress {
         /// Read a proposal file instead of the structured plan at local HEAD.
@@ -59,6 +59,8 @@ enum Action {
     Record(Record),
     /// Inspect local duties without changing them.
     Status,
+    /// Inventory current coordination references without changing local state.
+    Pending,
     /// Observe current waits once and persist any new reminders.
     Check(actions::Check),
     /// Pause one waiting duty on explicit human instruction.
@@ -206,6 +208,9 @@ fn main() -> Result<()> {
         Action::Watch(cmd) if cmd.strict_root() => {
             Repository::watch_root().map_err(|_| anyhow::anyhow!("Unverified repository"))?
         }
+        Action::Pending => {
+            Repository::discover().map_err(|_| anyhow::anyhow!("Unverified repository"))?
+        }
         _ => Repository::discover()?,
     };
     match cli.command {
@@ -213,11 +218,12 @@ fn main() -> Result<()> {
         Action::Outbox(cmd) => cmd.run(&repo),
         Action::Heartbeat(cmd) => cmd.run(&repo),
         Action::Watch(cmd) => cmd.run(&repo),
+        Action::Coverage(command) => command.run(&repo),
         Action::Start(start) => start.run(&repo),
-        Action::Live(view) => view.run(&repo),
         Action::Discussion(cmd) => cmd.run(&repo),
         Action::Record(record) => record.save(&repo),
         Action::Progress { file } => progress::print(&repo, file.as_deref()),
+        Action::Pending => watch::pending::print(&repo),
         Action::Status => status(&repo),
         Action::Explain(cmd) => cmd.run(&repo),
         Action::Check(check) => check.run(&repo),

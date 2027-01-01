@@ -23,7 +23,82 @@ The stopped view is read-only. It never saves, sends or reconnects.
 The owner stays in the foreground. If it dies, run either command again
 to start fresh. There's no event replay or automatic takeover. Each dashboard
 browses its own checkout. Separate clones have separate owners. No agent
-is required. `weaver live` remains an independent viewer with its existing options.
+is required.
+
+## Observe the configured Weaver roster
+
+Start the owner with `weaver start --observe` or `weaver start --headless --observe`.
+This allows the owner to read Herdr agent metadata and the six visible footer
+lines of the pinned Orchestrator pane to check for drafts. Attached views
+receive the current result and changes. They cannot enable observation.
+Browsing and per-view metadata hints work independently.
+
+Use the existing `bindings.json` under `weaver start --print-dir` (private
+file, mode 0600; see `weaver start --help`). Only the default file supplies
+observation pins. `--bindings` affects the dashboard alone. A valid nonempty roster starts
+unattended. The owner fixes the Ops identity at startup. Changing that pin
+requires a restart. File changes alone never confirm a new assignment.
+
+For either owner mode, the operator or an already authorized Orchestrator can
+confirm an assignment from a local checkout. Check the intended private JSON
+independently. Supply its exact bytes on stdin, including whitespace. Keep the
+receipt private and use it within 30 seconds; each preview replaces the last.
+
+```sh
+weaver coverage preview --workers < "$checked_mapping" | weaver coverage confirm
+```
+
+Use `--solo` instead of `--workers` only with the original Ops pin, an explicit
+empty task list and no open worker duties. A worker reporting `done` awaits
+review. Record the disposition separately. Rearming retains the worker;
+completion requires confirming the remaining set. The latest disposition must
+match the tracked revision. Missing history stops verification.
+
+The local account is the trust boundary. The receipt checks freshness, not
+operator identity. Neither command grants permission or enrolls anyone.
+Confirmations and elapsed time expire with the owner. If unavailable, check:
+
+- **Bindings and roster:** use the canonical Git common directory, track
+  `weaver`, the original `ops` pin and distinct workers. Pin open duties
+  only and cover every open non-Ops duty.
+- **Track state:** select the Weaver track and check the owner's local tasks.
+- **Herdr and pins:** check the original Pi sessions, terminals and panes.
+  Ops must be in the main checkout. Workers can use linked checkouts.
+  Missing or ambiguous identities stop credit.
+
+`idle verified 60s+` means consecutive observations of this roster. A focused
+blank editor qualifies. A draft, pending permission, local blocker, uncertain
+delivery, missing sample, focus change or restart breaks continuity. A binding
+cannot establish whether an assignment was omitted outside Weaver.
+
+Native observation never sends or writes a delivery ledger. It cannot certify
+external delivery history, transfer sender ownership or authorize a wake.
+
+## Open the working track
+
+Run `weaver start` from any linked worktree. The first interactive launch
+creates an empty private workspace if needed. Linked worktrees share the
+same user's saved plan, tasks and configuration. Git supplies a reviewed
+checkpoint for comparison or a fallback when no local plan exists. It never
+replaces local edits. No checkpoint is required to read a saved plan.
+
+### One-time setup for existing files
+
+Run `weaver start --print-dir` to create and locate the repository's private
+workspace without opening a session. Leave existing files in place. If a
+destination already exists, compare the files before making any change.
+
+- Copy the working plan to `progress.json`. Open Goals & Plan to read the
+  goal, constraints, strategy and milestones.
+- Copy private task titles and participant pins to `bindings.json`.
+  See `weaver start --help` for the format. Only matching sessions show activity.
+- Point the heartbeat writer at `heartbeat.json` in that directory. A copied
+  sample expires. Missing or stale observations never mean idle.
+
+Keep private files readable only by you. Restart after adding files.
+`--progress FILE`, `--bindings FILE` and `--heartbeat FILE` override individual
+inputs for this terminal only. An invalid plan fails that view. Fix the file
+or supply an override. Headless sessions accept none of these options.
 
 
 ## Rehearse a check-in

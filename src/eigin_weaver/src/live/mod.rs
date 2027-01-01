@@ -15,5 +15,6 @@ mod workers;
 #[cfg(test)]
 mod tests;
 
-pub(crate) use command::Live;
+pub(crate) use command::{HELP, Inputs};
 pub(crate) use terminal::dashboard;
+pub(crate) use workers::roster;

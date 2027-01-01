@@ -1,6 +1,7 @@
 """Tasks display gaps with disposable bindings and private samples."""
 import json
 import time
+from pathlib import Path
 
 from live_watch import publish
 from pty_frames import Frames
@@ -46,6 +47,25 @@ class ActivityCases:
         frame = self.screen.wait((OPS, GAP, 'Check send'))
         for label in ('Cannot check', 'Reading notes', 'Working', 'Idle for', 'Work in progress'):
             self.assertNotIn(label, frame)
+
+    def test_default_activity_revalidates_on_restart(self):
+        self.activity_setup()
+        workspace = Path(self.cli('start', '--print-dir').decode().strip())
+        self.health = workspace / 'heartbeat.json'
+        self.pins = workspace / 'bindings.json'
+        self.bind_ops('one')
+        original = (workspace / 'state.json').read_bytes()
+        for size in PHONES:
+            self.observe_ops('replacement')
+            self.sample_activity('idle', age=25)
+            self.start(*size)
+            self.screen = Frames(self.master, size)
+            self.pending_activity()
+            self.observe_ops('one')
+            self.sample_activity('active')
+            self.screen.wait(('Orchestrator · Working', 'Reading notes', 'Work in progress'))
+            self.finish()
+            self.assertEqual((workspace / 'state.json').read_bytes(), original)
 
     def test_activity_startup_gap_recovery_and_replacement(self):
         self.activity_setup()

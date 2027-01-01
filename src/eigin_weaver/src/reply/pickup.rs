@@ -13,7 +13,7 @@ const TASK: &str = "self-host-585";
 const LIMIT: usize = 4 * 1024 * 1024;
 
 impl Question {
-    fn decision(&self) -> bool {
+    pub(crate) fn decision(&self) -> bool {
         self.track == "weaver"
             && self.task == TASK
             && self.owner == "Ops"
@@ -55,6 +55,19 @@ impl Acks {
 impl Book {
     pub(super) fn received(&self, id: &str) -> bool {
         self.acks.ids.contains(id)
+    }
+
+    /// Compare the answer and receipt inputs across a lock-free inventory read.
+    pub(crate) fn snapshot_bytes(&self) -> Result<Vec<u8>> {
+        Ok(serde_json::to_vec(&(self, &self.acks))?)
+    }
+
+    /// Exact saved answer, including replies outside automatic pickup.
+    pub(crate) fn answer_id(&self, target: &Question) -> Option<&str> {
+        self.replies
+            .iter()
+            .find(|r| &r.target == target)
+            .map(|r| r.id.as_str())
     }
 
     pub fn acknowledged(&self, target: &Question) -> bool {

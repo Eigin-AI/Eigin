@@ -81,14 +81,18 @@ class LiveTerminal(RoutineCases, ActivityCases, TaskEmphasis, OutboxCases, Plain
     def start(self, width, height, *args):
         size = struct.pack('HHHH', height, width, 0, 0)
         fcntl.ioctl(self.slave, termios.TIOCSWINSZ, size)
-        self.process = subprocess.Popen([WEAVER, 'live', *args], cwd=self.repo, env=self.env,
+        self.process = subprocess.Popen([WEAVER, 'start', *args], cwd=self.repo, env=self.env,
                                         stdin=self.slave, stdout=self.slave, stderr=self.slave)
-        self.addCleanup(self.stop)
+        self.addCleanup(self.stop, self.process)
 
-    def stop(self):
-        if self.process.poll() is None:
-            self.process.kill()
-            self.process.wait()
+    def stop(self, process):
+        if process.poll() is None:
+            process.terminate()
+            try:
+                process.wait(timeout=3)
+            except subprocess.TimeoutExpired:
+                process.kill()
+                process.wait()
 
     def expect(self, *words, timeout=4):
         # Ratatui emits only changed cells. Check newly drawn fragments between actions.
@@ -110,9 +114,12 @@ class LiveTerminal(RoutineCases, ActivityCases, TaskEmphasis, OutboxCases, Plain
             self.process.send_signal(signal.SIGTERM)
         self.assertEqual(self.process.wait(timeout=3), 0)
         self.assertEqual(termios.tcgetattr(self.slave), self.original)
+        # Do not feed the previous session's final frame to a smaller terminal.
+        while select.select([self.master], [], [], 0)[0]:
+            os.read(self.master, 65536)
 
     def test_noninteractive_rejection(self):
-        result = subprocess.run([WEAVER, 'live'], cwd=self.repo, env=self.env, capture_output=True)
+        result = subprocess.run([WEAVER, 'start'], cwd=self.repo, env=self.env, capture_output=True)
         self.assertNotEqual(result.returncode, 0)
         self.assertIn(b'interactive terminal', result.stderr)
         self.assertEqual(result.stdout, b'')
@@ -193,11 +200,12 @@ class LiveTerminal(RoutineCases, ActivityCases, TaskEmphasis, OutboxCases, Plain
         self.expect('Second purpose')
         self.finish()
 
-    def test_startup_creates_no_store(self):
+    def test_startup_creates_only_empty_workspace(self):
         self.start(49, 13)
         self.expect('No local selection')
         self.finish()
-        self.assertFalse(list(self.home.glob('**/Eigin/Weaver')))
+        workspace, = self.home.glob('**/Eigin/Weaver/*')
+        self.assertEqual(list(workspace.iterdir()), [])
 
     def test_recovery_keeps_shortcuts_and_narrow_status(self):
         self.record('review-' + 'long' * 12, '--hold', 'Needs input: retry or stop?')
@@ -479,8 +487,8 @@ fi
         self.start(32, 10, '--bindings', str(bindings))
         self.screen = Frames(self.master, (32, 10))
         self.screen.wait(('Orchestrator · Working', '> 1 item-1'))
-        frame = self.screen.wait(('Orchestrator · Working', 'Reviewing decisions', '> 1 item-1', '6 item-6', 't tracks'))
-        self.assertNotIn('item-7', frame)
+        frame = self.screen.wait(('Orchestrator · Working', 'Reviewing decisions', '> 1 item-1', '5 item-5', 't tracks'))
+        self.assertNotIn('item-6', frame)
         self.assertNotIn('jsonl', frame)
         self.task_key(b'\x1b[B', '> 2 item-2')
         for status, label in [('idle', 'Idle'), ('blocked', 'Blocked'), ('done', 'Pending')]:
@@ -533,7 +541,7 @@ fi
         self.assertIn(b'job-1', frame)
         # Goals & Plan precedes the two-line tasks. Row 6 separates them.
         self.assertIn(b'\x1b[7;3H', frame)
-        self.assertNotIn(b'\x1b[6;', frame)
+        self.assertNotIn(b'\x1b[6;', frame.replace(b'\x1b[6;1H\x1b[J', b''))
         observed = self.home / 'job-5'
         info = json.loads(observed.read_text())
         info['tokens'].pop('weaver_activity')

@@ -196,13 +196,13 @@ class CheckpointCases:
         self.expect_title('Plan checkpoint')
         self.assert_size(size)
         self.expect('No structured checkpoint', 'First checkpoint preview')
-        rows = self.frames.current[1:-1]
+        rows = self.frames.current[1:-2]
         for _ in range(128):
             if 'Replies and receipts stay private.' in ' '.join(s.strip() for s in rows):
                 return ''.join(rows).replace(' ', '')
             self.keys('\x1b[B')
             self.redraw('Plan checkpoint')
-            screen = self.frames.current[1:-1]
+            screen = self.frames.current[1:-2]
             self.assertNotEqual(rows[-len(screen):], screen)
             self.assertEqual(rows[1-len(screen):], screen[:-1])
             rows.append(screen[-1])

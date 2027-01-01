@@ -2,6 +2,7 @@
 
 import json
 import subprocess as sp
+from pathlib import Path
 
 UP, DOWN, RIGHT, LEFT = ('\x1b[' + c for c in 'ABCD')
 
@@ -57,6 +58,22 @@ class TrackArrows:
         self.arrow(LEFT, '> Milestones')
         self.arrow(LEFT, '> Goals & Plan')
         self.assert_size(size)
+
+    def test_saved_workspace_across_restarts(self):
+        saved = self.structured_file().read_bytes()
+        self.doc.unlink()
+        for checkpoint in (False, True):
+            if checkpoint:
+                self.baseline(json.dumps(dict(self.plan, goal='Reviewed goal')).encode())
+            workspace = Path(self.run_weaver('start', '--print-dir').decode().strip())
+            path = workspace / 'progress.json'
+            path.write_bytes(saved)
+            for size in [(32, 10), (49, 13)]:
+                self.start_viewer(size, 'Tracks')
+                self.arrow(RIGHT, '> Goals & Plan')
+                self.read_route(size)
+                self.close()
+                self.assertEqual(path.read_bytes(), saved)
 
     def test_track_arrows_fresh_checkout(self):
         path = self.structured_file()
