@@ -198,7 +198,7 @@ impl Evidence {
             .inputs
             .history
             .as_ref()
-            .map_err(|why| anyhow::anyhow!(*why))?;
+            .map_err(|why| anyhow::anyhow!(why.reason()))?;
         let mut roster = Roster::load(repo)?;
         ensure!(history.matches(&roster), "binding changed");
         roster.bind(state)?;

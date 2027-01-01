@@ -5,6 +5,28 @@ use anyhow::{Context, Result, ensure};
 use serde_json::{Value, json};
 use std::path::Path;
 
+/// A contradictory wake blocks idle credit even when the enrollment cutoff is unusable.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(in crate::watch) enum Failure {
+    Unverified(&'static str),
+    WakeConflict { uncertain: bool },
+}
+
+impl From<&'static str> for Failure {
+    fn from(reason: &'static str) -> Self {
+        Self::Unverified(reason)
+    }
+}
+
+impl Failure {
+    pub(in crate::watch) fn reason(self) -> &'static str {
+        match self {
+            Self::Unverified(reason) => reason,
+            Self::WakeConflict { .. } => "delivery history unverified",
+        }
+    }
+}
+
 #[derive(PartialEq)]
 pub(in crate::watch) struct History {
     pub after: u64,
@@ -149,7 +171,7 @@ fn witness(repo: &Repository, dir: &Path, roster: &Roster) -> Result<Witness> {
     })
 }
 
-pub(in crate::watch) fn load(repo: &Repository) -> Result<History, &'static str> {
+pub(in crate::watch) fn load(repo: &Repository) -> Result<History, Failure> {
     let root = repo
         .common
         .parent()
@@ -163,15 +185,14 @@ pub(in crate::watch) fn load(repo: &Repository) -> Result<History, &'static str>
         .symlink_metadata()
         .is_err_and(|e| e.kind() == std::io::ErrorKind::NotFound)
     {
-        return Err("enrollment missing");
+        return Err("enrollment missing".into());
     }
     checked(&dir, true).map_err(|_| "unsafe enrollment")?;
     let roster = Roster::load(repo).map_err(|_| "Ops identity unverified")?;
     let w = witness(&primary, &dir, &roster).map_err(|_| "enrollment witness unverified")?;
-    let lanes = ledger::read_history(&dir, &w.seal, (&w.scope, &w.goals), &w.follow)
-        .map_err(|_| "delivery history unverified")?;
+    let lanes = ledger::read_history(&dir, &w.seal, (&w.scope, &w.goals), &w.follow)?;
     if !worker_matches(&roster, &w.pins, &lanes) {
-        return Err("worker assignment unverified");
+        return Err("worker assignment unverified".into());
     }
     verify_cooldowns(&w.follow, &lanes.lanes[2])?;
     Ok(History {

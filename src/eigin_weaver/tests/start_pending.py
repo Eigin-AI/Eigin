@@ -168,6 +168,90 @@ class PendingTests:
         self.assertNotIn(digest('w1').encode(), output)
         self.assertIn(b'delivery history unverified', output)
 
+    def test_wake_history(self):
+        self.question()
+        key = self.reply().encode()
+        self.check_owner_status(b'idle under 60s')
+        store = history(self)
+        hb = store / 'heartbeat-604'
+        delivery = hb / 'delivery.json'
+        record = json.loads(delivery.read_text())
+        wake = dict(generation=1, roster=record['roster'], idleFrom=1, idleThrough=61,
+                    idleSeconds=60, samples=2, reservedAt=62, submittedAt=63, workingAt=64,
+                    followAt=0, draftAt=0, goalsAt=0, inboxAt=0)
+        record.update(sent=63, lastWake=wake)
+        save(delivery, record)
+        self.assertIn(b'First: Inbox', self.cli('pending'))
+        conflict = dict(wake, roster=digest('other'))
+        save(delivery, dict(record, lastWake=conflict))
+        self.check_wake_conflict(store, key, uncertain=False)
+        uncertain = dict(conflict, submittedAt=None, workingAt=None)
+        save(delivery, dict(record, phase='uncertain', sent=62, lastWake=uncertain))
+        self.check_wake_conflict(store, key, uncertain=True)
+
+        goals = store / 'goals-wake.json'
+        original = json.loads(goals.read_text())
+        goals.unlink()
+        self.check_wake_conflict(store, key, uncertain=True)
+        save(delivery, dict(record, lastWake=conflict))
+        self.check_wake_conflict(store, key, uncertain=False)
+        save(goals, original)
+
+        save(delivery, dict(record, lastWake=dict(wake, generation=2)))
+        self.assertIn(b'delivery history unverified', self.cli('pending'))
+        assignment = hb / 'assignment.json'
+        roster = save(assignment, dict(json.loads(assignment.read_text()), generation=2))
+        record.update(generation=2, roster=roster)
+        save(delivery, record)
+        self.assertIn(b'First: Inbox', self.cli('pending'))
+        self.check_owner_status(b'blocked')
+        submitted = dict(wake, workingAt=None)
+        save(delivery, dict(record, phase='submitted', lastWake=submitted))
+        self.assertIn(b'awaiting uptake', self.cli('pending'))
+        save(delivery, dict(record, phase='uncertain', sent=62,
+                            lastWake=dict(submitted, submittedAt=None)))
+        self.assertIn(b'reconcile uncertain delivery', self.cli('pending'))
+        now = time.time() - 1
+        save(delivery, dict(record, sent=now, lastWake=dict(wake, submittedAt=now, workingAt=now)))
+        self.assertIn(b'cooldown', self.cli('pending'))
+
+    def check_owner_status(self, status):
+        owner = self.launch(self.repo, options=['--observe'])
+        self.expect(owner, status)
+        owner.terminate()
+        self.exited(owner)
+
+    def check_wake_conflict(self, store, key, uncertain):
+        def snapshot():
+            return {p: p.read_bytes() for root in (store, self.directory.parent)
+                    for p in root.rglob('*') if p.is_file()}
+
+        before = snapshot()
+        reason = b'delivery history unverified'
+        if uncertain:
+            reason += b'; reconcile uncertain delivery'
+        for _ in range(2):
+            out = self.cli('pending')
+            self.assertIn(b'Defer: ' + reason + b'\n', out)
+            self.assertIn(b'Local: Inbox ' + key, out)
+            self.assertNotIn(b'First:', out)
+            owner = self.launch(self.repo, options=['--observe'])
+            self.check_blocked_reply(owner, reason, key)
+            follower = self.launch(self.link)
+            self.check_blocked_reply(follower, reason, key)
+            owner.terminate()
+            self.exited(owner)
+            self.exited(follower)
+            self.assertEqual(before, snapshot())
+
+    def check_blocked_reply(self, proc, reason, key):
+        output = self.expect(proc, reason)
+        self.assertIn(key, output)
+        # Attached views can receive the summary before the owner's status.
+        if b'blocked' not in output:
+            output += self.expect(proc, b'blocked')
+        self.assertNotIn(b'idle', output)
+
     def test_pending_decision(self):
         self.question()
         path = self.directory / 'state.json'

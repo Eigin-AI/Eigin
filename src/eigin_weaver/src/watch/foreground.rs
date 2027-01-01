@@ -2,6 +2,7 @@
 use super::{
     activity::Activity,
     clock::{Episode, Time},
+    observe::history::{self, Failure},
     work::Work,
 };
 use crate::{Repository, live::roster::Roster};
@@ -47,7 +48,11 @@ fn gate(repo: &Repository, roster: &mut Roster) -> Result<Option<Status>> {
         return Ok(Some(Status::Blocked));
     }
     // Never use historical replies as an activity gate without verified enrollment.
-    let after = super::observe::history::load(repo).map_or(u64::MAX, |h| h.after);
+    let after = match history::load(repo) {
+        Ok(history) => history.after,
+        Err(Failure::WakeConflict { .. }) => return Ok(Some(Status::Blocked)),
+        Err(Failure::Unverified(_)) => u64::MAX,
+    };
     // Independent store failures block idle credit, not validated participant listing.
     Ok(match Work::from_snapshot(repo, Some(&state), after) {
         Ok(work) => work_gate(work),

@@ -1,6 +1,6 @@
 //! Strict legacy evidence readers. No repair, migration or re-arming.
 use super::super::activity::Assignment;
-use super::{approval::Approval, inputs::*};
+use super::{approval::Approval, history::Failure, inputs::*};
 use anyhow::{Context, Result, ensure};
 use serde_json::Value;
 use std::path::Path;
@@ -169,6 +169,37 @@ fn flag(v: &Value, key: &str) -> Result<bool> {
 
 pub(super) fn load(dir: &Path, a: &Approval) -> Result<Snapshot> {
     read_history(dir, &a.seal, (&a.scope, &a.goals), &a.follow)
+        .map_err(|failure| anyhow::anyhow!(failure.reason()))
+}
+
+fn heartbeat(dir: &Path, seal: &str) -> Result<(Value, Assignment)> {
+    let hb = dir.join("heartbeat-604");
+    let (record, _) = read(&hb, "delivery.json")?;
+    delivery(&record, seal)?;
+    let assignment = roster(&hb, &record)?;
+    Ok((record, assignment))
+}
+
+fn inbox(dir: &Path, scope: &str) -> Result<(Value, bool)> {
+    let (value, _) = read(dir, "inbox-603/inbox-603.json")?;
+    exact(&value, "scope sent seen")?;
+    ensure!(value["scope"] == scope, "Wrong ledger");
+    let uncertain = requests(&value["seen"], true)?;
+    Ok((value, uncertain))
+}
+
+fn goals(dir: &Path, pin: &str) -> Result<(Value, bool)> {
+    let (value, _) = read(dir, "goals-wake.json")?;
+    exact(&value, "pin sent requests")?;
+    ensure!(value["pin"] == pin, "Wrong ledger");
+    let uncertain = requests(&value["requests"], false)?;
+    Ok((value, uncertain))
+}
+
+fn draft(dir: &Path) -> Result<(Value, bool)> {
+    let (value, _) = read(dir, "draft-state.json")?;
+    let uncertain = flag(&value, "uncertain")? | flag(&value, "failed")?;
+    Ok((value, uncertain))
 }
 
 pub(super) fn read_history(
@@ -176,31 +207,38 @@ pub(super) fn read_history(
     seal: &str,
     (scope, pin): (&str, &str),
     follow: &Value,
+) -> Result<Snapshot, Failure> {
+    const INVALID: &str = "delivery history unverified";
+    let heartbeat = heartbeat(dir, seal).map_err(|_| INVALID)?;
+    let record = &heartbeat.0;
+    let lanes = [inbox(dir, scope), goals(dir, pin), draft(dir)];
+    let follow_uncertain = flag(follow, "uncertain");
+    let uncertain = record["phase"] == "uncertain"
+        || matches!(follow_uncertain, Ok(true))
+        || lanes.iter().any(|lane| matches!(lane, Ok((_, true))));
+    let wake = &record["lastWake"];
+    // A broken lane cannot erase a verified conflict or another lane's uncertainty.
+    if wake["generation"] == record["generation"] && wake["roster"] != record["roster"] {
+        return Err(Failure::WakeConflict { uncertain });
+    }
+    follow_uncertain.map_err(|_| INVALID)?;
+    let [inbox, goals, draft] = lanes.map(|lane| lane.map(|(value, _)| value).map_err(|_| INVALID));
+    snapshot(heartbeat, [inbox?, goals?, draft?], follow, uncertain).map_err(|_| INVALID.into())
+}
+
+fn snapshot(
+    (record, roster): (Value, Assignment),
+    [inbox, goals, draft]: [Value; 3],
+    follow: &Value,
+    uncertain: bool,
 ) -> Result<Snapshot> {
-    let hb = dir.join("heartbeat-604");
-    let (record, _) = read(&hb, "delivery.json")?;
-    delivery(&record, seal)?;
-    let roster = roster(&hb, &record)?;
-    let (inbox, _) = read(dir, "inbox-603/inbox-603.json")?;
-    let (goals, _) = read(dir, "goals-wake.json")?;
-    let (draft, _) = read(dir, "draft-state.json")?;
-    exact(&inbox, "scope sent seen")?;
-    exact(&goals, "pin sent requests")?;
-    ensure!(
-        inbox["scope"] == scope && goals["pin"] == pin,
-        "Wrong ledger"
-    );
-    let mut uncertain = requests(&inbox["seen"], true)? | requests(&goals["requests"], false)?;
-    uncertain |= record["phase"] == "uncertain";
     let mut latest = timestamp(&inbox["sent"])?.max(timestamp(&goals["sent"])?);
     for v in [&draft, follow] {
         ensure!(v.is_object(), "Missing state");
-        uncertain |= flag(v, "uncertain")?;
         if let Some(sent) = v.get("sent") {
             latest = latest.max(timestamp(sent)?);
         }
     }
-    uncertain |= flag(&draft, "failed")?;
     let draft_pending = flag(&draft, "unseen")?;
     Ok(Snapshot {
         roster,
