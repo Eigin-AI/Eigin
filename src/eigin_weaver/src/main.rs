@@ -10,6 +10,7 @@ mod ownership;
 mod private;
 mod progress;
 mod reply;
+mod start;
 mod watch;
 use anyhow::Result;
 use chrono::{DateTime, SecondsFormat, Utc};
@@ -31,6 +32,8 @@ Reconcile uncertain delivery before retrying. Only the viewer confirms wording."
 
 #[derive(Subcommand)]
 enum Action {
+    /// Start or attach to Weaver. Exiting stops the owner or detaches a view.
+    Start(start::Start),
     /// Open Tasks and Goals & Plan.
     Live(live::Live),
     /// Print the structured proposal and matching local duties as JSON.
@@ -210,6 +213,7 @@ fn main() -> Result<()> {
         Action::Outbox(cmd) => cmd.run(&repo),
         Action::Heartbeat(cmd) => cmd.run(&repo),
         Action::Watch(cmd) => cmd.run(&repo),
+        Action::Start(start) => start.run(&repo),
         Action::Live(view) => view.run(&repo),
         Action::Discussion(cmd) => cmd.run(&repo),
         Action::Record(record) => record.save(&repo),
