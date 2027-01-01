@@ -6,7 +6,7 @@
  * commands (`rm -rf`, `sudo`, `dd of=`, …) and the user's `patterns` when
  * `requireConfirmation` is on. In AFK the UI is still present, so that dialog
  * would hang — guardrails only auto-blocks when there's no UI. Its
- * `autoDenyPatterns` (force-push, `terraform apply`, git merge/rebase/reset,
+ * `autoDenyPatterns` (force-push, `terraform apply`, git rebase/reset,
  * …) already hard-block with no dialog, so they never hang either way; only the
  * builtin/matcher-dangerous commands hang. `.pi/extensions/eigin` loads before
  * package extensions, so an eigin `tool_call` handler runs before guardrails'.

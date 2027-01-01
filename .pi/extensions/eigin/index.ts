@@ -20,8 +20,8 @@
  *   stage's role (planner/builder/explorer); the prompt defaults to keeping the
  *   current model. Configure roles with /eigin:role (see workflow/roles.ts).
  * - Lets the agent propose a transition via a confirm dialog (never automatic).
- * - Git: allows commit + non-force push of the current worktree branch;
- *   blocks force-push, merge/rebase/reset, branch/remote mutation,
+ * - Git: allows commits and non-force pushes on the assigned branch;
+ *   asks before incoming merges. Blocks force-push, rebase/reset, branch/remote mutation,
  *   `terraform apply`/`destroy`, and `just infra deploy` (which wraps it).
  *   `main` is protected server-side (no direct/force push; MR-only).
  * - Auto-names new sessions via a one-shot LLM call (/eigin:rename to redo) and
@@ -731,7 +731,7 @@ export default function stageExtension(pi: ExtensionAPI): void {
 
   pi.registerCommand("eigin:afk", {
     description:
-      "Toggle AFK mode. On: auto-approve this extension's own dialogs (stage transitions, model switch, compaction, ask_questions, wait_for_user), block dangerous commands (rm -rf, sudo, …) that guardrails would otherwise prompt on and hang, and hard-deny path access outside the workspace (guardrails' path gate can't prompt unattended). Guardrails' auto-deny patterns (force-push, terraform apply, git merge/rebase/reset) still hard-block as normal. Persisted, so resumed sessions stay AFK.",
+      "Toggle AFK mode. On: auto-approve this extension's own dialogs (stage transitions, model switch, compaction, ask_questions, wait_for_user), block dangerous commands (rm -rf, sudo, …) that guardrails would otherwise prompt on and hang, and hard-deny path access outside the workspace (guardrails' path gate can't prompt unattended). Incoming merges need confirmation and are blocked in AFK. Force-push, terraform apply, git rebase and reset remain blocked. Persisted, so resumed sessions stay AFK.",
     handler: async (args, ctx) => {
       // `/eigin:afk on` / `off` set it explicitly; bare toggle flips state.
       const arg = args.trim().toLowerCase();

@@ -66,11 +66,18 @@
   },
   "permissionGate": {
     "requireConfirmation": true,
+    "patterns": [
+      {
+        "pattern": "\\bgit\\s+(?:(?:-C|-c|--git-dir|--work-tree)\\s+\\S+\\s+|-\\S+\\s+)*merge(?=\\s|$|[;&|])",
+        "regex": true,
+        "description": "Confirm the current destination is the worker’s assigned branch. Never merge into main or another worker’s branch."
+      }
+    ],
     "autoDenyPatterns": [
       {
-        "pattern": "\\bgit\\s+(?:-\\S+\\s+)*(?:merge|rebase|reset)\\b",
+        "pattern": "\\bgit\\s+(?:(?:-C|-c|--git-dir|--work-tree)\\s+\\S+\\s+|-\\S+\\s+)*(?:rebase|reset|merge\\s+--(?:abort|quit))\\b",
         "regex": true,
-        "description": "History-rewriting/integrating git — merge, rebase, and reset stay the user's to run (they can rewrite history or disturb the main worktree). Plain `git commit` and non-force `git push` of a worktree branch are allowed. Read-only git (status/log/diff/show) is fine."
+        "description": "Leave history rewrites and discarding an in-progress merge to the user. Preserve staged changes and conflict resolutions."
       },
       {
         "pattern": "\\bgit\\s+push\\b.*(?:--force\\b|--force-with-lease\\b|(?:^|\\s)-f\\b)",

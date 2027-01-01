@@ -2,7 +2,7 @@
 
 Open the GitLab MR, then hand off the git commands and publish the release.
 
-The merge action itself is always manual, performed by the user.
+The user accepts the release MR.
 Per `.pi/guidance/git-policy.md`, you commit and push the worktree branch yourself; history-rewriting and remote mutations stay with the user.
 
 Signpost briefly what you expect the user to do — keep the flow tight and self-evident.
