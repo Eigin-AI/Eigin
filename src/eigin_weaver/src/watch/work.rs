@@ -3,7 +3,7 @@ use crate::{
     Repository,
     discussion::{Discussion, Status},
     heartbeat::Block,
-    reply::Book,
+    reply::{Book, Question},
 };
 use anyhow::{Result, ensure};
 use eigin_weaver::{Attempts, Cause, Delivery, Duty, Snapshot, State};
@@ -31,6 +31,14 @@ pub(super) struct Work {
     inbox_deferred: bool,
 }
 
+/// Evidence for one work evaluation, independent of enrollment.
+pub(super) struct Obligations<'a> {
+    pub state: Option<&'a Snapshot>,
+    pub book: &'a Book,
+    pub discussion: &'a Discussion,
+    pub blocked: bool,
+}
+
 impl Work {
     pub fn read(repo: &Repository, after: u64) -> Result<Self> {
         Self::from_snapshot(repo, repo.load()?.as_ref(), after)
@@ -48,25 +56,57 @@ impl Work {
             return Ok(work);
         }
         let book = Book::load(repo)?;
-        if let Some(s) = state {
-            if let Some(d) = s.duties.iter().find(|d| d.id == "self-host-585") {
-                work.follow(d)?;
-            }
-            if Block::current(repo, s, &book)?.is_some() {
-                work.gate = Some("blocked");
-            }
+        let blocked = state
+            .map(|s| Block::current(repo, s, &book))
+            .transpose()?
+            .flatten()
+            .is_some();
+        let discussion = Discussion::load(repo)?;
+        let obligations = Obligations {
+            state,
+            book: &book,
+            discussion: &discussion,
+            blocked,
+        };
+        Self::evaluate(obligations, Some(after))
+    }
+
+    /// Only verified enrollment permits the legacy decision cutoff.
+    pub(super) fn evaluate(input: Obligations<'_>, after: Option<u64>) -> Result<Self> {
+        let mut work = Self::default();
+        if let Some(s) = input.state.filter(|s| s.track == "weaver")
+            && let Some(d) = s.duties.iter().find(|d| d.id == "self-host-585")
+        {
+            work.follow(d)?;
         }
-        work.goals(repo)?;
-        if let Some((id, revision)) = state.and_then(|s| book.reference(s, after)) {
-            if work.inbox_deferred {
-                work.gate = Some("safety");
+        if input.blocked {
+            work.gate = Some("blocked");
+        }
+        work.goals(input.discussion)?;
+        if let Some(state) = input.state {
+            work.inbox(state, input.book, after);
+        }
+        Ok(work)
+    }
+
+    fn inbox(&mut self, state: &Snapshot, book: &Book, after: Option<u64>) {
+        let Some(cutoff) = after else {
+            self.pending |= state
+                .duties
+                .iter()
+                .filter_map(|d| Question::from_duty(&state.track, d))
+                .any(|q| book.answered(&q) && !book.acknowledged(&q));
+            return;
+        };
+        if let Some((id, revision)) = book.reference(state, cutoff) {
+            if self.inbox_deferred {
+                self.gate = Some("safety");
             }
-            work.queue.push(Wake::Inbox {
+            self.queue.push(Wake::Inbox {
                 id: id.to_owned(),
                 revision,
             });
         }
-        Ok(work)
     }
 
     fn follow(&mut self, d: &Duty) -> Result<()> {
@@ -119,8 +159,7 @@ impl Work {
         }
     }
 
-    fn goals(&mut self, repo: &Repository) -> Result<()> {
-        let thread = Discussion::load(repo)?;
+    fn goals(&mut self, thread: &Discussion) -> Result<()> {
         if let Some(round) = thread.latest() {
             match round.status {
                 Status::Queued => {

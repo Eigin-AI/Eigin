@@ -184,6 +184,7 @@ impl WaitKey {
 }
 
 pub(crate) struct Roster {
+    pub(crate) track: String,
     raw: Vec<u8>,
     pins: Vec<Pin>,
     tasks: Vec<String>,
@@ -194,10 +195,22 @@ pub(crate) struct Roster {
 }
 
 impl Roster {
+    /// Remember the startup file without accepting any participant or track from it.
+    pub(crate) fn input_digest(repo: &Repository) -> Option<[u8; 32]> {
+        Some(Sha256::digest(input(repo).ok()??).into())
+    }
+
     pub(crate) fn load(repo: &Repository) -> Result<Self> {
+        let state = repo.load()?.context("Missing state")?;
+        repo.check_track(&state.track)?;
+        Self::for_selection(repo, &state)
+    }
+
+    /// Check bindings against the already validated repository selection.
+    pub(crate) fn for_selection(repo: &Repository, state: &Snapshot) -> Result<Self> {
         let raw = input(repo)?.context("Missing bindings")?;
         watch::parse(&raw)?;
-        let bindings = decode(&raw, &repo.common, "weaver")?;
+        let bindings = decode(&raw, &repo.common, &state.track)?;
         let mut pins = vec![bindings.ops.context("Missing Orchestrator")?];
         let mut workers: Vec<_> = bindings.pins.into_iter().collect();
         workers.sort_by(|a, b| a.0.cmp(&b.0));
@@ -212,6 +225,7 @@ impl Roster {
             "Ambiguous roster"
         );
         Ok(Self {
+            track: state.track.clone(),
             raw,
             pins,
             tasks,
@@ -223,13 +237,13 @@ impl Roster {
     }
 
     pub(crate) fn preview_valid(&self, repo: &Repository) -> bool {
-        if !self.unchanged(repo) || repo.check_track("weaver").is_err() {
+        if !self.unchanged(repo) || repo.check_track(&self.track).is_err() {
             return false;
         }
         let Ok(Some(state)) = repo.load() else {
             return false;
         };
-        state.track == "weaver"
+        state.track == self.track
             && state.duties.len() == self.duties.len()
             && state.duties.iter().all(|d| {
                 self.duties.get(&d.id) == Some(&d.owner)
@@ -303,7 +317,7 @@ impl Roster {
 
     /// Bind worker duties only. Ops timers still pass through the normal work gates.
     pub(crate) fn bind(&mut self, state: &Snapshot) -> Result<()> {
-        ensure!(state.track == "weaver", "Wrong track");
+        ensure!(state.track == self.track, "Wrong track");
         self.check_duties(state)?;
         let mut waits = BTreeMap::new();
         for d in &state.duties {
@@ -362,7 +376,7 @@ impl Roster {
 
     /// Never retire a worker from a missing row or a terminal status.
     pub(crate) fn reconcile(&mut self, state: &Snapshot) -> Result<bool> {
-        ensure!(state.track == "weaver", "Wrong track");
+        ensure!(state.track == self.track, "Wrong track");
         let mut advanced = false;
         for (id, key) in &mut self.waits {
             let duty = state
@@ -386,7 +400,7 @@ impl Roster {
     }
 
     pub(crate) fn follow(&mut self, repo: &Repository) -> Result<()> {
-        repo.check_track("weaver")?;
+        repo.check_track(&self.track)?;
         let state = repo.load()?.context("Missing state")?;
         self.reconcile(&state)?;
         self.check_duties(&state)
@@ -414,9 +428,10 @@ impl Roster {
 
     pub(crate) fn candidate(&mut self, repo: &Repository, cancel: &AtomicBool) -> Result<Self> {
         let mut next = Self::load(repo)?;
+        ensure!(self.track == next.track, "Changed selection");
         ensure!(self.pins[0] == next.pins[0], "Changed Ops");
         let state = repo.load()?.context("Missing state")?;
-        repo.check_track("weaver")?;
+        repo.check_track(&self.track)?;
         self.reconcile(&state)?;
         self.check_duties(&state)?;
         next.bind(&state)?;
@@ -439,8 +454,11 @@ impl Roster {
         ensure!(next.unchanged(repo), "Changed input");
         let after = repo.load()?.context("Missing state")?;
         self.reconcile(&after)?;
-        ensure!(state.duties.len() == after.duties.len(), "Changed duties");
-        repo.check_track("weaver")?;
+        ensure!(
+            serde_json::to_vec(&state)? == serde_json::to_vec(&after)?,
+            "Changed duties"
+        );
+        repo.check_track(&self.track)?;
         next.bind(&after)?;
         next.retain_results(self);
         self.retain_results(&next);

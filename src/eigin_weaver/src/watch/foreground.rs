@@ -2,7 +2,7 @@
 use super::{
     activity::Activity,
     clock::{Episode, Time},
-    observe::history::{self, Failure},
+    pending::Reading,
     work::Work,
 };
 use crate::{Repository, live::roster::Roster};
@@ -26,15 +26,17 @@ pub(super) struct Track {
     episode: Option<Episode>,
 }
 
-fn gate(repo: &Repository, roster: &mut Roster) -> Result<Option<Status>> {
-    let Some(state) = repo.load()? else {
+fn gate(reading: &Reading, roster: &mut Roster) -> Result<Option<Status>> {
+    let Some(state) = &reading.state else {
         return Ok(Some(Status::Track));
     };
-    repo.check_track("weaver")?;
-    if roster.reconcile(&state)? {
+    if !reading.matches(roster) {
+        return Ok(Some(Status::Changed));
+    }
+    if roster.reconcile(state)? {
         return Ok(Some(Status::Rearmed));
     }
-    if roster.bind(&state).is_err() {
+    if roster.bind(state).is_err() {
         return Ok(Some(Status::Confirm));
     }
     if state
@@ -44,19 +46,16 @@ fn gate(repo: &Repository, roster: &mut Roster) -> Result<Option<Status>> {
     {
         return Ok(Some(Status::Unsafe));
     }
-    if state.duties.iter().any(super::pending::track_hold) {
+    if state
+        .duties
+        .iter()
+        .any(|d| matches!(d.state, eigin_weaver::State::Held { .. }))
+    {
         return Ok(Some(Status::Blocked));
     }
-    // Never use historical replies as an activity gate without verified enrollment.
-    let after = match history::load(repo) {
-        Ok(history) => history.after,
-        Err(Failure::WakeConflict { .. }) => return Ok(Some(Status::Blocked)),
-        Err(Failure::Unverified(_)) => u64::MAX,
-    };
-    // Independent store failures block idle credit, not validated participant listing.
-    Ok(match Work::from_snapshot(repo, Some(&state), after) {
-        Ok(work) => work_gate(work),
-        Err(_) => Some(Status::Unsafe),
+    Ok(match reading.work() {
+        Some(work) => work_gate(work),
+        None => Some(Status::Unsafe),
     })
 }
 
@@ -71,34 +70,45 @@ fn work_gate(work: Work) -> Option<Status> {
     }
 }
 
+impl Status {
+    fn is_idle(self) -> bool {
+        matches!(
+            self,
+            Self::Idle | Self::Minute | Self::Solo | Self::SoloMinute
+        )
+    }
+}
+
 impl Track {
     fn sample(
         &mut self,
-        repo: &Repository,
-        roster: &mut Roster,
-        cancel: &AtomicBool,
+        start: Time,
+        activity: Result<Activity, Status>,
+        solo: bool,
     ) -> (Time, Status) {
-        let start = Time::now();
-        let activity = Self::check(repo, roster, cancel);
         let at = Time::now();
         let status = match activity {
             Err(status) => status,
             Ok(_) if !at.follows(start) || at.gap_ms(start) >= 4000 => Status::Unavailable,
             Ok(active) => self.observe(active, at),
         };
-        (at, status.with_solo(roster.solo()))
+        (at, status.with_solo(solo))
     }
 
     fn check(
         repo: &Repository,
         roster: &mut Roster,
         cancel: &AtomicBool,
+        first: &Reading,
     ) -> Result<Activity, Status> {
         if !roster.unchanged(repo) {
             return Err(Status::Changed);
         }
-        let before = gate(repo, roster).map_err(|_| Status::Track)?;
-        if let Some(status @ (Status::Rearmed | Status::Track | Status::Confirm)) = before {
+        let before = gate(first, roster).map_err(|_| Status::Track)?;
+        if let Some(
+            status @ (Status::Rearmed | Status::Track | Status::Confirm | Status::Changed),
+        ) = before
+        {
             return Err(status);
         }
         // A delivery gate still permits participant evidence but never an editor probe.
@@ -109,24 +119,45 @@ impl Track {
         let active = activity
             .map_err(|_| Status::Unavailable)?
             .ok_or(Status::Changed)?;
-        if let Some(status) = gate(repo, roster).map_err(|_| Status::Track)?.or(before) {
+        let last = Reading::selected(repo, Some(roster));
+        if let Some(status) = gate(&last, roster).map_err(|_| Status::Track)?.or(before) {
             return Err(status);
         }
+        if !first.unchanged(&last) {
+            return Err(Status::Blocked);
+        }
+        Self::participant_status(active, roster, &last)
+    }
+
+    fn participant_status(
+        active: Activity,
+        roster: &Roster,
+        reading: &Reading,
+    ) -> Result<Activity, Status> {
         if roster.has_finish() {
             return Err(Status::Review);
         }
         // A saved notice gates idle credit without overriding observed work.
-        if roster.review() && !matches!(active, Activity::Working | Activity::Worker) {
+        if matches!(active, Activity::Working | Activity::Worker) {
+            return Ok(active);
+        }
+        if roster.review() || Self::pending_duty(reading) {
             return Err(Status::Blocked);
         }
         Ok(active)
     }
 
+    fn pending_duty(reading: &Reading) -> bool {
+        reading.state.as_ref().is_some_and(|s| {
+            s.duties.iter().any(|d| {
+                d.progress.as_ref().is_some_and(|p| p.pending.is_some())
+                    || d.status(chrono::Utc::now()) == eigin_weaver::Status::Overdue
+            })
+        })
+    }
+
     fn record(&mut self, status: Status) -> Status {
-        if !matches!(
-            status,
-            Status::Idle | Status::Minute | Status::Solo | Status::SoloMinute
-        ) {
+        if !status.is_idle() {
             self.episode = None;
         }
         status
@@ -151,10 +182,10 @@ impl Track {
     }
 }
 
-type Reading = (Time, Status, Option<super::pending::Summary>);
+type Published = (Time, Status, Option<super::pending::Summary>);
 
 pub(crate) struct Observer {
-    latest: Arc<Mutex<Reading>>,
+    latest: Arc<Mutex<Published>>,
     cancel: Arc<AtomicBool>,
     worker: Option<thread::JoinHandle<()>>,
 }
@@ -171,12 +202,10 @@ impl Observer {
             let mut due = Instant::now();
             while !stop.load(Ordering::Relaxed) {
                 if Instant::now() >= due {
-                    let (at, status) = owner.sample(&repo, &stop);
+                    let result = owner.observe(&repo, &stop);
                     if stop.load(Ordering::Relaxed) {
                         break;
                     }
-                    let summary = super::pending::summary(&repo, owner.roster.as_ref(), at.wall);
-                    let result = (at, status, Some(summary));
                     *output.lock().unwrap() = result;
                     due = Instant::now() + Duration::from_secs(2);
                 }
@@ -236,29 +265,49 @@ impl Preview {
 struct Owner {
     track: Track,
     roster: Option<Roster>,
+    startup_bindings: Option<[u8; 32]>,
     paused: Option<Status>,
     preview: Option<Preview>,
 }
 
 impl Owner {
     fn new(repo: &Repository) -> Self {
-        let mut roster = Roster::load(repo).ok();
-        let active = roster.as_mut().is_some_and(|r| {
-            repo.load()
-                .ok()
-                .flatten()
-                .is_some_and(|state| r.bind(&state).is_ok())
-                && !r.solo()
-        });
+        let state = repo
+            .load()
+            .ok()
+            .flatten()
+            .filter(|s| repo.check_track(&s.track).is_ok());
+        let mut roster = state
+            .as_ref()
+            .and_then(|s| Roster::for_selection(repo, s).ok());
+        let active = roster
+            .as_mut()
+            .zip(state.as_ref())
+            .is_some_and(|(r, s)| r.bind(s).is_ok() && !r.solo());
         Self {
             track: Track::default(),
             roster,
+            startup_bindings: if state.is_none() {
+                Roster::input_digest(repo)
+            } else {
+                None
+            },
             paused: (!active).then_some(Status::Bindings),
             preview: None,
         }
     }
 
-    fn sample(&mut self, repo: &Repository, stop: &AtomicBool) -> (Time, Status) {
+    fn observe(&mut self, repo: &Repository, stop: &AtomicBool) -> Published {
+        let first = Reading::selected(repo, self.roster.as_ref());
+        let (at, mut status) = self.sample(repo, stop, &first);
+        let (summary, stable) = first.finish(repo, self.roster.as_ref(), at.wall);
+        if !stable && status.is_idle() {
+            status = Status::Blocked.with_solo(self.roster.as_ref().is_some_and(Roster::solo));
+        }
+        (at, self.track.record(status), Some(summary))
+    }
+
+    fn sample(&mut self, repo: &Repository, stop: &AtomicBool, first: &Reading) -> (Time, Status) {
         let Some(roster) = self.roster.as_mut() else {
             return (Time::now(), Status::Bindings);
         };
@@ -274,13 +323,17 @@ impl Owner {
                     },
                 )
             }
-            None => self.track.sample(repo, roster, stop),
+            None => {
+                let start = Time::now();
+                let activity = Track::check(repo, roster, stop, first);
+                self.track.sample(start, activity, roster.solo())
+            }
         };
         if matches!(status, Status::Confirm | Status::Changed) {
             self.paused = Some(status);
         }
         self.expire(repo, status);
-        (at, self.track.record(status))
+        (at, status)
     }
 
     // A single outstanding preview belongs to this uninterrupted assignment generation.
@@ -316,6 +369,14 @@ impl Owner {
     ) -> Result<[u8; 32]> {
         use anyhow::{Context, ensure};
         let previous = self.preview.take();
+        // Recovery still requires preview and confirmation against the original file.
+        if self.roster.is_none()
+            && let Some(digest) = self.startup_bindings
+        {
+            let restored = Roster::load(repo)?;
+            ensure!(digest == restored.digest(), "Changed startup bindings");
+            self.roster = Some(restored);
+        }
         let current = self.roster.as_mut().context("No fixed Ops")?;
         if request.mode == b'c' {
             let preview = previous.context("Missing preview")?;

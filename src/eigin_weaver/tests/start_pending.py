@@ -61,17 +61,23 @@ def history(f, after=12):
 
 class PendingTests:
     def question(self):
-        self.cli('record', '--track', 'weaver', '--id', 'self-host-585', '--owner', 'Ops',
+        self.cli('record', '--track', self.track, '--id', 'self-host-585', '--owner', 'Ops',
                  '--next', 'Review', '--event', 'Daniel decision: private-question',
                  '--deadline', '2099-01-02T03:04:05Z', '--attempts', '1')
 
     def reply(self):
+        self.prepare_question()
+        return self.save_answer()
+
+    def prepare_question(self):
         path = self.directory / 'state.json'
         state = json.loads(path.read_text())
         duty = state['duties'][-1]
         duty['progress'].update(revision=13, last=dict(revision=12, reason='fixture'))
         save(path, state)
-        q = dict(track='weaver', task='self-host-585', revision=13, owner='Ops',
+
+    def save_answer(self):
+        q = dict(track=self.track, task='self-host-585', revision=13, owner='Ops',
                  question='Daniel decision: private-question')
         answer = 'private-answer'
         key = digest(compact(['task-reply-v1', list(bytes(self.repo / '.git')), q, answer]))
@@ -225,10 +231,35 @@ class PendingTests:
         self.assertNotIn(digest('w1').encode(), output)
         self.assertIn(b'delivery history unverified', output)
 
+    def test_unsafe_history_and_unseen_draft(self):
+        self.question()
+        self.prepare_question()
+        store = history(self)
+        owner = self.launch(self.repo, options=['--observe'])
+        self.expect(owner, b'idle under 60s')
+        follow = store / 'follow-state.json'
+        enrolled = json.loads(follow.read_text())
+        save(follow, dict(enrolled, floor=14))
+        self.expect(owner, b'unsafe')
+        self.expect(owner, b'follow revision unverified')
+        save(follow, enrolled)
+        self.expect(owner, b'idle under 60s')
+        draft = store / 'draft-state.json'
+        original = json.loads(draft.read_text())
+        save(draft, dict(original, unseen=True))
+        self.expect(owner, b'blocked')
+        self.expect(owner, b'draft pending')
+        save(draft, original)
+        self.expect(owner, b'idle under 60s')
+        draft.write_text('broken')
+        self.expect(owner, b'unsafe')
+        save(draft, original)
+        self.expect(owner, b'idle under 60s')
+
     def test_wake_history(self):
         self.question()
         key = self.reply().encode()
-        self.check_owner_status(b'idle under 60s')
+        self.check_owner_status(b'blocked')
         store = history(self)
         hb = store / 'heartbeat-604'
         delivery = hb / 'delivery.json'

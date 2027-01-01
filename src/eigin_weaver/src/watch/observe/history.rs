@@ -172,7 +172,10 @@ fn witness(repo: &Repository, dir: &Path, roster: &Roster) -> Result<Witness> {
     })
 }
 
-pub(in crate::watch) fn load(repo: &Repository) -> Result<History, Failure> {
+pub(in crate::watch) fn load(
+    repo: &Repository,
+    roster: Option<&Roster>,
+) -> Result<History, Failure> {
     let root = repo
         .common
         .parent()
@@ -189,10 +192,13 @@ pub(in crate::watch) fn load(repo: &Repository) -> Result<History, Failure> {
         return Err("enrollment missing".into());
     }
     checked(&dir, true).map_err(|_| "unsafe enrollment")?;
-    let roster = Roster::load(repo).map_err(|_| "Ops identity unverified")?;
-    let w = witness(&primary, &dir, &roster).map_err(|_| "enrollment witness unverified")?;
+    let roster = roster.ok_or("Ops identity unverified")?;
+    if roster.track != "weaver" {
+        return Err("enrollment missing".into());
+    }
+    let w = witness(&primary, &dir, roster).map_err(|_| "enrollment witness unverified")?;
     let lanes = ledger::read_history(&dir, &w.seal, (&w.scope, &w.goals), &w.follow)?;
-    if !worker_matches(&roster, &w.pins, &lanes) {
+    if !worker_matches(roster, &w.pins, &lanes) {
         return Err("worker assignment unverified".into());
     }
     verify_cooldowns(&w.follow, &lanes.lanes[2])?;
@@ -339,8 +345,20 @@ impl History {
         Ok(())
     }
 
+    /// Neither a reservation in doubt nor a submitted wake proves completion.
+    pub fn unresolved_delivery(&self) -> bool {
+        self.lanes.uncertain
+            || self.lanes.draft_pending
+            || self.lanes.delivery["phase"] == "submitted"
+    }
+
     pub fn submitted(&self, key: &str, inbox: bool) -> bool {
         self.lanes.submitted(key, inbox)
+    }
+
+    /// Only the exact enrolled follow revision verifies the history cutoff.
+    pub fn matches_revision(&self, revision: Option<u64>) -> bool {
+        revision == Some(self.floor)
     }
 
     pub fn gate(&self, revision: Option<u64>, now: f64) -> Option<&'static str> {
@@ -348,7 +366,7 @@ impl History {
         if s.uncertain {
             return Some("reconcile uncertain delivery");
         }
-        if revision != Some(self.floor) {
+        if !self.matches_revision(revision) {
             return Some("follow revision unverified");
         }
         if s.roster.mode != "active" {
