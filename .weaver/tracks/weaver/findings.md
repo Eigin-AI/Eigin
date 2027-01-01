@@ -53,6 +53,14 @@ The goal stayed the same when the immediate priority changed. A fresh reader had
 
 **Before live use:** Establish who can issue and revoke delegation and how credentials stay out of worker reach. The fixture used mutually authenticated TLS with temporary test identities. It did not demonstrate isolation between processes running as the same user. Keep remote answers off until that boundary is verified. Test the original dialog alongside a real client, including disconnects, disposal and worker resumption. A receipt alone cannot prove the worker continued. The production transport remains open.
 
+## Squash merges in a stack · #585 / !449–!454
+
+**Observation:** Daniel encountered three costs while landing the Weaver stack with mandatory squash merges:
+
+- Base first: squash replaces the parent commit on `main`. Descendants still refer to the original parent, so later merges can conflict over changes already integrated. Resolving !450 after !449 briefly left the `read_input` call and signature out of sync.
+- Head first: folding children into their parents preserves the code, but `main` shows one combined change. Tracing each change back to its MR requires following the links in GitLab. After !450 landed, #609–612 still showed as open.
+- Either order: CI runs on the initial MR and can run again when integration changes its head or target. Budget for two runs per MR when planning a stack.
+
 ## Guardrail waits and apparent progress · #585 / #613
 
 **Observation:** A tool call took more than four hours while the watcher saw Ops as busy. Daniel identified a guardrail wait. The worker had finished and was waiting for review. A busy session can be waiting for a decision. Track the reason and duration separately from progress. Preserve the guardrail and never treat an unresolved permission prompt as a blank editor.
