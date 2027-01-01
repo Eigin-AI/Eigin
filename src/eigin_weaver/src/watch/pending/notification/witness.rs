@@ -26,7 +26,7 @@ struct Attempt {
 }
 
 impl Witness {
-    fn load(dir: &File) -> Result<Self> {
+    pub(super) fn load(dir: &File) -> Result<Self> {
         let file = private::open_snapshot(dir)?.context("missing recording witness")?;
         let mut bytes = Vec::new();
         file.take(65537).read_to_end(&mut bytes)?;

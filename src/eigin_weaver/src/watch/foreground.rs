@@ -167,7 +167,10 @@ impl Observer {
             while !stop.load(Ordering::Relaxed) {
                 if Instant::now() >= due {
                     let (at, status) = owner.sample(&repo, &stop);
-                    let summary = super::pending::summary(&repo, owner.roster.as_ref());
+                    if stop.load(Ordering::Relaxed) {
+                        break;
+                    }
+                    let summary = super::pending::summary(&repo, owner.roster.as_ref(), at.wall);
                     let result = (at, status, Some(summary));
                     *output.lock().unwrap() = result;
                     due = Instant::now() + Duration::from_secs(2);
@@ -189,12 +192,17 @@ impl Observer {
 
     /// Discard stale health even when a sampler stalls.
     pub(crate) fn current(&self) -> (i64, Status, Option<super::pending::Summary>) {
-        let (at, status, summary) = self.latest.lock().unwrap().clone();
-        if Time::now().follows(at) {
-            (at.wall, status, summary)
-        } else {
-            (at.wall, Status::Stale, None)
+        let mut latest = self.latest.lock().unwrap();
+        let (at, status, summary) = &mut *latest;
+        let now = Time::now();
+        if !now.follows(*at) {
+            *status = Status::Stale;
+            *summary = None;
         }
+        if let Some(summary) = summary {
+            summary.expire(now.wall.max(at.wall.saturating_add(now.gap_ms(*at))));
+        }
+        (at.wall, *status, summary.clone())
     }
 }
 

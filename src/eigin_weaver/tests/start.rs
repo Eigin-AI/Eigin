@@ -27,6 +27,8 @@ fn native_observation() {
     observation(&[
         "Assignments.test_assignment_cycle",
         "Assignments.test_pending_restart",
+        "Assignments.test_delivery_reports",
+        "Assignments.test_delivery_phones",
         "Assignments.test_pending_history",
         "Assignments.test_pending_decision",
         "Assignments.test_working_notice",

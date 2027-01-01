@@ -1,5 +1,6 @@
 mod fixture;
 mod restart;
+mod supervised;
 use super::*;
 use Outcome::*;
 use fixture::*;
