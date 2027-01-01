@@ -94,7 +94,7 @@ class AssignmentTests:
                 peer.sendall(b'!')
                 self.exited(view)
 
-    def test_mid_sample_replacement(self):
+    def during_sample(self, change):
         fifo = self.root / 'block'
         os.mkfifo(fifo)
         owner = self.launch(self.repo, options=['--observe'])
@@ -109,9 +109,13 @@ class AssignmentTests:
         else:
             self.fail('Missing sampler')
         with os.fdopen(writer, 'w') as pipe:
-            self.save(dict(self.config, tasks=[]))
+            change()
             fifo.unlink()
             pipe.write('continue\n')
+        return owner
+
+    def test_mid_sample_replacement(self):
+        owner = self.during_sample(lambda: self.save(dict(self.config, tasks=[])))
         output = self.expect(owner, b'bindings changed')
         self.assertNotIn(b'idle', output)
         self.assertNotIn('editor', (self.root / 'calls').read_text())

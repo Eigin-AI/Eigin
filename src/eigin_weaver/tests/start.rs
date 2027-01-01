@@ -23,6 +23,11 @@ fn observation(cases: &[&str]) {
 }
 
 #[test]
+fn selected_track() {
+    observation(&["Selected"]);
+}
+
+#[test]
 fn native_observation() {
     observation(&[
         "Assignments.test_assignment_cycle",
@@ -31,6 +36,7 @@ fn native_observation() {
         "Assignments.test_delivery_phones",
         "Assignments.test_pending_history",
         "Assignments.test_wake_history",
+        "Assignments.test_unsafe_history_and_unseen_draft",
         "Assignments.test_pending_decision",
         "Assignments.test_working_notice",
         "Assignments.test_working_event",

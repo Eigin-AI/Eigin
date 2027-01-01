@@ -27,6 +27,7 @@ WEAVER = str(Path(sys.argv.pop()).resolve())
 class Fixture(unittest.TestCase):
     checkout = "main"
     task = "demo"
+    track = "weaver"
 
     def setUp(self):
         tmp = tempfile.TemporaryDirectory()
@@ -105,13 +106,13 @@ class Fixture(unittest.TestCase):
 
     def linked_workspace(self):
         for repo in (self.repo, self.link):
-            track = repo / '.weaver/tracks/weaver'
+            track = repo / '.weaver/tracks' / self.track
             track.mkdir(parents=True)
             (track / 'README.md').write_text('---\narchived: false\nmilestones: []\n---\n# Offline\n')
         self.shared_home = self.env['HOME']
         directory = Path(sp.check_output([WEAVER, 'start', '--print-dir'], cwd=self.repo,
                                          env=self.env, text=True).strip())
-        sp.run([WEAVER, 'record', '--track', 'weaver', '--id', self.task, '--owner', 'Ops',
+        sp.run([WEAVER, 'record', '--track', self.track, '--id', self.task, '--owner', 'Ops',
                 '--next', 'Read', '--event', 'done', '--deadline', '2099-01-02T03:04:05Z'],
                cwd=self.repo, env=self.env, check=True)
         return directory

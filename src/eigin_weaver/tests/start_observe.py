@@ -16,6 +16,7 @@ sys.path.insert(0, str(Path(__file__).parent))
 import start_terminal as terminal
 from start_coverage import AssignmentTests
 from start_pending import PendingTests
+from start_selected import SelectedTests
 
 
 class ObservationFixture(terminal.Fixture):
@@ -42,7 +43,7 @@ esac
         herdr.chmod(0o700)
         self.ops = dict(pane='ops', terminal='original', session='private-ops')
         self.worker = dict(task='demo', pane='dev', terminal='other', session='private-worker')
-        self.config = dict(repository=str(self.repo / '.git'), track='weaver',
+        self.config = dict(repository=str(self.repo / '.git'), track=self.track,
                            ops=self.ops, tasks=[self.worker])
         self.save(self.config)
         self.agents()
@@ -397,6 +398,13 @@ class PortableOwner(ObservationFixture):
         view = self.launch(self.link, True, ['--observe'])
         frames = terminal.Frames(view.fd, (100, 24))
         frames.wait(['Attached', 'Native read-only', 'idle under 60s'])
+        if self.track != 'weaver':
+            path = self.directory / 'state.json'
+            missing = path.rename(self.directory / 'missing')
+            self.expect(owner, b'check track state')
+            start = time.monotonic()
+            missing.rename(path)
+            self.expect(owner, b'idle under 60s')
         output = self.expect(owner, b'idle verified 60s+', timeout=75)
         self.assertGreaterEqual(time.monotonic() - start, 60)
         self.assertNotIn(b'idle under', output)
@@ -417,9 +425,16 @@ class PortableOwner(ObservationFixture):
 
 
 class HomeOwner(PortableOwner):
+    track = 'track-' + secrets.token_hex(4)
     checkout = 'other ' + secrets.token_hex(4)
     task = 'job-' + secrets.token_hex(4)
     abbreviated = True
+
+
+class Selected(SelectedTests, ObservationFixture):
+    def setUp(self):
+        self.track = "track-" + secrets.token_hex(6)
+        super().setUp()
 
 
 class Assignments(PendingTests, AssignmentTests, ObservationFixture):

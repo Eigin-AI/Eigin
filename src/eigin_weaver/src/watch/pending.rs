@@ -9,6 +9,7 @@ pub(crate) use report::Report;
 use super::{
     observe::history::{self, Failure, History, Timer},
     storage::digest,
+    work::{Obligations, Work},
 };
 use crate::{
     Repository,
@@ -45,6 +46,7 @@ fn valid_reason(reason: &str) -> bool {
     matches!(
         reason,
         "hold"
+            | "manual review only"
             | "unknown delivery"
             | "human blocker"
             | "Inbox or blocker unavailable"
@@ -215,42 +217,98 @@ struct Inputs {
     bindings: Option<[u8; 32]>,
 }
 
-struct Reading {
+pub(super) struct Reading {
     inputs: Inputs,
-    state: Option<Snapshot>,
+    pub(super) state: Option<Snapshot>,
     book: Option<Book>,
 }
 
 impl Reading {
-    fn gate(&self, now: DateTime<Utc>) -> Option<&'static str> {
-        let revision = self
-            .state
+    /// Compare the final inventory with the evidence used before sampling participants.
+    pub(super) fn finish(
+        self,
+        repo: &Repository,
+        owner: Option<&Roster>,
+        sample: i64,
+    ) -> (Summary, bool) {
+        let (inventory, report) =
+            checked_inventory(repo, owner, self, || Self::selected(repo, owner));
+        checked_summary(inventory, report, sample)
+    }
+
+    pub(super) fn matches(&self, roster: &Roster) -> bool {
+        self.inputs.bindings == Some(roster.digest())
+    }
+
+    pub(super) fn unchanged(&self, other: &Self) -> bool {
+        self.inputs == other.inputs
+    }
+
+    pub(super) fn work(&self) -> Option<Work> {
+        let after = match &self.inputs.history {
+            Ok(h) if !h.matches_revision(self.follow_revision()) => return None,
+            Ok(h) if !h.unresolved_delivery() => Some(h.after),
+            Ok(_) | Err(Failure::WakeConflict { .. }) => {
+                let mut work = Work::default();
+                work.gate = Some("paused");
+                return Some(work);
+            }
+            Err(Failure::Unverified("enrollment missing")) => None,
+            Err(Failure::Unverified(_)) => return None,
+        };
+        let obligations = Obligations {
+            state: self.state.as_ref(),
+            book: self.book.as_ref()?,
+            discussion: self.inputs.discussion.as_ref()?,
+            blocked: self.inputs.blocker.as_ref()?.is_some(),
+        };
+        Work::evaluate(obligations, after).ok()
+    }
+
+    fn follow_revision(&self) -> Option<u64> {
+        self.state
             .as_ref()
             .and_then(|s| {
                 s.duties
                     .iter()
                     .find(|d| d.id == "self-host-585" && d.owner == "Ops")
             })
-            .map(Duty::revision);
+            .map(Duty::revision)
+    }
+
+    fn gate(&self, now: DateTime<Utc>) -> Option<&'static str> {
         match &self.inputs.history {
             Err(failure) => Some(failure.reason()),
-            Ok(h) => h.gate(revision, now.timestamp_millis() as f64 / 1000.),
+            Ok(h) => h.gate(
+                self.follow_revision(),
+                now.timestamp_millis() as f64 / 1000.,
+            ),
         }
     }
 
     fn read(repo: &Repository) -> Self {
-        let state = repo
-            .load()
-            .ok()
-            .flatten()
-            .filter(|s| s.track == "weaver" && repo.check_track("weaver").is_ok());
+        Self::selected(repo, None)
+    }
+
+    pub(super) fn selected(repo: &Repository, owner: Option<&Roster>) -> Self {
+        let state = repo.load().ok().flatten().filter(|s| {
+            owner.is_none_or(|r| r.track == s.track) && repo.check_track(&s.track).is_ok()
+        });
+        // Goals and historical delivery records belong only to the original track.
+        let legacy = state.as_ref().is_some_and(|s| s.track == "weaver");
         let book = Book::load(repo).ok();
         let blocker = state
             .as_ref()
             .zip(book.as_ref())
             .and_then(|(s, b)| Block::current(repo, s, b).ok());
-        let mut history = history::load(repo);
-        let mut roster = Roster::load(repo).ok();
+        let mut roster = state
+            .as_ref()
+            .and_then(|s| Roster::for_selection(repo, s).ok());
+        let mut history = if legacy {
+            history::load(repo, roster.as_ref())
+        } else {
+            Err("enrollment missing".into())
+        };
         if let (Ok(h), Some(state)) = (&history, &state) {
             let aligned = roster
                 .as_mut()
@@ -263,7 +321,11 @@ impl Reading {
             state: state.as_ref().and_then(|s| serde_json::to_vec(s).ok()),
             replies: book.as_ref().and_then(|b| b.snapshot_bytes().ok()),
             blocker,
-            discussion: Discussion::load(repo).ok(),
+            discussion: if legacy {
+                Discussion::load(repo).ok()
+            } else {
+                Some(Discussion::default())
+            },
             history,
             bindings: roster.map(|r| r.digest()),
         };
@@ -275,9 +337,10 @@ impl Reading {
     }
 }
 
-pub(super) fn track_hold(d: &Duty) -> bool {
+fn track_hold(track: &str, d: &Duty) -> bool {
     matches!(d.state, State::Held { .. })
-        && (d.id == "self-host-585" || Question::from_duty("weaver", d).is_none())
+        && ((track == "weaver" && d.id == "self-host-585")
+            || Question::from_duty(track, d).is_none())
 }
 
 fn budget(d: &Duty) -> Option<&'static str> {
@@ -317,6 +380,7 @@ fn details(d: &Duty) -> String {
 }
 
 struct Evaluation<'a> {
+    track: &'a str,
     history: Option<&'a History>,
     roster: Option<&'a Roster>,
     now: DateTime<Utc>,
@@ -338,7 +402,7 @@ impl Evaluation<'_> {
     }
 
     fn question(&self, d: &Duty, book: &Book, block: Option<&Block>) -> Option<Item> {
-        let q = Question::from_duty("weaver", d)?;
+        let q = Question::from_duty(self.track, d)?;
         if let Some(id) = book.answer_id(&q) {
             return (!book.acknowledged(&q)).then(|| {
                 Item::new(
@@ -383,7 +447,11 @@ impl Evaluation<'_> {
         };
         let mut item = Item::new(Lane::Follow, duty_ref(d), (action, Priority::Deferred));
         item.defer = budget(d);
-        let ops = (d.id.as_str(), d.owner.as_str()) == ("self-host-585", "Ops");
+        let ops =
+            (self.track, d.id.as_str(), d.owner.as_str()) == ("weaver", "self-host-585", "Ops");
+        if self.track != "weaver" && d.owner == "Ops" {
+            item.defer = Some("manual review only");
+        }
         if ops && wait.event == "Weaver Ops: next check" {
             self.check_timer(d, wait, &mut item);
         }
@@ -464,7 +532,7 @@ impl Inventory {
         if matches!(d.delivery, Delivery::Unknown) {
             self.gates.push("unknown delivery");
         }
-        if track_hold(d) {
+        if track_hold(eval.track, d) {
             self.gates.push("hold");
         }
         let block = reading.inputs.blocker.as_ref().and_then(Option::as_ref);
@@ -498,6 +566,7 @@ impl Inventory {
         let mut result = Self::default();
         let inputs = &reading.inputs;
         let eval = Evaluation {
+            track: reading.state.as_ref().map_or("", |s| s.track.as_str()),
             history: inputs.history.as_ref().ok(),
             roster,
             now,
@@ -550,7 +619,7 @@ fn stable_inventory(
     first: Reading,
     read: impl FnOnce() -> Reading,
 ) -> Inventory {
-    let valid = owner.filter(|r| Some(r.digest()) == first.inputs.bindings);
+    let valid = owner.filter(|r| first.matches(r));
     let mut result = Inventory::evaluate(&first, valid);
     if first.inputs != read().inputs {
         return Inventory::changed();
@@ -561,17 +630,28 @@ fn stable_inventory(
     result
 }
 
+#[cfg(test)]
 pub(super) fn summary(repo: &Repository, owner: Option<&Roster>, sample: i64) -> Summary {
-    observed_summary(repo, owner, sample, || Reading::read(repo))
+    observed_summary(repo, owner, sample, || Reading::selected(repo, owner))
 }
 
+#[cfg(test)]
 fn observed_summary(
     repo: &Repository,
     owner: Option<&Roster>,
     sample: i64,
     mut read: impl FnMut() -> Reading,
 ) -> Summary {
-    let first = read();
+    let (inventory, report) = checked_inventory(repo, owner, read(), read);
+    checked_summary(inventory, report, sample).0
+}
+
+fn checked_inventory(
+    repo: &Repository,
+    owner: Option<&Roster>,
+    first: Reading,
+    read: impl FnOnce() -> Reading,
+) -> (Inventory, Report) {
     let before = first.report(repo, owner);
     let mut report = Report::Unavailable;
     let inventory = stable_inventory(owner, first, || {
@@ -582,8 +662,13 @@ fn observed_summary(
         }
         second
     });
+    (inventory, report)
+}
+
+fn checked_summary(inventory: Inventory, report: Report, sample: i64) -> (Summary, bool) {
     let mut summary = inventory.summary();
-    summary.delivery = Some(if inventory.gates.contains(&"changing evidence") {
+    let stable = !inventory.gates.contains(&"changing evidence");
+    summary.delivery = Some(if !stable {
         Report::Unavailable
     } else if inventory.gates.iter().any(|reason| {
         matches!(
@@ -598,7 +683,7 @@ fn observed_summary(
     if !summary.valid_delivery(sample) {
         summary.delivery = Some(Report::Unavailable);
     }
-    summary
+    (summary, stable)
 }
 
 pub(crate) fn print(repo: &Repository) -> anyhow::Result<()> {
