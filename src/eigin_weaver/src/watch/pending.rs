@@ -4,7 +4,7 @@
 pub(super) mod notification;
 
 use super::{
-    observe::history::{self, History, Timer},
+    observe::history::{self, Failure, History, Timer},
     storage::digest,
 };
 use crate::{
@@ -206,7 +206,7 @@ struct Inputs {
     replies: Option<Vec<u8>>,
     blocker: Option<Option<Block>>,
     discussion: Option<Discussion>,
-    history: Result<History, &'static str>,
+    history: Result<History, Failure>,
     bindings: Option<[u8; 32]>,
 }
 
@@ -228,7 +228,7 @@ impl Reading {
             })
             .map(Duty::revision);
         match &self.inputs.history {
-            Err(reason) => Some(*reason),
+            Err(failure) => Some(failure.reason()),
             Ok(h) => h.gate(revision, now.timestamp_millis() as f64 / 1000.),
         }
     }
@@ -251,7 +251,7 @@ impl Reading {
                 .as_mut()
                 .is_some_and(|r| h.matches(r) && r.bind(state).is_ok());
             if !aligned {
-                history = Err("assignment binding unverified");
+                history = Err("assignment binding unverified".into());
             }
         }
         let inputs = Inputs {
@@ -495,6 +495,12 @@ impl Inventory {
         };
         result.goals(inputs.discussion.as_ref(), &eval);
         result.gates.extend(reading.gate(eval.now));
+        if matches!(
+            inputs.history,
+            Err(Failure::WakeConflict { uncertain: true })
+        ) {
+            result.gates.push("reconcile uncertain delivery");
+        }
         if let Some(state) = &reading.state {
             match &inputs.blocker {
                 None => result.gates.push("Inbox or blocker unavailable"),
@@ -596,7 +602,7 @@ mod tests {
                     replies: None,
                     blocker: None,
                     discussion: None,
-                    history: Err("enrollment missing"),
+                    history: Err("enrollment missing".into()),
                     bindings: Some([generation; 32]),
                 },
                 state: None,

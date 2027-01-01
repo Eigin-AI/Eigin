@@ -28,6 +28,7 @@ fn native_observation() {
         "Assignments.test_assignment_cycle",
         "Assignments.test_pending_restart",
         "Assignments.test_pending_history",
+        "Assignments.test_wake_history",
         "Assignments.test_pending_decision",
         "Assignments.test_working_notice",
         "Assignments.test_working_event",

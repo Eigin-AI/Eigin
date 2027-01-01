@@ -80,6 +80,84 @@ fn goals_before_inbox_and_no_implicit_receipt() -> Result<()> {
     Ok(())
 }
 
+fn prior_wake(f: &Fixture) -> (PathBuf, Value) {
+    let path = f.history.join("heartbeat-604/delivery.json");
+    let mut record = read(&path);
+    record["sent"] = json!(63);
+    record["lastWake"] = json!({
+        "generation":1, "roster":record["roster"], "samples":2,
+        "idleFrom":1, "idleThrough":61, "idleSeconds":60,
+        "reservedAt":62, "submittedAt":63, "workingAt":64,
+        "followAt":0, "draftAt":0, "goalsAt":0, "inboxAt":0
+    });
+    (path, record)
+}
+
+#[test]
+fn older_wake_cannot_supply_current_idle_time() -> Result<()> {
+    let f = Fixture::new();
+    let (path, mut record) = prior_wake(&f);
+    let assignment = f.history.join("heartbeat-604/assignment.json");
+    let mut next = read(&assignment);
+    next["generation"] = json!(2);
+    record["generation"] = json!(2);
+    record["roster"] = json!(save(&assignment, next));
+    save(&path, record);
+    assert_eq!(f.restart()?, ObservingIdle);
+    assert_eq!(f.count(), 0);
+    Ok(())
+}
+
+#[test]
+fn wake_conflict_preserves_individual_recovery_gates() -> Result<()> {
+    let f = Fixture::new();
+    f.answer();
+    let (path, mut record) = prior_wake(&f);
+    record["lastWake"]["roster"] = json!("a".repeat(64));
+    save(&path, record.clone());
+    let gates = || super::super::inventory(&f.repo, None).gates;
+    assert_eq!(gates(), ["delivery history unverified"]);
+    record["phase"] = json!("uncertain");
+    record["sent"] = json!(62);
+    record["lastWake"]["submittedAt"] = Value::Null;
+    record["lastWake"]["workingAt"] = Value::Null;
+    save(&path, record);
+    assert_eq!(
+        gates(),
+        [
+            "delivery history unverified",
+            "reconcile uncertain delivery"
+        ]
+    );
+    assert!(f.restart().is_err());
+    assert_eq!(f.count(), 0);
+    Ok(())
+}
+
+#[test]
+fn conflicting_wake_never_reserves_or_records() -> Result<()> {
+    let f = Fixture::new();
+    let id = f.answer();
+    let (path, mut record) = prior_wake(&f);
+    record["lastWake"]["roster"] = json!("a".repeat(64));
+    save(&path, record.clone());
+    let witness = f.witness.join("state.json");
+    let before = fs::read(&witness)?;
+    for _ in 0..2 {
+        assert_eq!(
+            f.restart().unwrap_err().to_string(),
+            "delivery history unverified"
+        );
+        assert_eq!(fs::read(&witness)?, before);
+        assert_eq!(f.count(), 0);
+        assert_eq!(read(&path), record);
+    }
+    record["lastWake"]["roster"] = record["roster"].clone();
+    save(&path, record);
+    assert_eq!(f.restart()?, Recorded(Signal::Inbox(format!("{id}@13"))));
+    Ok(())
+}
+
 #[test]
 fn ordinary_question_and_explicit_block() -> Result<()> {
     for blocked in [false, true] {
