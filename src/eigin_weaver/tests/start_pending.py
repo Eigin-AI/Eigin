@@ -87,6 +87,63 @@ class PendingTests:
         directory = self.directory.with_name(self.directory.name + '-discussion-weaver')
         save(directory / 'state.json', dict(schema=1, origin=str(self.repo), thread=dict(current=current, history=[])))
 
+    def coverage_report(self, store, age=0, scope=None):
+        now = time.time() - age
+        save(store / 'heartbeat-604/activity.json',
+             dict(at=now, scope=scope or digest(str(self.repo / '.git')), status='idle', seconds=1))
+        save(store / 'follow-health.json',
+             dict(at=now, inboxAt=now, duty='self-host-585', revision='13',
+                  deadline=int(datetime.fromisoformat('2099-01-02T03:04:05+00:00').timestamp()),
+                  coverage='human', status='event not opted in', heartbeat='idle', inbox='observing'))
+
+    def test_delivery_reports(self):
+        self.question()
+        key = self.reply()
+        store = history(self)
+        self.coverage_report(store, scope='private-wrong')
+        owner = self.launch(self.repo, options=['--observe'])
+        self.expect(owner, b'Delivery unavailable')
+        self.coverage_report(store)
+        output = self.expect(owner, b'holder unverified')
+        self.assertIn(b'External coverage reported', output)
+        self.assertNotIn(b'private-', output)
+        self.assertNotIn(bytes(store), output)
+        print('External coverage reported; holder unverified; wait')
+        view = self.launch(self.link)
+        self.expect(view, b'holder unverified')
+        self.coverage_report(store, age=9)
+        for process in [owner, view]:
+            self.expect(process, b'Delivery stale')
+        inbox = store / 'inbox-603/inbox-603.json'
+        save(inbox, dict(json.loads(inbox.read_text()), seen={key: 'uncertain'}))
+        for process in [owner, view]:
+            self.expect(process, b'reconcile before handoff')
+        self.assertFalse((store / 'follow.lock').exists())
+        owner.terminate()
+        self.exited(owner)
+        self.exited(view)
+
+    def test_delivery_phones(self):
+        self.question()
+        self.reply()
+        store = history(self)
+        for size in [(32, 10), (49, 13)]:
+            self.coverage_report(store)
+            owner = self.launch(self.repo, True, ['--observe'], size)
+            primary = terminal.Frames(owner.fd, size)
+            primary.wait(['holder unverified', 'wait', 'Owner'])
+            view = self.launch(self.link, True, size=size)
+            attached = terminal.Frames(view.fd, size)
+            attached.wait(['holder unverified', 'wait', 'Attached'])
+            self.coverage_report(store, age=31)
+            for screen in [primary, attached]:
+                screen.wait(['stale', 'refresh'])
+                self.assertIn('read-only', screen.current[-1].lower())
+                self.assertTrue(all(len(line) <= size[0] for line in screen.current))
+            for process in [view, owner]:
+                os.write(process.fd, b'q')
+                self.exited(process)
+
     def test_pending_restart(self):
         self.question()
         self.agents('done')

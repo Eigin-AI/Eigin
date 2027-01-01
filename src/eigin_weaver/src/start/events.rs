@@ -37,7 +37,11 @@ fn decode(data: &[u8]) -> Result<Option<(usize, Reading)>> {
     let frame: Frame =
         serde_json::from_slice(body).map_err(|_| anyhow::anyhow!("Invalid summary"))?;
     ensure!(
-        frame.version == 1 && frame.summary.as_ref().is_none_or(Summary::valid),
+        frame.version == 1
+            && frame
+                .summary
+                .as_ref()
+                .is_none_or(|s| s.valid() && s.valid_delivery(frame.sample)),
         "Invalid owner summary"
     );
     let status = Status::decode(frame.status)
@@ -48,6 +52,9 @@ fn decode(data: &[u8]) -> Result<Option<(usize, Reading)>> {
 
 fn decision(summary: &Summary) -> Result<()> {
     writeln!(io::stdout(), "Coordination · {}", summary.line())?;
+    if let Some(report) = summary.delivery {
+        writeln!(io::stdout(), "Delivery · {}", report.label(usize::MAX))?;
+    }
     Ok(())
 }
 
@@ -168,7 +175,7 @@ impl Peers {
         if let Some(summary) = reading
             .2
             .as_ref()
-            .filter(|s| Some(*s) != latest.and_then(|r| r.2.as_ref()))
+            .filter(|s| !s.same_decision(latest.and_then(|r| r.2.as_ref())))
         {
             decision(summary)?;
         }
@@ -219,10 +226,37 @@ impl Peers {
     }
 }
 
+struct Receipt {
+    sample: i64,
+    wall: i64,
+    instant: Instant,
+}
+
+impl Receipt {
+    fn new(sample: i64) -> Self {
+        Self {
+            sample,
+            wall: chrono::Utc::now().timestamp_millis(),
+            instant: Instant::now(),
+        }
+    }
+
+    fn current(&self, wall: i64, elapsed: i64) -> Option<i64> {
+        let age = self.wall.saturating_sub(self.sample);
+        let monotonic = self.wall.saturating_add(elapsed);
+        let now = wall.max(monotonic);
+        ((0..=6000).contains(&age)
+            && wall >= self.wall
+            && wall.abs_diff(monotonic) < 1000
+            && now.saturating_sub(self.sample) <= 6000)
+            .then_some(now)
+    }
+}
+
 pub(super) struct Feed {
     stream: UnixStream,
     pending: Vec<u8>,
-    last: Option<(Instant, i64)>,
+    last: Option<Receipt>,
     reported: Option<Status>,
     extended: bool,
     summary: Option<Summary>,
@@ -306,7 +340,7 @@ impl Feed {
                 let Some((size, (at, update, summary))) = decode(&self.pending[used..])? else {
                     break;
                 };
-                self.last = Some((Instant::now(), at));
+                self.last = Some(Receipt::new(at));
                 *status = update;
                 self.summary = summary;
                 self.display(status, logs)?;
@@ -317,7 +351,7 @@ impl Feed {
                     break;
                 };
                 let at = i64::from_be_bytes(frame[1..].try_into()?);
-                self.last = (update != Status::Off).then(|| (Instant::now(), at));
+                self.last = (update != Status::Off).then(|| Receipt::new(at));
                 *status = update;
                 self.display(status, logs)?;
                 used += 9;
@@ -336,30 +370,45 @@ impl Feed {
         Ok(true)
     }
 
-    fn display(&mut self, status: &mut Status, logs: bool) -> Result<()> {
-        if self.expired() || *status == Status::Stale {
+    fn expire(&mut self, status: &mut Status) {
+        let Some(last) = &self.last else { return };
+        let now = last.current(
+            chrono::Utc::now().timestamp_millis(),
+            last.instant.elapsed().as_millis() as i64,
+        );
+        if let Some(at) = now.filter(|_| *status != Status::Stale) {
+            if let Some(summary) = &mut self.summary {
+                summary.expire(at);
+            }
+        } else {
             *status = Status::Stale;
             self.summary = None;
         }
-        if logs && self.logged != self.summary {
-            if let Some(s) = &self.summary {
-                decision(s)?;
-            }
-            self.logged = self.summary.clone();
+    }
+
+    fn display(&mut self, status: &mut Status, logs: bool) -> Result<()> {
+        self.expire(status);
+        if !logs {
+            return Ok(());
         }
-        if logs && self.reported != Some(*status) {
+        self.log_decision()?;
+        if self.reported != Some(*status) {
             report(*status)?;
             self.reported = Some(*status);
         }
         Ok(())
     }
 
-    fn expired(&self) -> bool {
-        let Some((received, sample)) = self.last else {
-            return false;
+    fn log_decision(&mut self) -> Result<()> {
+        let Some(summary) = &self.summary else {
+            self.logged = None;
+            return Ok(());
         };
-        let age = chrono::Utc::now().timestamp_millis().saturating_sub(sample);
-        !(0..=6000).contains(&age) || received.elapsed() > Duration::from_secs(6)
+        if !summary.same_decision(self.logged.as_ref()) {
+            decision(summary)?;
+            self.logged = Some(summary.clone());
+        }
+        Ok(())
     }
 }
 
@@ -373,6 +422,69 @@ fn disconnected(logs: bool) -> Result<bool> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn delayed_sample_spends_its_remaining_budget_only_once() {
+        let r = Receipt {
+            sample: 1000,
+            wall: 6000,
+            instant: Instant::now(),
+        };
+        assert_eq!(r.current(7000, 1000), Some(7000));
+        assert_eq!(r.current(6500, 1001), None);
+        assert_eq!(r.current(6000, 2000), None);
+        assert_eq!(r.current(5999, 0), None);
+        assert_eq!(r.current(7000, 0), None);
+    }
+
+    #[test]
+    fn delayed_attachment_cannot_renew_external_coverage() -> Result<()> {
+        use crate::watch::pending::Report;
+        let (mut owner, view) = UnixStream::pair()?;
+        let now = chrono::Utc::now().timestamp_millis();
+        let sample = now - 2000;
+        let mut summary = Summary {
+            lane: None,
+            reference: String::new(),
+            action: "local inventory checked".into(),
+            defer: String::new(),
+            remaining: 0,
+            delivery: Some(Report::Reported(now - 1)),
+        };
+        owner.write_all(b"W4")?;
+        owner.write_all(&encode(sample, Status::Idle, Some(summary.clone()))?)?;
+        let mut feed = Feed::open(view)?;
+        let mut status = Status::Checking;
+        let mut received = None;
+        assert!(feed.poll(&mut status, &mut received, false)?);
+        assert_eq!(status, Status::Idle);
+        assert_eq!(received.unwrap().delivery, Some(Report::Stale));
+        println!("Delayed attachment: stale coverage; refresh while the owner sample is current");
+        summary.delivery = Some(Report::Reported(sample + 8000));
+        assert!(decode(&encode(sample, status, Some(summary.clone()))?).is_ok());
+        let mut refreshed = summary.clone();
+        refreshed.delivery = Some(Report::Reported(sample + 7999));
+        assert!(refreshed.same_decision(Some(&summary)));
+        refreshed.expire(sample + 8000);
+        assert!(!refreshed.same_decision(Some(&summary)));
+        for reason in [
+            "reconcile uncertain delivery",
+            "follow revision unverified",
+            "delivery history unverified",
+            "repository scope unverified",
+            "cooldown; worker assignment unverified",
+        ] {
+            summary.defer = reason.into();
+            assert!(summary.valid());
+            assert!(decode(&encode(sample, status, Some(summary.clone()))?).is_err());
+        }
+        summary.defer.clear();
+        for expiry in [sample - 1, sample + 8001] {
+            summary.delivery = Some(Report::Reported(expiry));
+            assert!(decode(&encode(sample, status, Some(summary.clone()))?).is_err());
+        }
+        Ok(())
+    }
 
     #[test]
     fn bounded_summary_ignores_extensions_and_expires_with_sample() {

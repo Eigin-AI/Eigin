@@ -2,6 +2,9 @@
 // No runtime entry point until ownership and supervision are settled.
 #[allow(dead_code)]
 pub(super) mod notification;
+mod report;
+pub(in crate::watch) use report::Assessment;
+pub(crate) use report::Report;
 
 use super::{
     observe::history::{self, Failure, History, Timer},
@@ -29,6 +32,8 @@ pub(crate) enum Lane {
 
 #[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub(crate) struct Summary {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub delivery: Option<Report>,
     pub lane: Option<Lane>,
     pub reference: String,
     pub action: String,
@@ -520,6 +525,7 @@ impl Inventory {
     fn summary(&self) -> Summary {
         let first = self.items.first();
         Summary {
+            delivery: None,
             lane: first.map(|i| i.lane),
             reference: first.map(|i| i.reference.clone()).unwrap_or_default(),
             action: first.map_or("local inventory checked", |i| i.action).into(),
@@ -535,12 +541,11 @@ impl Inventory {
     }
 }
 
-fn inventory(repo: &Repository, owner: Option<&Roster>) -> Inventory {
-    stable_inventory(owner, || Reading::read(repo))
-}
-
-fn stable_inventory(owner: Option<&Roster>, mut read: impl FnMut() -> Reading) -> Inventory {
-    let first = read();
+fn stable_inventory(
+    owner: Option<&Roster>,
+    first: Reading,
+    read: impl FnOnce() -> Reading,
+) -> Inventory {
     let valid = owner.filter(|r| Some(r.digest()) == first.inputs.bindings);
     let mut result = Inventory::evaluate(&first, valid);
     if first.inputs != read().inputs {
@@ -552,12 +557,48 @@ fn stable_inventory(owner: Option<&Roster>, mut read: impl FnMut() -> Reading) -
     result
 }
 
-pub(super) fn summary(repo: &Repository, owner: Option<&Roster>) -> Summary {
-    inventory(repo, owner).summary()
+pub(super) fn summary(repo: &Repository, owner: Option<&Roster>, sample: i64) -> Summary {
+    observed_summary(repo, owner, sample, || Reading::read(repo))
+}
+
+fn observed_summary(
+    repo: &Repository,
+    owner: Option<&Roster>,
+    sample: i64,
+    mut read: impl FnMut() -> Reading,
+) -> Summary {
+    let first = read();
+    let before = first.report(repo, owner);
+    let mut report = Report::Unavailable;
+    let inventory = stable_inventory(owner, first, || {
+        let second = read();
+        let after = second.report(repo, owner);
+        if before == after {
+            report = after.report;
+        }
+        second
+    });
+    let mut summary = inventory.summary();
+    summary.delivery = Some(if inventory.gates.contains(&"changing evidence") {
+        Report::Unavailable
+    } else if inventory.gates.iter().any(|reason| {
+        matches!(
+            *reason,
+            "unknown delivery" | "reconcile Goals" | "reconcile uncertain delivery"
+        )
+    }) {
+        Report::Reconcile
+    } else {
+        report
+    });
+    if !summary.valid_delivery(sample) {
+        summary.delivery = Some(Report::Unavailable);
+    }
+    summary
 }
 
 pub(crate) fn print(repo: &Repository) -> anyhow::Result<()> {
-    let result = inventory(repo, None);
+    let result = stable_inventory(None, Reading::read(repo), || Reading::read(repo));
     println!("Read-only · no sends · live activity unverified");
     if !result.gates.is_empty() {
         println!("Defer: {}", result.gates.join("; "));
@@ -594,7 +635,7 @@ mod tests {
     #[test]
     fn changing_bindings_invalidate_otherwise_identical_inventory() {
         let mut generation = 0u8;
-        let result = stable_inventory(None, || {
+        let mut read = || {
             generation += 1;
             Reading {
                 inputs: Inputs {
@@ -608,7 +649,8 @@ mod tests {
                 state: None,
                 book: None,
             }
-        });
+        };
+        let result = stable_inventory(None, read(), read);
         assert_eq!(result.summary().defer, "changing evidence");
     }
 }

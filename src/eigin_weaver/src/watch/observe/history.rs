@@ -30,6 +30,7 @@ impl Failure {
 #[derive(PartialEq)]
 pub(in crate::watch) struct History {
     pub after: u64,
+    directory: std::path::PathBuf,
     floor: u64,
     follow: Value,
     lanes: ledger::Snapshot,
@@ -196,6 +197,7 @@ pub(in crate::watch) fn load(repo: &Repository) -> Result<History, Failure> {
     }
     verify_cooldowns(&w.follow, &lanes.lanes[2])?;
     Ok(History {
+        directory: dir,
         after: w.after,
         floor: w.floor,
         follow: w.follow,
@@ -242,6 +244,25 @@ impl History {
         self.lanes.delivery["seal"]
             .as_str()
             .expect("validated seal")
+    }
+
+    pub(in crate::watch) fn coverage(
+        &self,
+        repo: &Repository,
+        work: &crate::watch::work::Work,
+        at: f64,
+    ) -> crate::watch::pending::Assessment {
+        use crate::watch::pending::{Assessment, Report};
+        if self.lanes.uncertain || work.gate == Some("uncertain") {
+            return Assessment::from(Report::Reconcile);
+        }
+        if work.revision != Some(self.floor) || self.lanes.roster.mode != "active" {
+            return Assessment::from(Report::Unavailable);
+        }
+        let Ok(health) = super::health::report(&self.directory, repo.scope(), work, at) else {
+            return Assessment::from(Report::Unavailable);
+        };
+        health.assessment(at)
     }
 
     pub fn matches(&self, roster: &Roster) -> bool {

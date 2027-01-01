@@ -142,6 +142,12 @@ impl Session {
         if !self.observing() && width < 88 {
             return vec![self.off_label(width)];
         }
+        let delivery = rows > 1 + u16::from(width < 88);
+        let mut lines = Vec::new();
+        if delivery {
+            lines.push(self.delivery_line(width).to_owned());
+        }
+        let rows = rows - u16::from(delivery);
         let role = match self.role {
             Role::Owner { .. } => "Owner · Ctrl-C stops Weaver",
             Role::View(_) => "Attached · Ctrl-C detaches",
@@ -155,10 +161,22 @@ impl Session {
         if let Some(summary) = &self.summary {
             line = summary.append_to(line, width);
         }
-        if rows == 1 {
-            return vec![line];
+        lines.push(line);
+        if rows > 1 {
+            lines.push(self.observation_line(width));
         }
-        vec![line, self.observation_line(width)]
+        lines
+    }
+
+    fn delivery_line(&self, width: u16) -> &'static str {
+        match self.status {
+            Status::Stale => "Owner stale: refresh; wait",
+            _ => self
+                .summary
+                .as_ref()
+                .and_then(|s| s.delivery)
+                .map_or("Delivery unknown: wait", |r| r.label(width.into())),
+        }
     }
 
     fn observation_line(&self, width: u16) -> String {

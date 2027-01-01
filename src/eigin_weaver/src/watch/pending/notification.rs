@@ -276,6 +276,15 @@ impl Transaction {
         run: Rehearsal<impl Source>,
         record: impl FnOnce(&Signal) -> Result<()>,
     ) -> Result<Outcome> {
+        self.checked_cycle(run, || Ok(()), record)
+    }
+
+    fn checked_cycle(
+        &mut self,
+        run: Rehearsal<impl Source>,
+        before_reserve: impl FnOnce() -> Result<()>,
+        record: impl FnOnce(&Signal) -> Result<()>,
+    ) -> Result<Outcome> {
         // Keep idle credit only after a fully verified, uninterrupted sample.
         let mut prior = std::mem::take(self);
         let Rehearsal { repo, dir, source } = run;
@@ -311,6 +320,8 @@ impl Transaction {
             Signal::Idle
         };
         let before = initial.confirm(&run, &book, Confirmation::new(now, true, false))?;
+        before_reserve()?;
+        book.verify(dir)?;
         book.reserve(dir, signal.clone(), before.wall)?;
         let submit = || -> Result<()> {
             initial.confirm(&run, &book, Confirmation::new(before, true, true))?;
