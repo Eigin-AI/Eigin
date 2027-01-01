@@ -17,6 +17,17 @@ fn submitted() -> Result<Fixture> {
 }
 
 #[test]
+fn unrelated_checkout_vetoes_idle_recording() -> Result<()> {
+    let (mut f, mut tx) = ready()?;
+    f.editor = f
+        .editor
+        .replace(f.repo.root.to_str().unwrap(), "~/Repositories/eigin");
+    assert!(f.cycle(&mut tx).is_err());
+    assert_eq!(f.count(), 0);
+    Ok(())
+}
+
+#[test]
 fn competing_observers_cannot_both_record() -> Result<()> {
     let (f, mut first) = ready()?;
     let mut other = Fixture::open(f.witness.parent().unwrap().to_owned());

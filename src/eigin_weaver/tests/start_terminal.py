@@ -25,16 +25,19 @@ WEAVER = str(Path(sys.argv.pop()).resolve())
 
 
 class Fixture(unittest.TestCase):
+    checkout = "main"
+    task = "demo"
+
     def setUp(self):
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
         self.root = Path(tmp.name).resolve()
         self.shared_home = None
-        self.repo = self.root / "main"
+        self.repo = self.root / self.checkout
         self.link = self.root / "linked"
         self.env = dict(PATH="/usr/bin:/bin", GIT_CONFIG_NOSYSTEM="1",
                         HOME=str(self.root), TERM="xterm-256color")
-        self.git("init", "-q", self.repo)
+        self.git("init", "-q", "-b", "main", self.repo)
         self.git("-C", self.repo, "worktree", "add", "-q", "--orphan",
                  "-b", "linked", self.link)
         scope = hashlib.sha256(os.fsencode(self.repo / ".git")).hexdigest()
@@ -108,7 +111,7 @@ class Fixture(unittest.TestCase):
         self.shared_home = self.env['HOME']
         directory = Path(sp.check_output([WEAVER, 'start', '--print-dir'], cwd=self.repo,
                                          env=self.env, text=True).strip())
-        sp.run([WEAVER, 'record', '--track', 'weaver', '--id', 'demo', '--owner', 'Ops',
+        sp.run([WEAVER, 'record', '--track', 'weaver', '--id', self.task, '--owner', 'Ops',
                 '--next', 'Read', '--event', 'done', '--deadline', '2099-01-02T03:04:05Z'],
                cwd=self.repo, env=self.env, check=True)
         return directory

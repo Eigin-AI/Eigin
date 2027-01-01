@@ -13,7 +13,6 @@ mod transport;
 pub(super) use check::{Unverified, report};
 pub(crate) use inputs::parse;
 pub(super) use service::{Fence, Service};
-pub(crate) use transport::footer;
 
 #[cfg(test)]
 pub(super) use check::within_window;

@@ -70,13 +70,20 @@ fn native_observation() {
         "Observation.test_second_worker",
         "Observation.test_uncertain",
         "Observation.test_transitions",
+        "Observation.test_editor_evidence",
     ]);
 }
 
 #[test]
 #[ignore = "requires one elapsed minute"]
 fn verified_minute() {
-    observation(&["Observation.test_elapsed_minute"]);
+    observation(&["PortableOwner.test_elapsed_minute"]);
+}
+
+#[test]
+#[ignore = "requires one elapsed minute"]
+fn verified_home_minute() {
+    observation(&["HomeOwner.test_elapsed_minute"]);
 }
 
 #[test]

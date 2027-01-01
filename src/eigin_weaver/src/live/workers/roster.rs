@@ -70,7 +70,7 @@ impl Roster {
         for (i, pin) in pins.iter().enumerate() {
             let row = participant(rows, pin)?;
             let cwd = Path::new(row["cwd"].as_str().context("Missing cwd")?);
-            if cwd != root {
+            if cwd.as_os_str() != root.as_os_str() {
                 ensure!(i > 0 && linked(root, cwd)?, "Wrong checkout");
             }
             locations.push(cwd.to_owned());
@@ -465,7 +465,7 @@ impl Roster {
         }
         let bytes = observe::editor(&self.pins[0].pane, cancel).context("Missing editor")?;
         ensure!(list(self, root, cancel)? == initial, "Participants changed");
-        if !watch::blank(&watch::footer(&bytes)?) {
+        if !watch::blank(&bytes, root) {
             return Ok(Some(Activity::Editor));
         }
         Ok(Some(initial))

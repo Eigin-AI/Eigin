@@ -130,7 +130,9 @@ impl Observation {
         if busy {
             return Ok(Activity::Worker);
         }
-        if self.permission_pending || !blank(&self.editor) {
+        if self.permission_pending
+            || !super::blank(self.editor.as_bytes(), Path::new(&self.ops.cwd))
+        {
             return Ok(Activity::Editor);
         }
         Ok(Activity::Idle(
@@ -139,24 +141,6 @@ impl Observation {
                 .ok_or_else(|| anyhow::anyhow!("Unknown focus"))?,
         ))
     }
-}
-
-// Only the recognized six-line plain footer can establish an empty editor.
-pub(crate) fn blank(raw: &str) -> bool {
-    let lines: Vec<_> = raw.lines().collect();
-    let [top, edit, bottom, path, model, stage] = lines.as_slice() else {
-        return false;
-    };
-    borders(top, edit, bottom)
-        && path.starts_with("~/Repositories/eigin (main)")
-        && model.contains("(sub)")
-        && stage.contains("Ops > Ops")
-        && !raw.contains('\x1b')
-}
-
-fn borders(top: &str, edit: &str, bottom: &str) -> bool {
-    let width = top.chars().count();
-    width >= 24 && top == bottom && top.chars().all(|c| c == '─') && edit == " ".repeat(width)
 }
 
 pub(super) fn observe(
@@ -176,7 +160,10 @@ pub(super) fn observe(
         "Invalid cooldown"
     );
     sample.ops.matches(&enrollment.ops)?;
-    ensure!(Path::new(&sample.ops.cwd) == root, "Wrong checkout");
+    ensure!(
+        root.as_os_str() == sample.ops.cwd.as_str(),
+        "Wrong checkout"
+    );
     Ok((
         sample.classify(assignment)?,
         sample.last_external_ms,
