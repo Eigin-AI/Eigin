@@ -78,6 +78,9 @@ enum Action {
 
 #[derive(clap::Args)]
 struct Record {
+    /// First duty only: enable durable worker reviews in a new v4 task store.
+    #[arg(long)]
+    recover_reviews: bool,
     #[arg(long)]
     track: String,
     #[arg(long)]
@@ -124,7 +127,7 @@ impl Record {
                 Delivery::NoAttempt
             },
         };
-        repo.record(self.track, duty)
+        repo.record(self.track, duty, self.recover_reviews)
     }
 }
 
@@ -196,8 +199,14 @@ fn status(repo: &Repository) -> Result<()> {
         eprintln!("Warning: {e:#}");
     }
     let now = Utc::now();
-    for duty in snapshot.duties {
-        show(&duty, now);
+    for duty in &snapshot.duties {
+        show(duty, now);
+        if let Some(receipt) = snapshot.review(&duty.id) {
+            println!(
+                "Observed finish (verify worker and result) · receipt: {}",
+                receipt.token()
+            );
+        }
     }
     Ok(())
 }

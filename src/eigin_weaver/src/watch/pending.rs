@@ -46,6 +46,7 @@ fn valid_reason(reason: &str) -> bool {
     matches!(
         reason,
         "hold"
+            | "reconcile worker review"
             | "manual review only"
             | "unknown delivery"
             | "human blocker"
@@ -64,12 +65,23 @@ fn valid_reason(reason: &str) -> bool {
 }
 
 impl Summary {
+    pub(super) fn reconcile_review(&mut self) {
+        if !self.defer.is_empty() {
+            self.defer.push_str("; ");
+        }
+        self.defer.push_str("reconcile worker review");
+        if matches!(self.delivery, Some(Report::Reported(_))) {
+            self.delivery = Some(Report::Unavailable);
+        }
+    }
+
     pub fn valid(&self) -> bool {
         self.remaining < usize::MAX
             && self.valid_reference()
             && matches!(
                 self.action.as_str(),
                 "review worker result"
+                    | "reconcile worker review"
                     | "review saved notice"
                     | "review overdue wait"
                     | "held"
@@ -238,6 +250,13 @@ impl Reading {
 
     pub(super) fn matches(&self, roster: &Roster) -> bool {
         self.inputs.bindings == Some(roster.digest())
+    }
+
+    /// Refresh only the task bytes; all other sampled inputs still have to match.
+    pub(super) fn recorded(&mut self, state: Snapshot) -> anyhow::Result<()> {
+        self.inputs.state = Some(serde_json::to_vec(&state)?);
+        self.state = Some(state);
+        Ok(())
     }
 
     pub(super) fn unchanged(&self, other: &Self) -> bool {
@@ -422,7 +441,7 @@ impl Evaluation<'_> {
         Some(Item::new(lane, duty_ref(d), what))
     }
 
-    fn follow(&self, d: &Duty) -> Option<Item> {
+    fn follow(&self, d: &Duty, observed: bool) -> Option<Item> {
         let outcome = match &d.state {
             _ if matches!(d.delivery, Delivery::Unknown) => {
                 ("reconcile delivery", Priority::Reconcile)
@@ -430,6 +449,11 @@ impl Evaluation<'_> {
             State::Held { .. } => ("held", Priority::Deferred),
             State::Waiting(_) if self.roster.is_some_and(|r| r.finished(d)) => {
                 ("review worker result", Priority::Result)
+            }
+            State::Waiting(_)
+                if observed && !d.progress.as_ref().is_some_and(|p| p.pending.is_some()) =>
+            {
+                ("reconcile worker review", Priority::Reconcile)
             }
             State::Waiting(w) => return self.reminder(d, w),
             _ => return None,
@@ -540,7 +564,11 @@ impl Inventory {
             .book
             .as_ref()
             .and_then(|b| eval.question(d, b, block));
-        let follow = eval.follow(d);
+        let observed = reading
+            .state
+            .as_ref()
+            .is_some_and(|s| s.review(&d.id).is_some());
+        let follow = eval.follow(d, observed);
         if let Some(mut item) = question {
             if item.lane != Lane::Inbox {
                 if let Some(wait) = follow {
@@ -715,6 +743,28 @@ pub(crate) fn print(repo: &Repository) -> anyhow::Result<()> {
         );
     }
     Ok(())
+}
+
+/// Evaluate an isolated owner snapshot without consulting delivery history.
+#[cfg(test)]
+pub(crate) fn fixture_summary(
+    repo: &Repository,
+    state: Snapshot,
+    roster: Option<&Roster>,
+) -> Summary {
+    let reading = Reading {
+        inputs: Inputs {
+            state: None,
+            replies: None,
+            blocker: Some(None),
+            discussion: Some(Discussion::default()),
+            history: Err("enrollment missing".into()),
+            bindings: roster.map(Roster::digest),
+        },
+        state: Some(state),
+        book: Book::load(repo).ok(),
+    };
+    Inventory::evaluate(&reading, roster).summary()
 }
 
 #[cfg(test)]

@@ -5,7 +5,13 @@ use super::{
     pending::Reading,
     work::Work,
 };
-use crate::{Repository, live::roster::Roster};
+use crate::{
+    Repository,
+    live::roster::{
+        Roster,
+        recovery::{Authority, Recovery},
+    },
+};
 use anyhow::Result;
 use eigin_weaver::Delivery;
 use std::{
@@ -80,6 +86,10 @@ impl Status {
 }
 
 impl Track {
+    fn timely(start: Time, at: Time) -> bool {
+        at.follows(start) && at.gap_ms(start) < 4000
+    }
+
     fn sample(
         &mut self,
         start: Time,
@@ -89,7 +99,7 @@ impl Track {
         let at = Time::now();
         let status = match activity {
             Err(status) => status,
-            Ok(_) if !at.follows(start) || at.gap_ms(start) >= 4000 => Status::Unavailable,
+            Ok(_) if !Self::timely(start, at) => Status::Unavailable,
             Ok(active) => self.observe(active, at),
         };
         (at, status.with_solo(solo))
@@ -99,7 +109,10 @@ impl Track {
         repo: &Repository,
         roster: &mut Roster,
         cancel: &AtomicBool,
-        first: &Reading,
+        first: &mut Reading,
+        recovery: &mut Recovery,
+        authority: Authority,
+        fresh: impl Fn() -> bool,
     ) -> Result<Activity, Status> {
         if !roster.unchanged(repo) {
             return Err(Status::Changed);
@@ -119,11 +132,26 @@ impl Track {
         let active = activity
             .map_err(|_| Status::Unavailable)?
             .ok_or(Status::Changed)?;
+        if let Some(state) = &first.state
+            && state.recovers_reviews()
+        {
+            let Some(restored) = recovery
+                .accept(repo, roster, state, authority, fresh)
+                .map_err(|_| Status::Unavailable)?
+            else {
+                return Err(Status::Rearmed);
+            };
+            first.recorded(restored).map_err(|_| Status::Track)?;
+        }
         let last = Reading::selected(repo, Some(roster));
         if let Some(status) = gate(&last, roster).map_err(|_| Status::Track)?.or(before) {
             return Err(status);
         }
         if !first.unchanged(&last) {
+            recovery.reset_work();
+            return Err(Status::Blocked);
+        }
+        if recovery.unresolved() {
             return Err(Status::Blocked);
         }
         Self::participant_status(active, roster, &last)
@@ -192,13 +220,13 @@ pub(crate) struct Observer {
 
 impl Observer {
     /// Start after election and join before releasing the repository lease.
-    pub(crate) fn start(repo: Repository, port: Port) -> Result<Self> {
+    pub(crate) fn start(repo: Repository, port: Port, recording: bool) -> Result<Self> {
         let latest = Arc::new(Mutex::new((Time::now(), Status::Checking, None)));
         let cancel = Arc::new(AtomicBool::new(false));
         let output = latest.clone();
         let stop = cancel.clone();
         let worker = thread::Builder::new().spawn(move || {
-            let mut owner = Owner::new(&repo);
+            let mut owner = Owner::new(&repo, recording);
             let mut due = Instant::now();
             while !stop.load(Ordering::Relaxed) {
                 if Instant::now() >= due {
@@ -263,6 +291,9 @@ impl Preview {
 }
 
 struct Owner {
+    recovery: Recovery,
+    last_sample: Option<Time>,
+    authority: Authority,
     track: Track,
     roster: Option<Roster>,
     startup_bindings: Option<[u8; 32]>,
@@ -271,7 +302,7 @@ struct Owner {
 }
 
 impl Owner {
-    fn new(repo: &Repository) -> Self {
+    fn new(repo: &Repository, recording: bool) -> Self {
         let state = repo
             .load()
             .ok()
@@ -285,6 +316,13 @@ impl Owner {
             .zip(state.as_ref())
             .is_some_and(|(r, s)| r.bind(s).is_ok() && !r.solo());
         Self {
+            recovery: Recovery::default(),
+            last_sample: None,
+            authority: if recording {
+                Authority::Recorder
+            } else {
+                Authority::ReadOnly
+            },
             track: Track::default(),
             roster,
             startup_bindings: if state.is_none() {
@@ -298,16 +336,31 @@ impl Owner {
     }
 
     fn observe(&mut self, repo: &Repository, stop: &AtomicBool) -> Published {
-        let first = Reading::selected(repo, self.roster.as_ref());
-        let (at, mut status) = self.sample(repo, stop, &first);
-        let (summary, stable) = first.finish(repo, self.roster.as_ref(), at.wall);
-        if !stable && status.is_idle() {
+        let mut first = Reading::selected(repo, self.roster.as_ref());
+        if let Some(roster) = &mut self.roster {
+            roster.begin_poll();
+        }
+        let (at, mut status) = self.sample(repo, stop, &mut first);
+        let (mut summary, stable) = first.finish(repo, self.roster.as_ref(), at.wall);
+        if self.recovery.unresolved() {
+            summary.reconcile_review();
+        }
+        if !stable
+            && (status.is_idle()
+                || (status == Status::Review
+                    && self.roster.as_ref().is_some_and(Roster::recovers_reviews)))
+        {
             status = Status::Blocked.with_solo(self.roster.as_ref().is_some_and(Roster::solo));
         }
         (at, self.track.record(status), Some(summary))
     }
 
-    fn sample(&mut self, repo: &Repository, stop: &AtomicBool, first: &Reading) -> (Time, Status) {
+    fn sample(
+        &mut self,
+        repo: &Repository,
+        stop: &AtomicBool,
+        first: &mut Reading,
+    ) -> (Time, Status) {
         let Some(roster) = self.roster.as_mut() else {
             return (Time::now(), Status::Bindings);
         };
@@ -325,7 +378,33 @@ impl Owner {
             }
             None => {
                 let start = Time::now();
-                let activity = Track::check(repo, roster, stop, first);
+                if roster.recovers_reviews()
+                    && self.last_sample.is_some_and(|last| !start.follows(last))
+                {
+                    self.recovery.interrupt();
+                }
+                let previous = self.last_sample.replace(start);
+                let activity = Track::check(
+                    repo,
+                    roster,
+                    stop,
+                    first,
+                    &mut self.recovery,
+                    self.authority,
+                    || {
+                        let at = Time::now();
+                        Track::timely(start, at) && previous.is_none_or(|last| at.follows(last))
+                    },
+                );
+                if roster.recovers_reviews() {
+                    match activity {
+                        Err(Status::Unavailable | Status::Track | Status::Changed) => {
+                            self.recovery.interrupt()
+                        }
+                        Err(Status::Rearmed | Status::Confirm) => self.recovery.reset_work(),
+                        _ => (),
+                    }
+                }
                 self.track.sample(start, activity, roster.solo())
             }
         };
@@ -355,6 +434,7 @@ impl Owner {
     fn handle(&mut self, repo: &Repository, stop: &AtomicBool, request: Request) {
         // A control probe may observe a new result or disposition before the next sample.
         self.track = Track::default();
+        self.recovery.reset_work();
         let result = self.request(repo, stop, &request);
         if let Ok(reply) = result {
             request.reply(reply);
@@ -381,7 +461,7 @@ impl Owner {
         if request.mode == b'c' {
             let preview = previous.context("Missing preview")?;
             ensure!(request.value == preview.receipt, "Stale receipt");
-            let mut candidate = current.candidate(repo, stop)?;
+            let mut candidate = current.candidate(repo, stop, &mut self.recovery)?;
             candidate.retain_results(&preview.candidate);
             ensure!(
                 preview.at.elapsed() < Duration::from_secs(30)
@@ -393,7 +473,7 @@ impl Owner {
             return Ok([0; 32]);
         }
         ensure!(matches!(request.mode, b's' | b'w'), "Unknown request");
-        let mut candidate = current.candidate(repo, stop)?;
+        let mut candidate = current.candidate(repo, stop, &mut self.recovery)?;
         if let Some(preview) = previous {
             candidate.retain_results(&preview.candidate);
         }

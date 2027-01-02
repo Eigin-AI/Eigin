@@ -10,6 +10,10 @@ pub enum HoldChange {
 impl Snapshot {
     /// Freeze or resume a wait without observing events or spending attempts.
     pub fn change_hold(&mut self, id: &str, revision: u64, change: HoldChange) -> Result<&Duty> {
+        ensure!(
+            self.review(id).is_none(),
+            "Resolve the pending worker review first"
+        );
         let index = self
             .duties
             .iter()

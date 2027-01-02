@@ -40,6 +40,9 @@ pub(crate) struct Start {
     /// Owner only: check default bindings and read the pinned Orchestrator editor. Never sends.
     #[arg(long)]
     observe: bool,
+    /// Owner only: save reported finishes in a store created with record --recover-reviews.
+    #[arg(long, requires = "observe")]
+    record_reviews: bool,
 }
 
 impl Start {
@@ -57,7 +60,17 @@ impl Start {
         for &signal in signal_hook::consts::TERM_SIGNALS {
             signal_hook::flag::register(signal, stop.clone())?;
         }
-        let mut session = Session::open(repo, self.headless, self.observe)?;
+        if self.record_reviews {
+            let state = repo
+                .load()?
+                .ok_or_else(|| anyhow::anyhow!("Missing task store"))?;
+            ensure!(
+                state.recovers_reviews(),
+                "Requires a new store created with record --recover-reviews"
+            );
+            repo.check_track(&state.track)?;
+        }
+        let mut session = Session::open(repo, self.headless, self.observe, self.record_reviews)?;
         if !self.headless {
             return live::dashboard(repo, &mut session, stop, self.inputs.resolve(repo)?);
         }
@@ -83,24 +96,29 @@ pub(crate) struct Session {
     summary: Option<Summary>,
     role: Role,
     logs: bool,
+    recording: bool,
 }
 
 impl Session {
-    fn open(repo: &Repository, logs: bool, observe: bool) -> Result<Self> {
+    fn open(repo: &Repository, logs: bool, observe: bool, recording: bool) -> Result<Self> {
         let role = match Endpoint::open(repo, observe)? {
             Connection::Owner(endpoint) => {
                 if logs {
                     writeln!(io::stdout(), "Weaver started · owner · Ctrl-C stops Weaver")?;
+                    if recording {
+                        writeln!(io::stdout(), "Review recording enabled · no sends")?;
+                    }
                 }
                 Role::Owner {
                     observer: observe
-                        .then(|| Observer::start(repo.clone(), endpoint.control_port()?))
+                        .then(|| Observer::start(repo.clone(), endpoint.control_port()?, recording))
                         .transpose()?,
                     peers: Peers::default(),
                     endpoint,
                 }
             }
             Connection::Attached(stream) => {
+                ensure!(!recording, "Only a new owner can record reviews");
                 let feed = Feed::open(stream)?;
                 if logs {
                     writeln!(
@@ -114,6 +132,7 @@ impl Session {
         Ok(Self {
             role,
             logs,
+            recording,
             status: Status::Off,
             summary: None,
         })
@@ -154,7 +173,12 @@ impl Session {
         };
         let status = self.status.label();
         let mut line = if rows == 1 {
-            format!("{role} · Native read-only · {status}")
+            let mode = if self.recording {
+                "Review recorder"
+            } else {
+                "Native read-only"
+            };
+            format!("{role} · {mode} · {status}")
         } else {
             role.into()
         };
@@ -184,6 +208,9 @@ impl Session {
             return "Resize to 32 cols".into();
         }
         let status = self.status.label();
+        if self.recording {
+            return format!("Recorder · {}", self.status.compact());
+        }
         let mut result = format!("Native read-only · {status}");
         if result.chars().count() > usize::from(width) {
             result = format!("Read-only · {status}");
@@ -223,3 +250,6 @@ impl Drop for Session {
         }
     }
 }
+
+#[cfg(test)]
+pub(crate) use events::fixture_view;

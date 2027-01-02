@@ -64,6 +64,7 @@ impl Roster {
     pub(crate) fn observe_rows(&mut self, root: &Path, rows: &[Value]) -> Result<Activity> {
         let mut locations = Vec::new();
         let mut review = self.review.clone();
+        let mut levels = self.levels.as_ref().map(|_| BTreeMap::new());
         let pins = &self.pins;
         let mut busy = None;
         let mut focus = None;
@@ -77,10 +78,14 @@ impl Roster {
             if i == 0 {
                 focus = row["focused"].as_bool();
             }
+            let task = i.checked_sub(1).map(|n| &self.tasks[n]);
+            if let (Some(levels), Some(task)) = (&mut levels, task) {
+                levels.insert(task.clone(), recovery::Level::from_row(row));
+            }
             activity(
                 row,
-                i.checked_sub(1).map(|n| &self.tasks[n]),
-                &mut review,
+                task,
+                levels.is_none().then_some(&mut review),
                 &mut busy,
             )?;
         }
@@ -90,6 +95,7 @@ impl Roster {
         );
         self.locations = locations;
         self.review = review;
+        self.levels = levels;
         match busy {
             Some(state) => Ok(state),
             None => Ok(Activity::Idle(focus.context("Missing focus")?)),
@@ -106,7 +112,7 @@ enum Review {
 fn activity(
     row: &Value,
     task: Option<&String>,
-    review: &mut BTreeMap<String, Review>,
+    review: Option<&mut BTreeMap<String, Review>>,
     busy: &mut Option<Activity>,
 ) -> Result<()> {
     if row.get("permission_pending").is_some_and(|p| p != false) {
@@ -115,10 +121,10 @@ fn activity(
     match row["agent_status"].as_str() {
         Some("idle") => (),
         Some("done") => {
-            review.insert(
-                task.context("Unexpected Ops result")?.clone(),
-                Review::Finished,
-            );
+            let id = task.context("Unexpected Ops result")?;
+            if let Some(review) = review {
+                review.insert(id.clone(), Review::Finished);
+            }
         }
         Some("working") => {
             busy.get_or_insert(if task.is_none() {
@@ -177,9 +183,9 @@ impl WaitKey {
     fn disposed(&self, d: &Duty) -> bool {
         self.owner == d.owner
             && self.revision.checked_add(1) == Some(d.revision())
-            && d.progress.as_ref().is_some_and(|p| {
-                p.pending.is_none() && p.last.as_ref().is_some_and(|e| e.revision == self.revision)
-            })
+            && d.progress
+                .as_ref()
+                .is_some_and(|p| p.last.as_ref().is_some_and(|e| e.revision == self.revision))
     }
 }
 
@@ -192,6 +198,7 @@ pub(crate) struct Roster {
     duties: BTreeMap<String, String>,
     locations: Vec<PathBuf>,
     review: BTreeMap<String, Review>,
+    levels: Option<BTreeMap<String, recovery::Level>>,
 }
 
 impl Roster {
@@ -233,6 +240,7 @@ impl Roster {
             duties: BTreeMap::new(),
             locations: vec![],
             review: BTreeMap::new(),
+            levels: state.recovers_reviews().then(BTreeMap::new),
         })
     }
 
@@ -318,10 +326,18 @@ impl Roster {
     /// Bind worker duties only. Ops timers still pass through the normal work gates.
     pub(crate) fn bind(&mut self, state: &Snapshot) -> Result<()> {
         ensure!(state.track == self.track, "Wrong track");
+        ensure!(
+            state.recovers_reviews() == self.levels.is_some(),
+            "Review mode changed"
+        );
         self.check_duties(state)?;
         let mut waits = BTreeMap::new();
         for d in &state.duties {
             if self.include(d)? {
+                // A receipt blocks idle probing even before the sampled pin is verified.
+                if state.review(&d.id).is_some() {
+                    self.review.entry(d.id.clone()).or_insert(Review::Notice);
+                }
                 waits.insert(d.id.clone(), WaitKey::from(d));
             }
         }
@@ -387,7 +403,11 @@ impl Roster {
             if *key == WaitKey::from(duty) {
                 continue;
             }
-            ensure!(key.disposed(duty), "Unverified disposition");
+            let new_notice = duty.progress.as_ref().is_some_and(|p| p.pending.is_some());
+            ensure!(
+                key.disposed(duty) && (state.recovers_reviews() || !new_notice),
+                "Unverified disposition"
+            );
             if matches!(duty.state, State::Waiting(_)) {
                 *key = WaitKey::from(duty);
                 self.review.remove(id);
@@ -426,7 +446,12 @@ impl Roster {
         }
     }
 
-    pub(crate) fn candidate(&mut self, repo: &Repository, cancel: &AtomicBool) -> Result<Self> {
+    pub(crate) fn candidate(
+        &mut self,
+        repo: &Repository,
+        cancel: &AtomicBool,
+        recovery: &mut recovery::Recovery,
+    ) -> Result<Self> {
         let mut next = Self::load(repo)?;
         ensure!(self.track == next.track, "Changed selection");
         ensure!(self.pins[0] == next.pins[0], "Changed Ops");
@@ -451,6 +476,7 @@ impl Roster {
             repo.common.parent().context("Missing root")?,
             cancel,
         )?;
+        recovery.preview(&next, &state)?;
         ensure!(next.unchanged(repo), "Changed input");
         let after = repo.load()?.context("Missing state")?;
         self.reconcile(&after)?;
@@ -474,18 +500,24 @@ impl Roster {
         let root = repo.common.parent().context("Missing main checkout")?;
         let initial = list(self, root, cancel)?;
         let idle = matches!(initial, Activity::Idle(_));
-        let needs_editor = inspect_editor && idle && !self.review();
+        let needs_editor = inspect_editor && idle && !self.review() && !self.reported_done();
         if !needs_editor {
             return Ok(Some(initial));
         }
         if !self.unchanged(repo) {
             return Ok(None);
         }
+        let initial_levels = self.levels.clone();
         let bytes = observe::editor(&self.pins[0].pane, cancel).context("Missing editor")?;
-        ensure!(list(self, root, cancel)? == initial, "Participants changed");
+        ensure!(
+            list(self, root, cancel)? == initial && self.levels == initial_levels,
+            "Participants changed"
+        );
         if !watch::blank(&bytes, root) {
             return Ok(Some(Activity::Editor));
         }
         Ok(Some(initial))
     }
 }
+
+pub(crate) mod recovery;

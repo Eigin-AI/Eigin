@@ -75,6 +75,12 @@ pub struct Disposition {
     revision: u64,
     #[arg(long)]
     evidence: String,
+    /// Observed finish receipt from status. Does not imply a matching event.
+    #[arg(long)]
+    receipt: Option<String>,
+    /// Also settle the saved notice on this revision.
+    #[arg(long, requires = "receipt")]
+    also_notice: bool,
     #[command(subcommand)]
     decision: Outcome,
 }
@@ -110,13 +116,15 @@ impl Disposition {
             reason: self.evidence,
         };
         repo.update(|state| {
-            state.dispose(
+            state.dispose_review(
                 eigin_weaver::Disposition {
                     id: self.id,
                     evidence,
                     decision,
                 },
                 Utc::now(),
+                self.receipt.as_deref(),
+                self.receipt.is_none() || self.also_notice,
             )?;
             Ok(((), true))
         })
@@ -128,7 +136,7 @@ impl Disposition {
 #[command(
     after_help = "Hold and release preserve pending notices and prior charges.
 Weaver trusts local access without verifying identity.
-Older clients cannot read the v3 snapshot saved on success."
+Older clients may not read the v3 or v4 snapshot saved on success."
 )]
 pub struct Target {
     #[arg(long)]

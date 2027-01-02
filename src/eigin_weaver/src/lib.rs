@@ -1,10 +1,12 @@
 //! Repository-local responsibilities and deterministic check-ins.
 mod check;
 mod holds;
+mod reviews;
 use anyhow::{Result, ensure};
 pub use check::*;
 use chrono::{DateTime, Utc};
 pub use holds::HoldChange;
+pub use reviews::ReviewReceipt;
 use serde::{Deserialize, Serialize};
 use std::collections::HashSet;
 
@@ -13,6 +15,12 @@ use std::collections::HashSet;
 #[serde(deny_unknown_fields)]
 pub struct Snapshot {
     version: u32,
+    #[serde(
+        default,
+        deserialize_with = "reviews::read",
+        skip_serializing_if = "Option::is_none"
+    )]
+    reviews: Option<reviews::Reviews>,
     pub track: String,
     pub duties: Vec<Duty>,
 }
@@ -120,6 +128,7 @@ impl Snapshot {
     pub fn record(previous: Option<Self>, track: String, mut duty: Duty) -> Result<Self> {
         let mut snapshot = previous.unwrap_or_else(|| Self {
             version: 1,
+            reviews: None,
             track: track.clone(),
             duties: vec![],
         });
@@ -134,7 +143,7 @@ impl Snapshot {
     /// Reject unsupported or ambiguous state before reading or updating it.
     pub fn validate(&self) -> Result<()> {
         ensure!(
-            matches!(self.version, 1..=3),
+            matches!(self.version, 1..=4),
             "unsupported snapshot version {}",
             self.version
         );
@@ -153,7 +162,7 @@ impl Snapshot {
             }
             duty.validate()?;
         }
-        Ok(())
+        self.validate_reviews()
     }
 }
 

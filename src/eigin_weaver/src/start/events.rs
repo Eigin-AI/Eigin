@@ -419,6 +419,17 @@ fn disconnected(logs: bool) -> Result<bool> {
     Ok(false)
 }
 
+/// Deliver a fixture inventory through the linked-view frame codec.
+#[cfg(test)]
+pub(crate) fn fixture_view(summary: &Summary, status: Status) -> Result<Summary> {
+    let data = encode(1, status, Some(summary.clone()))?;
+    let Some((_, (_, received, Some(view)))) = decode(&data)? else {
+        bail!("Incomplete frame")
+    };
+    ensure!(received == status, "Changed owner status");
+    Ok(view)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
