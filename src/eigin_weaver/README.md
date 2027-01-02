@@ -58,8 +58,8 @@ The local account is the trust boundary. The receipt checks freshness, not
 operator identity. Neither command grants permission or enrolls anyone.
 Confirmations and elapsed time expire with the owner. If unavailable, check:
 
-- **Bindings and roster:** use the canonical Git common directory, track
-  `weaver`, the original `ops` pin and distinct workers. Pin open duties
+- **Bindings and roster:** use the canonical Git common directory,
+  the selected track, the original `ops` pin and distinct workers. Pin open duties
   only and cover every open non-Ops duty.
 - **Track state:** select the Weaver track and check the owner's local tasks.
 - **Herdr and pins:** check the original Pi sessions, terminals and panes.
@@ -73,6 +73,36 @@ cannot establish whether an assignment was omitted outside Weaver.
 
 Native observation never sends or writes a delivery ledger. It cannot certify
 external delivery history, transfer sender ownership or authorize a wake.
+
+## Recover displayed worker reviews in a new task store
+
+Opt in only on the **first** `weaver record` by adding `--recover-reviews`.
+This creates a private v4 snapshot. Existing stores reject the flag. Older
+clients cannot read v4. Do not downgrade it or use an independent sender
+that can ignore these reviews. Before live use, verify exclusive sender
+control and a compatible fallback that preserves outstanding reviews.
+
+1. Configure the roster above. Start the owner with
+   `weaver start --headless --observe --record-reviews`. Attached views cannot
+   enable recording. `--observe` alone can restore reviews but never saves one.
+2. The owner saves a verified `working` → `done` transition before showing a
+   review. A receipt means the worker reported a finish. Check the actual result
+   separately. Idle and restarts preserve the receipt, never elapsed idle time.
+3. Run `weaver status` for the duty ID, revision, receipt and any saved notice.
+   After inspection, use `weaver disposition --id ID --revision N --receipt TOKEN
+   --evidence REASON complete` or the usual `wait` outcome. Add `--also-notice`
+   before the outcome only when settling a saved notice too. Resolve the review
+   before placing that duty on hold. After rearming, a continuing `done` cannot
+   trigger another review without fresh work.
+
+If the worker changed, a sample was missed, or the owner saw only `done`, verify
+assignment history and inspect the original worker before resolving any receipt.
+Use the normal exact event workflow only with independent evidence. A crash
+before saving can lose an unseen finish. A restart cannot reconstruct a gap
+known only to the old owner. After a missed sample, idle stays blocked for
+that owner. Keep delivery stopped, verify the original assignments and any
+missed work independently, then restart the owner with the checked roster.
+Coverage confirmation alone does not clear a gap.
 
 ## Open the working track
 

@@ -289,7 +289,15 @@ impl Repository {
         let Some(dir) = private::directory(&self.data_root()?, &self.key, false)? else {
             return Ok(None);
         };
-        private::load(&dir)
+        self.load_scoped(&dir)
+    }
+
+    fn load_scoped(&self, dir: &File) -> Result<Option<Snapshot>> {
+        let state = private::load(dir)?;
+        if let Some(s) = &state {
+            s.check_repository(self.scope())?;
+        }
+        Ok(state)
     }
 
     /// Re-read under lock and publish results only after a successful replacement.
@@ -297,7 +305,7 @@ impl Repository {
         let dir = private::directory(&self.data_root()?, &self.key, false)?
             .context("no selected track")?;
         let _lock = private::lock(&dir)?;
-        let mut state = private::load(&dir)?.context("no selected track")?;
+        let mut state = self.load_scoped(&dir)?.context("no selected track")?;
         self.check_track(&state.track)?;
         let (result, changed) = apply(&mut state)?;
         if changed {
@@ -307,12 +315,21 @@ impl Repository {
         Ok(result)
     }
 
-    pub fn record(&self, track: String, duty: Duty) -> Result<()> {
+    pub fn record(&self, track: String, duty: Duty, recover: bool) -> Result<()> {
         self.check_track(&track)?;
         let dir = private::directory(&self.data_root()?, &self.key, true)?
             .context("missing private state directory")?;
         let _lock = private::lock(&dir)?;
-        let state = Snapshot::record(private::load(&dir)?, track, duty)?;
+        let previous = self.load_scoped(&dir)?;
+        let state = if recover {
+            ensure!(
+                previous.is_none(),
+                "--recover-reviews requires a new task store"
+            );
+            Snapshot::with_recovery(self.scope(), track, duty)?
+        } else {
+            Snapshot::record(previous, track, duty)?
+        };
         private::save(&dir, &state)
     }
 }

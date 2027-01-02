@@ -82,14 +82,14 @@ fn read_changes<'de, D: serde::Deserializer<'de>>(input: D) -> Result<Option<u64
 impl Progress {
     pub(super) fn new(version: u32) -> Self {
         Self {
-            hold_changes: (version == 3).then_some(0),
+            hold_changes: (version >= 3).then_some(0),
             ..Self::default()
         }
     }
 
     pub(super) fn validate(&self, state: &State, version: u32) -> Result<()> {
         ensure!(
-            self.hold_changes.is_some() == (version == 3),
+            self.hold_changes.is_some() == (version >= 3),
             "invalid hold count for snapshot version"
         );
         let last = if let Some(last) = &self.last {
@@ -106,7 +106,7 @@ impl Progress {
         if let Some(notice) = &self.pending {
             let wait = match state {
                 State::Waiting(wait) => wait,
-                State::Held { wait, .. } if version == 3 => wait,
+                State::Held { wait, .. } if version >= 3 => wait,
                 _ => anyhow::bail!("notice outside waiting duty"),
             };
             ensure!(
@@ -158,6 +158,22 @@ impl Snapshot {
 
     /// Resolve only the pending revision that Ops inspected.
     pub fn dispose(&mut self, disposition: Disposition, now: DateTime<Utc>) -> Result<()> {
+        self.dispose_review(disposition, now, None, true)
+    }
+
+    /// Settle the exact receipt and explicitly inspected notice in one transition.
+    pub fn dispose_review(
+        &mut self,
+        disposition: Disposition,
+        now: DateTime<Utc>,
+        receipt: Option<&str>,
+        notice: bool,
+    ) -> Result<()> {
+        ensure!(
+            self.review(&disposition.id).map(ReviewReceipt::token) == receipt,
+            "Review changed: inspect status and supply the matching --receipt"
+        );
+        ensure!(notice || receipt.is_some(), "Missing disposition evidence");
         let Disposition {
             id,
             evidence,
@@ -172,8 +188,14 @@ impl Snapshot {
         let progress = duty
             .progress
             .as_mut()
-            .filter(|p| p.pending.is_some() && p.revision == evidence.revision)
+            .filter(|p| p.revision == evidence.revision)
             .ok_or_else(|| anyhow::anyhow!("no matching pending wait"))?;
+        if progress.pending.is_some() != notice {
+            ensure!(receipt.is_some(), "no matching pending wait");
+            anyhow::bail!(
+                "Notice changed: inspect status and use --also-notice only for a saved notice"
+            );
+        }
         ensure!(matches!(duty.state, State::Waiting(_)), "not waiting");
         let revision = progress
             .revision
@@ -194,6 +216,7 @@ impl Snapshot {
             last: Some(evidence),
             ..Progress::new(self.version)
         };
+        self.consume_review(&id);
         Ok(())
     }
 }
